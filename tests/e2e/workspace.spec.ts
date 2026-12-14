@@ -705,14 +705,40 @@ test("workspace activity, drafts, threads, private saves and shared pins", async
     name: "Message",
     exact: true,
   });
+  const alsoSend = thread.getByRole("checkbox", {
+    name: "Also send to #team-notes",
+  });
+  await expect(alsoSend).not.toBeChecked();
   await response.fill("Schedule a walkthrough");
   await response.press("Control+Enter");
   await expect(thread.getByRole("log")).toContainText("Schedule a walkthrough");
   await expect(thread.getByRole("log")).not.toContainText("An unfinished note");
   await expect(page).toHaveURL(/\/threads\/[0-9a-f-]{36}$/);
+  // Thread replies stay out of the conversation unless also sent there.
+  const history = (p: Page) => p.getByLabel("Conversation messages");
+  await expect(nav(other, "1 reply")).toBeVisible();
+  await expect(history(other)).not.toContainText("walkthrough");
+  await expect(history(page)).not.toContainText("walkthrough");
+  await alsoSend.check();
+  await response.fill("Booked for Friday");
+  await expect(other.getByText("Alex Morgan is typing…")).toBeVisible();
+  await response.press("Control+Enter");
+  await expect(alsoSend).not.toBeChecked();
+  await expect(other.getByText("Alex Morgan is typing…")).toBeHidden();
+  const booked = (p: Page) =>
+    history(p).getByTestId("message").filter({ hasText: "Booked for Friday" });
+  await expect(booked(other).locator(".reply-preview")).toContainText(
+    "roadmap",
+  );
+  await expect(booked(page)).toBeVisible();
+  await expect(nav(other, "2 replies")).toBeVisible();
+  await expect(
+    thread.getByTestId("message").filter({ hasText: "Booked for Friday" }),
+  ).toContainText("Also sent to #team-notes");
   await page.reload();
   await expect(thread.getByRole("log")).toContainText("Schedule a walkthrough");
-  await expect(nav(other, "1 reply")).toBeVisible();
+  await expect(history(page)).not.toContainText("walkthrough");
+  await expect(booked(page)).toBeVisible();
   await page.screenshot({ path: info.outputPath("thread.png") });
   await nav(page, "Close thread").click();
   await nav(page, "Mute channel").click();
@@ -733,14 +759,19 @@ test("workspace activity, drafts, threads, private saves and shared pins", async
   await expect(result).toBeVisible();
   await page.screenshot({ path: info.outputPath("history-search.png") });
   await result.click();
-  await expect(page.locator(".message-target")).toContainText("walkthrough");
-  await expect(page).toHaveURL(/\/messages\/[0-9a-f-]{36}$/);
+  // The reply only lives in its thread, so the result opens the thread.
+  const target = thread.locator(".message-target");
+  await expect(target).toContainText("walkthrough");
+  await expect(page).toHaveURL(
+    /\/threads\/[0-9a-f-]{36}\?message=[0-9a-f-]{36}$/,
+  );
   await page.reload();
-  await expect(page.locator(".message-target")).toContainText("walkthrough");
+  await expect(target).toContainText("walkthrough");
   await page.goBack();
   await expect(result).toBeVisible();
   await page.goForward();
-  await expect(page.locator(".message-target")).toContainText("walkthrough");
+  await expect(target).toContainText("walkthrough");
+  await nav(page, "Close thread").click();
   await nav(page, "Saved messages").click();
   await page
     .getByRole("dialog")
@@ -863,5 +894,97 @@ test("signed-out deep links resume after sign-in and do not bypass private membe
   }
   await guest.getByRole("link", { name: "Back to workspace" }).click();
   await expect(guest).toHaveURL(href);
+  await guest.close();
+});
+
+test("thread-only replies skip unread counts, and a deleted root's earliest reply takes its place live", async ({
+  page,
+  browser,
+}, info) => {
+  await login(page);
+  const headers = { Origin: new URL(page.url()).origin };
+  const person = {
+    email: "casey@example.test",
+    password: "test-only-guest-password",
+  };
+  const account = await page.request.post("/api/admin/users", {
+    headers,
+    data: { ...person, name: "Casey Lee", role: "member" },
+  });
+  const { user } = await account.json();
+  const create = async (name: string) =>
+    (
+      await (
+        await page.request.post("/api/conversations", {
+          headers,
+          data: { name, memberIds: [user.id] },
+        })
+      ).json()
+    ).conversation;
+  const lobby = await create("lobby");
+  const room = await create("planning");
+  const post = async (conversationId: string, data: object) => {
+    const response = await page.request.post(
+      `/api/conversations/${conversationId}/messages`,
+      { headers, data },
+    );
+    expect(response.status()).toBe(201);
+    return (await response.json()).message;
+  };
+  const guest = await (await browser.newContext()).newPage();
+  await login(guest, person);
+  const link = (name: string) => guest.getByRole("link", { name, exact: true });
+  const planning = link("planning");
+  await link("lobby").click();
+  await expect(guest).toHaveURL(new RegExp(`/channels/${lobby.id}$`));
+  const root = await post(room.id, { markdown: "Root topic" });
+  await expect(planning.locator(".unread-count")).toHaveText("1");
+  await planning.click();
+  const history = guest.getByLabel("Conversation messages");
+  await expect(history).toContainText("Root topic");
+  await expect(planning.locator(".unread-count")).toHaveCount(0);
+  await link("lobby").click();
+  await post(room.id, {
+    markdown: `First thread note for @[Casey Lee](mention:${user.id})`,
+    replyToId: root.id,
+    threadOnly: true,
+  });
+  // A fresh directory renders the list and its badges together.
+  await guest.reload();
+  await expect(planning).toBeVisible();
+  await expect(planning.locator(".unread-count")).toHaveCount(0);
+  await expect(planning.locator(".mention-count")).toHaveCount(0);
+  await post(room.id, { markdown: "Also sent note", replyToId: root.id });
+  await expect(planning.locator(".unread-count")).toHaveText("1");
+  await planning.click();
+  const rows = history.getByTestId("message");
+  await expect(rows).toHaveText([/Root topic/, /Also sent note/]);
+  await expect(
+    history.getByRole("button", { name: "2 replies", exact: true }),
+  ).toBeVisible();
+  await guest.screenshot({ path: info.outputPath("thread-hidden.png") });
+  const removed = await page.request.delete(`/api/messages/${root.id}`, {
+    headers,
+  });
+  expect(removed.ok()).toBe(true);
+  await expect(rows).toHaveText([/First thread note/, /Also sent note/]);
+  await expect(
+    history.getByRole("button", { name: "1 reply", exact: true }),
+  ).toBeVisible();
+  await guest.reload();
+  await expect(rows).toHaveText([/First thread note/, /Also sent note/]);
+
+  const dm = await page.request.post("/api/dms", {
+    headers,
+    data: { userIds: [user.id] },
+  });
+  const { conversation } = await dm.json();
+  const topic = await post(conversation.id, { markdown: "A direct question" });
+  await page.goto(`/dm/${conversation.id}/threads/${topic.id}`);
+  const thread = page.getByRole("dialog", { name: "Thread", exact: true });
+  await expect(
+    thread.getByRole("checkbox", { name: "Also send as direct message" }),
+  ).not.toBeChecked();
+  await page.screenshot({ path: info.outputPath("dm-thread.png") });
   await guest.close();
 });

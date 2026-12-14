@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { matchRoutes, useLocation, useNavigate } from "react-router";
-import type { Conversation, User } from "../shared/types";
+import type { Conversation, Message, User } from "../shared/types";
 
 const globalViews = {
   home: "/",
@@ -40,6 +40,15 @@ const routes = [
 const validId = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 export const conversationUrl = (c: Pick<Conversation, "kind" | "id">) =>
   `/${c.kind === "channel" ? "channels" : "dm"}/${c.id}`;
+// A thread-only reply is only shown in its thread, so its link opens the
+// thread with the reply highlighted instead of the conversation history.
+export const messagePath = (
+  base: string,
+  message: Pick<Message, "id" | "threadOnly" | "threadRootId">,
+) =>
+  message.threadOnly && message.threadRootId
+    ? `${base}/threads/${message.threadRootId}?message=${message.id}`
+    : `${base}/messages/${message.id}`;
 export function parseView(path: string) {
   const match = matchRoutes(routes, path)?.[0];
   if (!match) return null;
@@ -114,11 +123,19 @@ export function useWorkspaceRoute(
       state: replace ? location.state : { roomId: room?.id, overlay: true },
     });
   }
-  function openMessage(conversationId: string, id: string) {
-    const target = rooms.find((c) => c.id === conversationId && c.joined);
-    if (target) void navigate(`${conversationUrl(target)}/messages/${id}`);
+  function openMessage(
+    message: Pick<
+      Message,
+      "conversationId" | "id" | "threadOnly" | "threadRootId"
+    >,
+  ) {
+    const target = rooms.find(
+      (c) => c.id === message.conversationId && c.joined,
+    );
+    if (target) void navigate(messagePath(conversationUrl(target), message));
   }
   const active = loaded && !unavailable ? view : undefined;
+  const highlight = new URLSearchParams(location.search).get("message");
   return {
     selection,
     view: active,
@@ -132,6 +149,11 @@ export function useWorkspaceRoute(
     openThread,
     openMessage,
     threadId: active === "thread" ? route?.target : undefined,
+    // The reply to highlight in an open thread.
+    threadMessageId:
+      active === "thread" && highlight && validId.test(highlight)
+        ? highlight
+        : undefined,
     messageId: active === "message" ? route?.target : undefined,
   };
 }

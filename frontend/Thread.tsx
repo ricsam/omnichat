@@ -1,6 +1,17 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { MessagesSquare, X } from "lucide-react";
-import type { Message, PublicConfig, User } from "../shared/types";
+import type {
+  Conversation,
+  Message,
+  PublicConfig,
+  User,
+} from "../shared/types";
 import { replyPreview } from "../shared/replies";
 import { api, ApiError, errorMessage, json } from "./api";
 import Composer from "./Composer";
@@ -17,6 +28,10 @@ import "./thread.css";
 interface ThreadProps {
   threadId: string;
   conversationId: string;
+  // Where a reply can also be sent: a channel (by name) or a direct message.
+  room: Pick<Conversation, "kind" | "name">;
+  // A reply to scroll to and highlight once it is loaded.
+  messageId?: string;
   onPromote: (id: string) => void;
   user: User;
   people: People;
@@ -101,6 +116,8 @@ function ThreadBody({
   rootId,
   replaceRoot,
   conversationId,
+  room,
+  messageId,
   user,
   people,
   config,
@@ -116,7 +133,10 @@ function ThreadBody({
   const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
   const [quoteId, setQuoteId] = useState<string>();
+  // Replies stay in the thread unless the sender also sends them to the room.
+  const [alsoSend, setAlsoSend] = useState(false);
   const log = useRef<HTMLDivElement>(null);
+  const highlighted = useRef<string | undefined>(undefined);
   // An HTTP send/edit can resolve after SSE has already removed it or its quote.
   const removed = useRef(new Set<string>());
   const pending = useRef<{
@@ -213,6 +233,15 @@ function ThreadBody({
       pending.current = null;
     };
   }, [load]);
+  useLayoutEffect(() => {
+    if (!messageId || highlighted.current === messageId) return;
+    const target = log.current?.querySelector(
+      `[data-message-id="${messageId}"]`,
+    );
+    if (!target) return;
+    highlighted.current = messageId;
+    target.scrollIntoView({ block: "center" });
+  }, [history, messageId]);
 
   const quoted =
     history?.rows.find((m) => m.id === quoteId) ??
@@ -229,49 +258,61 @@ function ThreadBody({
         attachmentIds,
         giphyId,
         replyToId: quoteId ?? rootId,
+        threadOnly: !alsoSend,
       }),
     );
     receive({ type: "message.created", message: result.message });
     setQuoteId(undefined);
+    setAlsoSend(false);
   }
 
+  const channel = room.kind === "channel";
+  const sentNote = channel
+    ? `Also sent to #${room.name}`
+    : "Also sent as direct message";
   function row(item: Message) {
     return (
-      <MessageRow
+      <div
         key={item.id}
-        message={
-          item.replyTo?.id === rootId ? { ...item, replyTo: undefined } : item
-        }
-        user={user}
-        people={people}
-        giphyEnabled={config.giphyEnabled}
-        saved={savedIds.has(item.id)}
-        onSave={() =>
-          void onSave(item).catch((e) => setActionError(errorMessage(e)))
-        }
-        onPin={() =>
-          void onPin(item).catch((e) => setActionError(errorMessage(e)))
-        }
-        onReply={() => setQuoteId(item.id)}
-        onUpdated={(message) => receive({ type: "message.updated", message })}
-        onDeleted={() =>
-          receive({
-            type: "message.deleted",
-            conversationId,
-            messageId: item.id,
-            newRootId: item.id === rootId ? history?.rows[1]?.id : undefined,
-          })
-        }
-        onReacted={(reactions) =>
-          receive({
-            type: "message.reactions",
-            conversationId,
-            messageId: item.id,
-            reactions,
-          })
-        }
-        onError={setActionError}
-      />
+        data-message-id={item.id}
+        className={item.id === messageId ? "message-target" : undefined}
+      >
+        <MessageRow
+          message={
+            item.replyTo?.id === rootId ? { ...item, replyTo: undefined } : item
+          }
+          note={item.threadRootId && !item.threadOnly ? sentNote : undefined}
+          user={user}
+          people={people}
+          giphyEnabled={config.giphyEnabled}
+          saved={savedIds.has(item.id)}
+          onSave={() =>
+            void onSave(item).catch((e) => setActionError(errorMessage(e)))
+          }
+          onPin={() =>
+            void onPin(item).catch((e) => setActionError(errorMessage(e)))
+          }
+          onReply={() => setQuoteId(item.id)}
+          onUpdated={(message) => receive({ type: "message.updated", message })}
+          onDeleted={() =>
+            receive({
+              type: "message.deleted",
+              conversationId,
+              messageId: item.id,
+              newRootId: item.id === rootId ? history?.rows[1]?.id : undefined,
+            })
+          }
+          onReacted={(reactions) =>
+            receive({
+              type: "message.reactions",
+              conversationId,
+              messageId: item.id,
+              reactions,
+            })
+          }
+          onError={setActionError}
+        />
+      </div>
     );
   }
 
@@ -340,9 +381,24 @@ function ThreadBody({
             members={[...people.values()]}
             replyTo={quoted ? replyPreview(quoted) : quoteId ? null : undefined}
             cancelReply={() => setQuoteId(undefined)}
-            onTyping={onTyping}
+            // Typing shows in the conversation, so announce it only for a
+            // reply that will appear there too.
+            onTyping={alsoSend ? onTyping : undefined}
             onSend={send}
           />
+          <label className="checkbox-label thread-also-send">
+            <input
+              type="checkbox"
+              checked={alsoSend}
+              onChange={(event) => {
+                setAlsoSend(event.target.checked);
+                if (!event.target.checked) onTyping?.(false);
+              }}
+            />
+            {channel
+              ? `Also send to #${room.name}`
+              : "Also send as direct message"}
+          </label>
         </div>
       )}
     </>

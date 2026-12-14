@@ -1,7 +1,8 @@
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
+import { createStore } from "../../backend/store";
 import { threadSchema } from "../../backend/threads";
-import type { Message } from "../../shared/types";
+import type { Conversation, Message } from "../../shared/types";
 import {
   channel,
   fixture,
@@ -15,11 +16,15 @@ function client(runtime: Runtime, cookie: string, room: string) {
   const path = `/api/conversations/${room}/messages`;
   return {
     path,
-    async post(markdown: string, replyToId?: string): Promise<Message> {
+    async post(
+      markdown: string,
+      replyToId?: string,
+      threadOnly?: boolean,
+    ): Promise<Message> {
       const response = await request(runtime, path, {
         cookie,
         method: "POST",
-        body: { markdown, replyToId },
+        body: { markdown, replyToId, threadOnly },
       });
       expect(response.status).toBe(201);
       return (await response.json()).message;
@@ -207,5 +212,227 @@ test("v2 backfill walks existing reply chains and starts a new thread at a survi
     ]);
   } finally {
     db.close();
+  }
+});
+
+test("thread-only replies stay out of history and unread counts and alert only the thread's followers", async () => {
+  const { runtime, admin, cleanup } = await fixture();
+  try {
+    const cookie = await login(runtime);
+    const alice = await user(runtime, cookie, "alice");
+    const bob = await user(runtime, cookie, "bob");
+    const carol = await user(runtime, cookie, "carol");
+    const room = await channel(runtime, cookie, {
+      memberIds: [alice.id, bob.id, carol.id],
+    });
+    const owner = client(runtime, cookie, room.id);
+    const asAlice = client(runtime, await login(runtime, alice.email), room.id);
+    const asBob = client(runtime, await login(runtime, bob.email), room.id);
+    const carolCookie = await login(runtime, carol.email);
+    const reader = (
+      await request(runtime, "/api/events", { cookie: carolCookie })
+    ).body!.getReader();
+    const next = async () =>
+      JSON.parse(
+        new TextDecoder()
+          .decode((await reader.read()).value)
+          .slice("data: ".length),
+      );
+    let root: Message, hidden: Message, pinged: Message;
+    let shared: Message, later: Message, last: Message;
+    try {
+      expect(await next()).toEqual({ type: "ready" });
+      root = await owner.post("Release plan");
+      expect(await next()).toEqual({ type: "message.created", message: root });
+      hidden = await asAlice.post("Only for the thread", root.id, true);
+      expect(hidden).toMatchObject({
+        threadRootId: root.id,
+        threadOnly: true,
+        replyTo: { id: root.id },
+      });
+      // Only the root's author follows the thread so far.
+      expect(await next()).toEqual({
+        type: "message.created",
+        message: hidden,
+        alertIds: [admin.id],
+      });
+      expect(await next()).toMatchObject({
+        type: "message.updated",
+        message: { id: root.id, replyCount: 1 },
+      });
+      const mention = `@[carol](mention:${carol.id})`;
+      pinged = await asBob.post(`Looping in ${mention}`, hidden.id, true);
+      expect(pinged).toMatchObject({
+        threadRootId: root.id,
+        threadOnly: true,
+        mentionIds: [carol.id],
+      });
+      expect(await next()).toEqual({
+        type: "message.created",
+        message: pinged,
+        alertIds: [admin.id, alice.id, carol.id].sort(),
+      });
+      expect(await next()).toMatchObject({ type: "message.updated" });
+      // Also sent to the conversation: an ordinary event that alerts everyone.
+      shared = await asAlice.post("Also for everyone", root.id, false);
+      expect(shared.threadOnly).toBeUndefined();
+      expect(await next()).toEqual({
+        type: "message.created",
+        message: shared,
+      });
+      expect(await next()).toMatchObject({ type: "message.updated" });
+      later = await owner.post("Next topic");
+      expect(await next()).toEqual({ type: "message.created", message: later });
+      last = await asBob.post("A late thread note", root.id, true);
+      expect(await next()).toMatchObject({
+        type: "message.created",
+        alertIds: [admin.id, alice.id].sort(),
+      });
+    } finally {
+      await reader.cancel();
+    }
+
+    const counted = { ...root, replyCount: 4 };
+    const page = async (query = "") =>
+      (await request(runtime, owner.path + query, { cookie })).json();
+    const everything = [counted, shared, later];
+    expect(await page()).toEqual({
+      messages: everything,
+      hasMore: false,
+      hasNewer: false,
+    });
+    expect(await page("?limit=1")).toEqual({
+      messages: [later],
+      hasMore: true,
+      hasNewer: false,
+    });
+    // A jump to a thread-only reply opens the history at its root.
+    expect(await page(`?around=${pinged.id}`)).toEqual({
+      messages: everything,
+      hasMore: false,
+      hasNewer: false,
+    });
+    expect(await page(`?around=${pinged.id}&limit=2`)).toEqual({
+      messages: [counted, shared],
+      hasMore: false,
+      hasNewer: true,
+    });
+    expect(await page(`?before=${pinged.id}`)).toEqual({
+      messages: [counted],
+      hasMore: false,
+      hasNewer: true,
+    });
+    expect(await page(`?after=${hidden.id}`)).toEqual({
+      messages: [shared, later],
+      hasMore: true,
+      hasNewer: false,
+    });
+    expect(await page(`?after=${later.id}`)).toEqual({
+      messages: [],
+      hasMore: false,
+      hasNewer: false,
+    });
+    expect(await (await owner.get(pinged.id)).json()).toEqual({
+      root: counted,
+      messages: [hidden, pinged, shared, last],
+      hasMore: false,
+    });
+    const search = await request(runtime, "/api/search?q=looping", {
+      cookie: carolCookie,
+    });
+    expect((await search.json()).messages).toEqual([pinged]);
+
+    // Unread and mention counts follow the history, not the thread.
+    const inbox = async () =>
+      (
+        await (
+          await request(runtime, "/api/conversations", { cookie: carolCookie })
+        ).json()
+      ).conversations.find((c: Conversation) => c.id === room.id);
+    expect(await inbox()).toMatchObject({
+      unreadCount: 3,
+      mentionCount: 0,
+      firstUnreadId: root.id,
+    });
+    const read = await request(runtime, `/api/conversations/${room.id}/read`, {
+      cookie: carolCookie,
+      method: "PUT",
+      body: { messageId: later.id },
+    });
+    expect(read.status).toBe(200);
+    const caughtUp = await inbox();
+    expect(caughtUp).toMatchObject({ unreadCount: 0, mentionCount: 0 });
+    expect(caughtUp.firstUnreadId).toBeUndefined();
+
+    for (const body of [
+      { markdown: "Not a reply", threadOnly: true },
+      { markdown: "Unclear", replyToId: root.id, threadOnly: "yes" },
+    ])
+      expect(
+        (await request(runtime, owner.path, { cookie, method: "POST", body }))
+          .status,
+      ).toBe(400);
+  } finally {
+    cleanup();
+  }
+});
+
+test("deleting a root returns its earliest thread-only reply to the history as the new root", async () => {
+  const { runtime, cleanup } = await fixture();
+  try {
+    const cookie = await login(runtime);
+    const room = await channel(runtime, cookie);
+    const { path, post, get, remove } = client(runtime, cookie, room.id);
+    const root = await post("Original topic");
+    const first = await post("First thread note", root.id, true);
+    const second = await post("Second thread note", first.id, true);
+    const history = async () =>
+      (await (await request(runtime, path, { cookie })).json()).messages;
+    expect(await history()).toEqual([{ ...root, replyCount: 2 }]);
+    await remove(root.id);
+    const promoted = {
+      ...first,
+      threadRootId: undefined,
+      threadOnly: undefined,
+      replyTo: null,
+      replyCount: 1,
+    };
+    expect(await history()).toEqual([promoted]);
+    expect(await (await get(second.id)).json()).toEqual({
+      root: promoted,
+      messages: [{ ...second, threadRootId: first.id }],
+      hasMore: false,
+    });
+  } finally {
+    cleanup();
+  }
+});
+
+test("upgrading to schema 4 keeps every earlier reply in the conversation history", async () => {
+  const { runtime, config, cleanup } = await fixture();
+  try {
+    const cookie = await login(runtime);
+    const room = await channel(runtime, cookie);
+    const { path, post } = client(runtime, cookie, room.id);
+    const root = await post("Before thread-only replies");
+    const reply = await post("An earlier reply", root.id);
+    // Recreate the version 3 shape: replies had no thread-only flag.
+    runtime.store.db.exec(`
+      ALTER TABLE message_replies DROP COLUMN thread_only;
+      PRAGMA user_version=3;
+    `);
+    const upgraded = await createStore(config);
+    try {
+      expect(upgraded.db.query("PRAGMA user_version").get()).toEqual({
+        user_version: 4,
+      });
+      expect(upgraded.message(upgraded.getMessage(reply.id)!)).toEqual(reply);
+    } finally {
+      upgraded.close();
+    }
+    const history = await (await request(runtime, path, { cookie })).json();
+    expect(history.messages).toEqual([{ ...root, replyCount: 1 }, reply]);
+  } finally {
+    cleanup();
   }
 });

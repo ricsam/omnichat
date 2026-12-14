@@ -8,8 +8,9 @@ import {
 import type { Conversation, Message } from "../shared/types";
 import { api, errorMessage, json } from "./api";
 import {
-  applyMessageEvent,
+  applyTimelineEvent,
   eventConversation,
+  placeMessage,
   reconcileMessages,
   type MessageEvent,
 } from "./message-state";
@@ -42,6 +43,9 @@ export function useTimeline(
   const scrollTarget = useRef<string | null>(null);
   const stick = useRef(true);
   const gap = useRef(false);
+  const older = useRef(false);
+  // Thread roots promoted by a deletion, until their update arrives.
+  const promoted = useRef(new Set<string>());
   const subscribers = useRef(new Set<(event: MessageEvent) => void>());
   const subscribe = useCallback((fn: (event: MessageEvent) => void) => {
     subscribers.current.add(fn);
@@ -53,8 +57,22 @@ export function useTimeline(
     if (eventConversation(event) !== current.current) return;
     for (const fn of subscribers.current) fn(event);
     pending.current?.push(event);
+    if (event.type === "message.deleted" && event.newRootId)
+      promoted.current.add(event.newRootId);
     if (gap.current && event.type === "message.created") return;
-    setMessages((list) => applyMessageEvent(list, event));
+    // A promoted thread-only reply now anchors its thread in the timeline.
+    const place =
+      event.type === "message.updated" &&
+      promoted.current.delete(event.message.id);
+    setMessages((list) => {
+      const next = applyTimelineEvent(list, event);
+      return place
+        ? placeMessage(next, event.message, {
+            older: older.current,
+            newer: gap.current,
+          })
+        : next;
+    });
   }, []);
   const load = useCallback(
     async (
@@ -79,7 +97,10 @@ export function useTimeline(
         );
         const scroller = scrollRef.current;
         const oldHeight = scroller?.scrollHeight ?? 0;
-        if (!options.after) setHasMore(page.hasMore);
+        if (!options.after) {
+          older.current = page.hasMore;
+          setHasMore(page.hasMore);
+        }
         if (!options.before) {
           gap.current = page.hasNewer;
           setHasNewer(page.hasNewer);
@@ -126,6 +147,8 @@ export function useTimeline(
   useEffect(() => {
     pending.current = null;
     gap.current = false;
+    older.current = false;
+    promoted.current.clear();
     setHasNewer(false);
     setHasMore(false);
     setMessages([]);

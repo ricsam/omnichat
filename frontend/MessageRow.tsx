@@ -20,6 +20,7 @@ import { GiphyImage } from "./Giphy";
 import { api, json, errorMessage } from "./api";
 import { Avatar } from "./ui";
 import { FileCard } from "./Attachments";
+import { messagePath } from "./routing";
 const time = (date: string) =>
   new Date(date).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 export default function MessageRow({
@@ -29,6 +30,7 @@ export default function MessageRow({
   giphyEnabled,
   openHuddle,
   saved,
+  note,
   onSave,
   onPin,
   onThread,
@@ -44,6 +46,8 @@ export default function MessageRow({
   giphyEnabled: boolean;
   openHuddle?: () => void;
   saved: boolean;
+  // A short remark above the content, such as where else a reply was sent.
+  note?: string;
   onSave: () => void;
   onPin: () => void;
   onThread?: () => void;
@@ -120,7 +124,7 @@ export default function MessageRow({
             <strong>{author?.name || message.author.name}</strong>
             <Link
               className="message-permalink"
-              to={`/${base}/${message.conversationId}/messages/${message.id}`}
+              to={messagePath(`/${base}/${message.conversationId}`, message)}
               title="Link to message"
             >
               <time
@@ -225,6 +229,7 @@ export default function MessageRow({
             </div>
           )}
         </div>
+        {note && <p className="message-note">{note}</p>}
         {message.replyTo !== undefined && (
           <div className="reply-preview">
             <Reply size={14} />

@@ -7,7 +7,12 @@ import {
 } from "livekit-server-sdk";
 import { chmodSync } from "node:fs";
 import { indexMentions, publishMessage } from "./inbox";
-import { promoteThreadRoot, threadInfo } from "./threads";
+import {
+  conversationAnchor,
+  inConversation,
+  promoteThreadRoot,
+  threadInfo,
+} from "./threads";
 import { makePreview } from "./previews";
 import { type Config } from "./config";
 import {
@@ -204,25 +209,31 @@ export function registerConversations(
     const cursors = [before, after, around].filter(
       (value) => value !== undefined,
     );
-    const cursor = cursors.length ? store.getMessage(cursors[0]!) : null;
+    const target = cursors.length ? store.getMessage(cursors[0]!) : null;
     if (
       cursors.length &&
-      (cursors.length > 1 || cursor?.conversation_id !== conversation.id)
+      (cursors.length > 1 || target?.conversation_id !== conversation.id)
     )
       return fail(400, "Invalid message cursor");
+    // Thread-only replies aren't part of this history. A window around one
+    // opens at its thread root instead; other cursors only mark a position.
+    const cursor =
+      around && target ? conversationAnchor(store, target) : target;
     // Fetch short bounded windows for search hits and first unread, rather than
     // downloading every newer page before navigating into a long conversation.
     const earlier = (seq: number, count: number) =>
       store.db
         .query<MessageRow, [string, number, number]>(
-          "SELECT * FROM messages WHERE conversation_id=? AND seq<? ORDER BY seq DESC LIMIT ?",
+          `SELECT * FROM messages m WHERE conversation_id=? AND seq<? AND ${inConversation("m")}
+           ORDER BY seq DESC LIMIT ?`,
         )
         .all(conversation.id, seq, count)
         .reverse();
     const later = (seq: number, count: number) =>
       store.db
         .query<MessageRow, [string, number, number]>(
-          "SELECT * FROM messages WHERE conversation_id=? AND seq>? ORDER BY seq LIMIT ?",
+          `SELECT * FROM messages m WHERE conversation_id=? AND seq>? AND ${inConversation("m")}
+           ORDER BY seq LIMIT ?`,
         )
         .all(conversation.id, seq, count);
     let rows: MessageRow[];
@@ -255,6 +266,8 @@ export function registerConversations(
           markdown: markdownSchema,
           attachmentIds: z.array(idSchema).max(10).optional(),
           replyToId: idSchema.optional(),
+          // Keep a reply in its thread, out of the conversation history.
+          threadOnly: z.boolean().optional(),
           giphyId: z
             .string()
             .regex(/^[A-Za-z0-9]{1,64}$/)
@@ -264,6 +277,8 @@ export function registerConversations(
     );
     if (input.giphyId && !config.giphyApiKey)
       return fail(400, "GIPHY is not configured");
+    if (input.threadOnly && !input.replyToId)
+      return fail(400, "Only a reply can stay in its thread");
     if (
       !input.markdown.trim() &&
       !input.attachmentIds?.length &&
@@ -305,9 +320,9 @@ export function registerConversations(
       if (input.replyToId)
         store.db
           .query(
-            "INSERT INTO message_replies(message_id,parent_id) VALUES(?,?)",
+            "INSERT INTO message_replies(message_id,parent_id,thread_only) VALUES(?,?,?)",
           )
-          .run(messageId, input.replyToId);
+          .run(messageId, input.replyToId, Number(input.threadOnly ?? false));
       for (const attachmentId of attachmentIds)
         store.db
           .query("UPDATE attachments SET message_id=? WHERE id=?")

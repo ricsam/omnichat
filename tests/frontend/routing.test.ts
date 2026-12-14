@@ -1,5 +1,9 @@
 import { expect, test } from "bun:test";
-import { conversationUrl, parseView } from "../../frontend/routing";
+import {
+  conversationUrl,
+  messagePath,
+  parseView,
+} from "../../frontend/routing";
 
 test("workspace routes encode IDs rather than names, reject malformed or ambiguous paths", () => {
   const id = crypto.randomUUID();
@@ -32,4 +36,21 @@ test("workspace routes encode IDs rather than names, reject malformed or ambiguo
   expect(parseView("/admin/authentication")?.view).toBe("authentication");
   expect(parseView("/channels/not-a-uuid")).toBeNull();
   expect(parseView("/dm/a%2Fb")).toBeNull();
+});
+
+test("links to a thread-only reply open its thread, other links the conversation history", () => {
+  const base = conversationUrl({ id: crypto.randomUUID(), kind: "channel" });
+  const id = crypto.randomUUID();
+  const threadRootId = crypto.randomUUID();
+  const link = messagePath(base, { id, threadRootId, threadOnly: true });
+  expect(link).toBe(`${base}/threads/${threadRootId}?message=${id}`);
+  expect(parseView(new URL(link, "https://chat.test").pathname)).toEqual({
+    view: "thread",
+    id: base.split("/")[2],
+    target: threadRootId,
+  });
+  expect(messagePath(base, { id, threadRootId })).toBe(
+    `${base}/messages/${id}`,
+  );
+  expect(messagePath(base, { id })).toBe(`${base}/messages/${id}`);
 });
