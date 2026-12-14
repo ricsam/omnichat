@@ -17,8 +17,8 @@
     "test:e2e": "playwright test",
     "check": "bun run typecheck && bun run test && bun run build",
     "test:media": "node tests/media/livekit-local.mjs",
-    "format": "prettier --write frontend backend shared tests '*.ts' '*.json' '*.md' docs",
-    "format:check": "prettier --check frontend backend shared tests '*.ts' '*.json' '*.md' docs"
+    "format": "prettier --write frontend backend shared scripts tests '*.ts' '*.json' '*.md' docs",
+    "format:check": "prettier --check frontend backend shared scripts tests '*.ts' '*.json' '*.md' docs"
   },
   "dependencies": {
     "@lexical/code": "^0.52.0",

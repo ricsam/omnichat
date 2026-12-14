@@ -12,7 +12,13 @@ interface Client {
 export class RealtimeHub {
   private clients = new Set<Client>();
   private encoder = new TextEncoder();
+  // Server-side side effects of conversation events, such as stopping rings.
+  private observers = new Set<(event: RealtimeEvent) => void>();
   constructor(private store: Store) {}
+  observe(observer: (event: RealtimeEvent) => void) {
+    this.observers.add(observer);
+    return () => this.observers.delete(observer);
+  }
   online() {
     return new Set(Array.from(this.clients, (c) => c.userId));
   }
@@ -111,6 +117,13 @@ export class RealtimeHub {
         publicConversation ||
         this.store.isMember(conversationId, client.userId),
     );
+    for (const observer of this.observers) {
+      try {
+        observer(event);
+      } catch {
+        console.warn("Unable to process an event");
+      }
+    }
   }
   private broadcast(event: RealtimeEvent, allow: (client: Client) => boolean) {
     const data = this.encoder.encode(`data: ${JSON.stringify(event)}\n\n`);

@@ -12,7 +12,11 @@ export interface PushData {
   userId: string;
   conversationId: string;
   messageId: string;
-  kind: "message" | "mention" | "huddle";
+  // `ring` starts and `ring-stop` ends ringing for a direct message huddle on
+  // a device registered for rings. Other devices get `huddle` instead.
+  kind: "message" | "mention" | "huddle" | "ring" | "ring-stop";
+  // Set for a thread-only reply, which opens in its thread.
+  threadRootId?: string;
 }
 
 export interface Provider {
@@ -116,6 +120,39 @@ function apnsChannel(network: Network, host: string) {
   };
 }
 
+// A ring is a PushKit VoIP push to the device's VoIP token, which the app
+// must report to CallKit at once. Apple asks not to cancel calls with more
+// VoIP pushes: the app checks the huddle itself while it rings, and a silent
+// background push to its regular token is only a hint to stop early.
+function apnsRequest(topic: string, data: PushData) {
+  if (data.kind === "ring")
+    return {
+      headers: {
+        "apns-topic": `${topic}.voip`,
+        "apns-push-type": "voip",
+        "apns-priority": "10",
+      },
+      payload: { aps: {}, ...data },
+    };
+  if (data.kind === "ring-stop")
+    return {
+      headers: {
+        "apns-topic": topic,
+        "apns-push-type": "background",
+        "apns-priority": "5",
+      },
+      payload: { aps: { "content-available": 1 }, ...data },
+    };
+  const body = data.kind === "huddle" ? "Huddle started" : "New message";
+  return {
+    headers: { "apns-topic": topic, "apns-push-type": "alert" },
+    payload: {
+      aps: { alert: { title: "Omnichat", body }, sound: "default" },
+      ...data,
+    },
+  };
+}
+
 async function postApns(
   client: ClientHttp2Session,
   topic: string,
@@ -123,11 +160,11 @@ async function postApns(
   token: string,
   data: PushData,
 ) {
+  const { headers, payload } = apnsRequest(topic, data);
   const request = client.request({
     ":method": "POST",
     ":path": `/3/device/${token}`,
-    "apns-topic": topic,
-    "apns-push-type": "alert",
+    ...headers,
     "apns-expiration": "0",
     authorization: `bearer ${bearer}`,
     [sensitiveHeaders]: ["authorization", ":path"],
@@ -141,8 +178,7 @@ async function postApns(
     request.on("response", (headers) => {
       status = headers[":status"];
     });
-    const alert = { title: "Omnichat", body: "New message" };
-    request.end(JSON.stringify({ aps: { alert, sound: "default" }, ...data }));
+    request.end(JSON.stringify(payload));
     let body = "";
     for await (const chunk of request) {
       if (body.length + chunk.length > MAX_RESPONSE)

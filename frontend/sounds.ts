@@ -2,8 +2,9 @@ import { useEffect, useEffectEvent, useRef } from "react";
 import type { Conversation, Message } from "../shared/types";
 import { usePreference } from "./usePreference";
 
-// Frequencies in Hz; spacing and note length in seconds.
-const chimes = {
+// Frequencies in Hz; spacing and note length in seconds. The native apps'
+// ring is rendered from the huddle chime (scripts/huddle-ring.ts).
+export const chimes = {
   messages: { notes: [660, 880], spacing: 0.075, noteLength: 0.32 },
   huddles: { notes: [523, 659, 784, 1047], spacing: 0.4, noteLength: 1.3 },
 };

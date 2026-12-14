@@ -26,13 +26,15 @@ import { RealtimeHub } from "./events";
 import { registerInbox } from "./inbox";
 import { registerLibrary } from "./library";
 import { registerThreads } from "./threads";
-import { registerPush, pushCapabilities } from "./push";
+import { registerPush, pushCapabilities, stopRings } from "./push";
 import { Huddles, registerHuddles } from "./huddles";
 
 export async function createApp(config: Config, existingStore?: Store) {
   const store = existingStore ?? (await createStore(config));
   const app = new Hono<AppEnv>();
   const hub = new RealtimeHub(store);
+  // Phones stop ringing once someone answers, declines or the huddle ends.
+  hub.observe((event) => stopRings(store, event));
   const huddles = new Huddles(config, store, hub);
   const limiter = new RateLimiter();
   // A real Argon2 hash avoids skipping costly verification for unknown accounts.
