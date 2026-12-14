@@ -489,3 +489,72 @@ test("failed deliveries are isolated and transient or ambiguous errors retain re
     f.cleanup();
   }
 });
+
+test("thread-only replies push only to the thread's participants and mentioned members", async () => {
+  const sent: { token: string; messageId: string }[] = [];
+  const push = fcmConfig(async (url, init) => {
+    if (url === oauth) return access();
+    const { token, data } = JSON.parse(String(init.body)).message;
+    sent.push({ token, messageId: data.messageId });
+    return Response.json({});
+  });
+  const f = await fixture({ push });
+  const { runtime } = f;
+  try {
+    const admin = await login(runtime);
+    const alice = await user(runtime, admin, "alice");
+    const bob = await user(runtime, admin, "bob");
+    const room = await channel(runtime, admin, {
+      memberIds: [alice.id, bob.id],
+    });
+    const aliceCookie = await login(runtime, alice.email);
+    const tokens = { alice: android.token + "a", bob: android.token + "b" };
+    await device(runtime, aliceCookie, { ...android, token: tokens.alice });
+    await device(runtime, await login(runtime, bob.email), {
+      ...android,
+      token: tokens.bob,
+    });
+    const post = async (cookie: string, body: object) => {
+      const response = await request(
+        runtime,
+        `/api/conversations/${room.id}/messages`,
+        { method: "POST", cookie, body },
+      );
+      expect(response.status).toBe(201);
+      return (await response.json()).message as Message;
+    };
+    const delivered = async (count: number) => {
+      for (let i = 0; i < 400 && sent.length < count; i++) await Bun.sleep(5);
+      await Bun.sleep(25); // Leave time for an unexpected extra delivery.
+      expect(sent).toHaveLength(count);
+    };
+    const to = (message: Message) =>
+      sent
+        .filter(({ messageId }) => messageId === message.id)
+        .map(({ token }) => token)
+        .sort();
+    const root = await post(aliceCookie, { markdown: "Question" });
+    await delivered(1);
+    const answer = await post(admin, {
+      markdown: "Answer for the thread",
+      replyToId: root.id,
+      threadOnly: true,
+    });
+    const ping = await post(admin, {
+      markdown: `Thread note for @[bob](mention:${bob.id})`,
+      replyToId: root.id,
+      threadOnly: true,
+    });
+    const shared = await post(admin, {
+      markdown: "Also in the channel",
+      replyToId: root.id,
+    });
+    await delivered(6);
+    expect(to(root)).toEqual([tokens.bob]);
+    expect(to(answer)).toEqual([tokens.alice]);
+    expect(to(ping)).toEqual([tokens.alice, tokens.bob].sort());
+    expect(to(shared)).toEqual([tokens.alice, tokens.bob].sort());
+  } finally {
+    f.cleanup();
+  }
+});

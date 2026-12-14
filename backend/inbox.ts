@@ -14,6 +14,7 @@ import {
 } from "./security";
 import { idSchema, json } from "./validation";
 import { notifyDevices } from "./push";
+import { inConversation, threadAlertIds } from "./threads";
 
 // A read high-water mark cannot move backwards when two tabs race. Don't mark
 // all existing history unread on upgrade or when joining a public channel.
@@ -38,6 +39,7 @@ export const inboxSchema = `
 
 export function inboxFor(store: Store, conversationId: string, userId: string) {
   // In SQLite a lone min() also selects bare columns from that exact row.
+  // Thread-only replies are not in the history, so they are never unread there.
   const row = store.db
     .query<
       {
@@ -52,7 +54,7 @@ export function inboxFor(store: Store, conversationId: string, userId: string) {
     SELECT b.muted, COUNT(m.id) AS count, COUNT(t.message_id) AS mentions,
            MIN(m.seq), m.id AS first_id
     FROM members b LEFT JOIN messages m ON m.conversation_id=b.conversation_id
-      AND m.seq>b.last_read_seq AND m.author_id<>b.user_id
+      AND m.seq>b.last_read_seq AND m.author_id<>b.user_id AND ${inConversation("m")}
     LEFT JOIN message_mentions t ON t.message_id=m.id AND t.user_id=b.user_id
     WHERE b.conversation_id=? AND b.user_id=?
   `,
@@ -116,7 +118,15 @@ export function publishMessage(
   hub: RealtimeHub,
   message: Message,
 ) {
-  hub.emit({ type: "message.created", message }, message.conversationId);
+  // Every member receives the event so open threads stay current, but a
+  // thread-only reply names the few members it should alert.
+  const alertIds = message.threadOnly
+    ? threadAlertIds(store, message)
+    : undefined;
+  hub.emit(
+    { type: "message.created", message, ...(alertIds && { alertIds }) },
+    message.conversationId,
+  );
   if (!store.config.push.ios && !store.config.push.android) return;
   // Push is a best-effort side effect. Never let provider failures roll back or
   // report a failed send after a message is committed.
@@ -130,7 +140,8 @@ export function publishMessage(
   `,
     )
     .all(message.conversationId, message.author.id, Date.now())
-    .map((r) => r.user_id);
+    .map((r) => r.user_id)
+    .filter((id) => !alertIds || alertIds.includes(id));
   if (recipients.length)
     void notifyDevices(store, message, recipients).catch(() =>
       console.warn("Unable to deliver notifications"),

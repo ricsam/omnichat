@@ -52,6 +52,8 @@ export interface Message {
   pinned: boolean;
   replyCount: number;
   threadRootId?: string;
+  // True for a reply kept in its thread, out of the conversation history.
+  threadOnly?: boolean;
   // Absent for normal messages, null when the original was deleted.
   replyTo?: ReplyPreview | null;
   giphyId?: string;
@@ -80,7 +82,14 @@ export interface PublicConfig {
   push: { ios: boolean; android: boolean };
 }
 export type RealtimeEvent =
-  | { type: "message.created" | "message.updated"; message: Message }
+  | {
+      type: "message.created";
+      message: Message;
+      // Present for a thread-only reply: alert only these members (thread
+      // participants and mentions). Other messages alert every member.
+      alertIds?: string[];
+    }
+  | { type: "message.updated"; message: Message }
   | {
       type: "message.deleted";
       conversationId: string;

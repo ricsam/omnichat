@@ -229,7 +229,8 @@ function Workspace({
         void loadConversations().catch(() => {});
       else if (data.type === "inbox.changed") refreshInbox();
       else if ("message" in data || "messageId" in data) {
-        if (data.type === "message.created") notify(data.message);
+        if (data.type === "message.created")
+          notify(data.message, data.alertIds);
         if (data.type !== "message.reactions") refreshInbox();
         receive(data);
       }
@@ -659,16 +660,16 @@ function Workspace({
           people={people}
           user={user}
           onClose={() => route.close()}
-          onJump={(message) =>
-            route.openMessage(message.conversationId, message.id)
-          }
+          onJump={route.openMessage}
         />
       )}
       {route.threadId && selection && (
         <Thread
           key={route.threadId}
           conversationId={selection.id}
+          room={{ kind: selection.kind, name: title }}
           threadId={route.threadId}
+          messageId={route.threadMessageId}
           onPromote={(id) => route.openThread(id, true)}
           user={user}
           people={scopedPeople}

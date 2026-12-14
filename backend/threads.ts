@@ -1,4 +1,5 @@
 import type { Hono } from "hono";
+import type { Message } from "../shared/types";
 import { type AppEnv, fail } from "./security";
 import type { MessageRow, Store } from "./store";
 
@@ -36,6 +37,19 @@ export const threadSchema = `
   END;
 `;
 
+// A thread-only reply stays in its thread, out of the conversation history.
+// Every reply before version 4 was also posted to the conversation, so
+// existing replies keep showing there.
+export const threadVisibilitySchema = `
+  ALTER TABLE message_replies ADD COLUMN thread_only INTEGER NOT NULL DEFAULT 0;
+`;
+
+// The conversation history, its unread and mention counts leave out
+// thread-only replies. `alias` names the messages table in the query.
+export const inConversation = (alias: string) =>
+  `NOT EXISTS (SELECT 1 FROM message_replies thread_only_reply
+    WHERE thread_only_reply.message_id=${alias}.id AND thread_only_reply.thread_only=1)`;
+
 function replyRoot(store: Store, id: string) {
   return store.db
     .query<{ root_id: string | null }, [string]>(
@@ -47,9 +61,18 @@ function replyRoot(store: Store, id: string) {
 export function threadInfo(
   store: Store,
   messageId: string,
-): { threadRootId?: string; replyCount: number } {
-  const threadRootId = replyRoot(store, messageId);
-  if (threadRootId) return { threadRootId, replyCount: 0 };
+): { threadRootId?: string; replyCount: number; threadOnly?: boolean } {
+  const reply = store.db
+    .query<{ root_id: string | null; thread_only: number }, [string]>(
+      "SELECT root_id, thread_only FROM message_replies WHERE message_id=?",
+    )
+    .get(messageId);
+  if (reply?.root_id)
+    return {
+      threadRootId: reply.root_id,
+      replyCount: 0,
+      ...(reply.thread_only ? { threadOnly: true } : {}),
+    };
   return store.db
     .query<{ replyCount: number }, [string]>(
       "SELECT count(*) AS replyCount FROM message_replies WHERE root_id=?",
@@ -57,8 +80,39 @@ export function threadInfo(
     .get(messageId)!;
 }
 
+// A link or jump to a thread-only reply opens the history at its thread root.
+export function conversationAnchor(store: Store, message: MessageRow) {
+  const rootId = store.db
+    .query<{ root_id: string | null }, [string]>(
+      "SELECT root_id FROM message_replies WHERE message_id=? AND thread_only=1",
+    )
+    .get(message.id)?.root_id;
+  return (rootId && store.getMessage(rootId)) || message;
+}
+
+// A reply kept in its thread alerts the people following that thread: whoever
+// started or answered it, and the members the reply mentions. Everyone else
+// sees the root's reply count change without a notification.
+export function threadAlertIds(store: Store, message: Message) {
+  const ids = new Set(message.mentionIds);
+  const rootId = message.threadRootId;
+  if (rootId)
+    for (const { author_id } of store.db
+      .query<{ author_id: string }, [string, string]>(
+        `SELECT author_id FROM messages WHERE id=?
+         UNION SELECT m.author_id FROM message_replies r
+         JOIN messages m ON m.id=r.message_id WHERE r.root_id=?`,
+      )
+      .all(rootId, rootId))
+      ids.add(author_id);
+  ids.delete(message.author.id);
+  return [...ids].sort();
+}
+
 // Call inside the delete transaction, before removing the message. Deleting
 // an intermediate reply only clears the previews of its immediate children.
+// The promoted root anchors the thread in the conversation history, even if
+// it was a thread-only reply.
 export function promoteThreadRoot(store: Store, messageId: string) {
   const next = store.db
     .query<{ message_id: string }, [string]>(
@@ -68,9 +122,12 @@ export function promoteThreadRoot(store: Store, messageId: string) {
   if (next)
     store.db
       .query(
-        "UPDATE message_replies SET root_id=CASE WHEN message_id=? THEN NULL ELSE ? END WHERE root_id=?",
+        `UPDATE message_replies SET
+           root_id=CASE WHEN message_id=? THEN NULL ELSE ? END,
+           thread_only=CASE WHEN message_id=? THEN 0 ELSE thread_only END
+         WHERE root_id=?`,
       )
-      .run(next, next, messageId);
+      .run(next, next, next, messageId);
   return next;
 }
 

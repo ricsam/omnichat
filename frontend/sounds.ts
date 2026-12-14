@@ -57,9 +57,12 @@ export function useNotificationSounds(
       tone.stop(time + 0.32);
     });
   }
-  const notify = useEffectEvent((message: Message) => {
+  // A thread-only reply names the members it alerts: thread participants
+  // and mentions. Every other incoming message alerts the whole room.
+  const notify = useEffectEvent((message: Message, alertIds?: string[]) => {
     if (
       message.author.id === userId ||
+      (alertIds && !alertIds.includes(userId)) ||
       (dndUntil && Date.parse(dndUntil) > Date.now()) ||
       conversations.find((c) => c.id === message.conversationId)?.muted
     )

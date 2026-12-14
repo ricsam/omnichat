@@ -13,7 +13,7 @@ import type { Config } from "./config";
 import { replyPreview } from "../shared/replies";
 import { inboxSchema, inboxFor, mentionIds } from "./inbox";
 import { isPinned, librarySchema } from "./library";
-import { threadInfo, threadSchema } from "./threads";
+import { threadInfo, threadSchema, threadVisibilitySchema } from "./threads";
 import { pushSchema } from "./push";
 
 export interface UserRow {
@@ -218,6 +218,10 @@ export class Store {
         this.db.exec(threadSchema);
         this.db.exec(pushSchema);
         this.db.exec("PRAGMA user_version=3");
+      }
+      if (version < 4) {
+        this.db.exec(threadVisibilitySchema);
+        this.db.exec("PRAGMA user_version=4");
       }
     })();
   }

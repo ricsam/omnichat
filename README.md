@@ -35,7 +35,7 @@ Remove the bootstrap Secret reference after first sign-in and upgrade again. Per
 - Public and private channels, direct and group messages, persistent history, and live updates.
 - Markdown messages with a Lexical visual editor, formatting shortcuts, and raw Markdown mode. Source that cannot round-trip safely stays in raw mode. Click the send shortcut or open **Settings → Keyboard** to switch from ⌘ / Ctrl + Enter to Enter for this account in this browser. Shift + Enter always inserts a new line.
 - Member-only file downloads, authenticated raster previews and a recent-files list drawn from the open conversation’s loaded history.
-- Inline replies, dedicated discussion threads, searchable emoji and shared reaction counts. Edit or delete messages and load earlier history.
+- Inline replies, dedicated discussion threads, searchable emoji and shared reaction counts. Thread replies stay out of the main chat unless you check **Also send to #channel** (**Also send as direct message** in a DM). Edit or delete messages and load earlier history.
 - Unread and @mention counts, jump to first unread, typing indicators and online presence. Use **@** to pick a member, **Details** to mute a conversation or **Settings → Notifications** for Do Not Disturb.
 - **Search messages** finds words across joined conversations. Pin for everyone, save privately for later, and keep unsent text drafts on this browser, separately for each conversation and thread.
 - Optional [GIPHY search and inline GIFs](docs/deployment.md#optional-gifs-via-giphy). Off by default. Set `GIPHY_API_KEY` to a dedicated browser key to enable direct third-party requests.

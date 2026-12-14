@@ -107,6 +107,10 @@
 .reply-preview strong {
   margin-right: 4px;
 }
+.message-note {
+  color: var(--oc-secondary);
+  font: var(--oc-font-meta);
+}
 .huddle-notice {
   gap: 9px;
   color: var(--oc-link);
