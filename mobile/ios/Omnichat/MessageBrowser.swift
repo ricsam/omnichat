@@ -17,7 +17,8 @@ struct MessageBrowser: View {
             }
             if let error { WarningText(message: error) }
             ForEach(matches) { message in
-                Button { space.open(message.conversationId, focus: message.id) } label: {
+                // A reply kept in its thread opens there, at the reply.
+                Button { space.open(message) } label: {
                     VStack(alignment: .leading, spacing: 5) {
                         if let room = space.room(message.conversationId) {
                             Text(space.title(room)).font(.caption.bold()).foregroundStyle(Color.iris)
@@ -58,8 +59,8 @@ struct MessageBrowser: View {
                 endpoint = "/search"
             case .saved: endpoint = "/saved"
             case .pins:
-                guard let room = space.path.last else { return }
-                endpoint = "/conversations/\(room.id)/pins"
+                guard let room = space.path.last?.roomID else { return }
+                endpoint = "/conversations/\(room)/pins"
             default: return
             }
             let page = try await space.api.get(MessagePage.self, endpoint, query: items)

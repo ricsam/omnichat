@@ -71,7 +71,19 @@ struct Server: Equatable, Sendable {
 
 enum ChatError: LocalizedError, Equatable {
     case address, redirected, invalidResponse, expired, credentials, offline, keychain, notifications
+    /// 400 "Invalid request fields": the server does not know a field this client sent.
+    case invalidFields
+    /// 400 "Invalid thread cursor": the reply a thread page continued from is gone.
+    case invalidCursor
     case status(Int)
+
+    /// Every 400 response, whichever reason the server gave.
+    var badRequest: Bool {
+        switch self {
+        case .invalidFields, .invalidCursor, .status(400): true
+        default: false
+        }
+    }
 
     var errorDescription: String? {
         switch self {
@@ -83,7 +95,8 @@ enum ChatError: LocalizedError, Equatable {
         case .offline: "Cannot reach the server. Check your connection, address and server certificate."
         case .keychain: "Could not access the iOS Keychain. Unlock this device and try again."
         case .notifications: "Could not enable push. Check notification permissions and app signing."
-        case .status(400): "Check your input and try again. The selected message may no longer exist."
+        case .invalidFields: "The server did not accept this request. Check your input, or ask your administrator to upgrade Omnichat."
+        case .invalidCursor, .status(400): "Check your input and try again. The selected message may no longer exist."
         case .status(403): "Access denied. Check the server address with your administrator."
         case .status(404): "Not found. The item may have been removed or access changed."
         case .status(429): "Too many requests. Wait a minute and try again."

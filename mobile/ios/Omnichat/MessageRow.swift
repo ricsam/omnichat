@@ -1,12 +1,16 @@
 import SwiftUI
 
 enum MessageAction {
-    case reply, jump(String), save, pin, react(String)
+    case reply, thread, jump(String), save, pin, react(String)
 }
 
 struct MessageRow: View {
     let space: Workspace
     let message: Message
+    /// A short remark above the content, such as where else a thread reply was sent.
+    var note: String? = nil
+    /// The root of the thread this row is shown in: no thread links there, and no quote of the root.
+    var thread: String? = nil
     let action: (MessageAction) -> Void
 
     var body: some View {
@@ -25,7 +29,11 @@ struct MessageRow: View {
                     Menu("Message actions", systemImage: "ellipsis") { actions }
                         .labelStyle(.iconOnly).frame(minWidth: 36, minHeight: 28)
                 }
-                if let preview = message.replyTo {
+                if let note {
+                    Label(note, systemImage: "arrow.turn.down.right")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                if let preview = message.replyTo, preview.id != thread {
                     Button { action(.jump(preview.id)) } label: {
                         VStack(alignment: .leading, spacing: 3) {
                             Label(preview.authorName, systemImage: "arrowshape.turn.up.left.fill")
@@ -36,13 +44,25 @@ struct MessageRow: View {
                         .background(Color.soft, in: RoundedRectangle(cornerRadius: 10))
                     }
                 }
-                if !message.markdown.isEmpty {
+                if let state = message.huddleState {
+                    HuddleCard(space: space, message: message, state: state,
+                               chat: thread == nil ? { action(.thread) } : nil)
+                } else if !message.markdown.isEmpty {
                     Text(verbatim: message.markdown.displayMentions).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                 }
                 if message.editedAt != nil { Text("Edited").font(.caption2).foregroundStyle(.secondary) }
                 if message.giphyId != nil { Label("GIF · Open on web", systemImage: "photo").font(.footnote) }
                 ForEach(message.attachments.indices, id: \.self) { i in
                     Label(message.attachments[i].name, systemImage: "paperclip").font(.footnote).foregroundStyle(.secondary)
+                }
+                // A huddle card offers its chat itself.
+                if thread == nil, message.huddleState == nil, let count = message.replyCount, count > 0 {
+                    Button { action(.thread) } label: {
+                        Label("\(count) \(count == 1 ? "reply" : "replies")", systemImage: "bubble.left.and.bubble.right")
+                            .font(.footnote.bold()).foregroundStyle(Color.iris)
+                            .frame(minHeight: 32)
+                    }
+                    .accessibilityHint("Opens the thread")
                 }
                 if !message.reactions.isEmpty {
                     ScrollView(.horizontal) {
@@ -66,6 +86,9 @@ struct MessageRow: View {
 
     @ViewBuilder private var actions: some View {
         Button("Reply", systemImage: "arrowshape.turn.up.left") { action(.reply) }
+        if thread == nil {
+            Button("Reply in thread", systemImage: "bubble.left.and.bubble.right") { action(.thread) }
+        }
         Menu("React", systemImage: "face.smiling") {
             ForEach(["👍", "❤️", "🎉", "😂", "👀", "🙏"], id: \.self) { symbol in
                 Button(symbol) { action(.react(symbol)) }

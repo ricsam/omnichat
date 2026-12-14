@@ -57,4 +57,22 @@ struct Timeline {
         guard active, !newer, let id = messages.last?.id, visibleTail == id else { return nil }
         return id
     }
+
+    /// Live huddle notices the latest poll did not return, newest first.
+    func liveHuddles(excluding polled: Set<String>, limit: Int = 3) -> [String] {
+        Array(messages.reversed().lazy
+            .filter { $0.huddleState?.live == true && !polled.contains($0.id) }
+            .map(\.id).prefix(limit))
+    }
+
+    /// Replaces a loaded message with a fresher copy of it.
+    mutating func refresh(_ message: Message) {
+        guard message.conversationId == roomID,
+              let index = messages.firstIndex(where: { $0.id == message.id }) else { return }
+        messages[index] = message
+    }
+
+    mutating func remove(_ id: String) {
+        messages.removeAll { $0.id == id }
+    }
 }

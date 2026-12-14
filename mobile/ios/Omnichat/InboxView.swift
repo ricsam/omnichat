@@ -49,8 +49,11 @@ struct InboxView: View {
                     Button("New conversation", systemImage: "square.and.pencil") { space.panel = .compose }
                 }
             }
-            .navigationDestination(for: RoomRoute.self) { route in
-                RoomView(space: space, route: route).id(route)
+            .navigationDestination(for: Route.self) { route in
+                switch route {
+                case .room(let room): RoomView(space: space, route: room).id(room)
+                case .thread(let thread): ThreadView(space: space, route: thread).id(thread)
+                }
             }
         }
         .task(id: phase) {

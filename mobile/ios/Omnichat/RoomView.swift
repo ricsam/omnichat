@@ -24,7 +24,7 @@ struct RoomView: View {
     private var room: Conversation? { space.room(route.id) }
     private var endpoint: String { "/conversations/\(route.id)" }
     private var active: Bool {
-        phase == .active && space.panel == nil && space.path.last == route && room?.joined == true
+        phase == .active && space.panel == nil && space.path.last == .room(route) && room?.joined == true
     }
     private var draft: Draft {
         get { space.drafts[route.id] ?? Draft() }
@@ -65,7 +65,9 @@ struct RoomView: View {
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(4))
                 guard !Task.isCancelled, active else { return }
-                if !loading && !sending && !history.newer { await load(.poll) }
+                var polled = Set<String>()
+                if !loading && !sending && !history.newer { polled = await load(.poll) }
+                await refreshHuddles(excluding: polled)
             }
         }
         .task(id: readTarget) { await markRead() }
@@ -138,41 +140,23 @@ struct RoomView: View {
                     Button("Latest") { Task { await load(.latest) } }
                 }.padding(.horizontal)
             }
-            if let reply = draft.reply {
-                HStack {
-                    Image(systemName: "arrowshape.turn.up.left.fill").foregroundStyle(Color.iris)
-                    VStack(alignment: .leading) {
-                        Text("Reply to \(reply.author.name)").font(.caption.bold()).lineLimit(1)
-                        Text(reply.displayText).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
-                    }
-                    Spacer()
-                    Button("Cancel reply", systemImage: "xmark.circle.fill") { draft.reply = nil }
-                        .labelStyle(.iconOnly).frame(width: 44, height: 44)
-                }.padding(.horizontal)
-            }
-            HStack(alignment: .bottom, spacing: 8) {
-                TextField("Message", text: Binding(get: { draft.text }, set: { draft.text = $0 }), axis: .vertical)
-                    .lineLimit(1...7).focused($typing)
-                    .padding(.horizontal, 14).padding(.vertical, 11)
-                    .background(Color.soft, in: RoundedRectangle(cornerRadius: 18))
-                Button { Task { await send() } } label: {
-                    if sending { ProgressView().frame(width: 44, height: 44) }
-                    else { Image(systemName: "arrow.up.circle.fill").font(.system(size: 38)).frame(width: 44, height: 44) }
-                }
-                .accessibilityLabel("Send message").disabled(sending || draft.text.trimmed.isEmpty)
-            }
-            .padding(.horizontal, 12).padding(.bottom, 8)
-        }.background(.bar)
+            ComposerField(draft: Binding(get: { draft }, set: { draft = $0 }), placeholder: "Message",
+                          sending: sending, typing: $typing) { Task { await send() } }
+        }
+        .padding(.bottom, 8)
+        .background(.bar)
     }
 
-    private func load(_ window: Window) async {
+    /// Loads a window and returns the IDs it brought, empty when it failed or was superseded.
+    @discardableResult
+    private func load(_ window: Window) async -> Set<String> {
         revision += 1
         let requested = revision
         loading = true
         defer { if requested == revision { loading = false } }
         do {
             let page = try await space.api.get(MessagePage.self, endpoint + "/messages", query: window.query)
-            guard requested == revision, !Task.isCancelled else { return }
+            guard requested == revision, !Task.isCancelled else { return [] }
             let follow = visibleTail != nil || history.messages.isEmpty
             let previous = history.messages.last?.id
             try history.apply(page, window: window)
@@ -188,9 +172,28 @@ struct RoomView: View {
                 position.scrollTo(edge: .bottom)
             default: break
             }
+            return Set(page.messages.map(\.id))
         } catch {
-            guard requested == revision, !Task.isCancelled else { return }
+            guard requested == revision, !Task.isCancelled else { return [] }
             self.error = error.localizedDescription
+            return []
+        }
+    }
+
+    /// The poll covers only the latest page. Keep live huddle notices further up current too.
+    private func refreshHuddles(excluding polled: Set<String>) async {
+        for id in history.liveHuddles(excluding: polled) {
+            guard active, !Task.isCancelled else { return }
+            do {
+                let page = try await space.api.get(ThreadPage.self, "/messages/\(id)/thread",
+                                                   query: ThreadLog.Fetch.root.query)
+                guard page.root.id == id else { continue }
+                history.refresh(page.root)
+            } catch ChatError.status(404) {
+                history.remove(id)
+            } catch {
+                // The next poll tries again.
+            }
         }
     }
 
@@ -230,11 +233,23 @@ struct RoomView: View {
     private func handle(_ action: MessageAction, on message: Message) {
         switch action {
         case .reply: draft.reply = message; typing = true
+        case .thread:
+            let thread = message.thread
+            space.openThread(thread.rootID, in: route.id, focus: thread.focus)
         case .jump(let id):
             if history.messages.contains(where: { $0.id == id }) {
                 highlighted = id
                 position.scrollTo(id: id, anchor: .center)
-            } else { Task { await load(.around(id)) } }
+            } else {
+                Task {
+                    let loaded = await load(.around(id))
+                    // The history leaves out thread-only replies: the server opened it at the
+                    // thread root. A quoted reply is in the quoting message's thread.
+                    if !loaded.isEmpty, !loaded.contains(id), let root = message.threadRootId {
+                        space.openThread(root, in: route.id, focus: id)
+                    }
+                }
+            }
         default:
             Task {
                 do {
@@ -245,7 +260,6 @@ struct RoomView: View {
                         let method = message.pinned == true ? "DELETE" : "PUT"
                         try await space.api.update(method, endpoint + "/pin", [String: String]())
                     case .react(let emoji):
-                        struct Reactions: Decodable { let reactions: [Message.Reaction] }
                         let mine = message.reactions.contains { $0.emoji == emoji && $0.userIds.contains(space.me.id) }
                         _ = try await space.api.mutate(Reactions.self, mine ? "DELETE" : "PUT",
                                                        endpoint + "/reactions", ["emoji": emoji])
