@@ -1,0 +1,22 @@
+Omnichat {{ .Release.Name }} in namespace {{ .Release.Namespace }}
+
+Open {{ .Values.app.url }} and check {{ .Values.app.url }}/api/health.
+{{- if not .Values.ingress.enabled }}
+Route your HTTPS proxy to Service {{ include "omnichat.fullname" . }}:{{ .Values.service.port }}.
+{{- else if .Values.ingress.tlsAtEdge }}
+Verify that your trusted edge terminates HTTPS and protects the internal hop.
+{{- else }}
+Verify DNS and the Ingress TLS certificate for {{ .Values.ingress.host }}.
+{{- end }}
+{{ if and .Values.secrets.bootstrap .Values.secrets.bootstrap.existingSecret -}}
+Sign in as the bootstrap administrator. Then clear secrets.bootstrap.existingSecret
+and upgrade before retiring the bootstrap Secret. It does not reset existing users.
+{{- else -}}
+An empty database requires secrets.bootstrap.existingSecret for the first administrator.
+{{- end }}
+
+Keep APP_SECRET stable. Back up the entire /data volume with the writer stopped
+and store the matching APP_SECRET separately. Keep exactly one replica.
+{{- if .Values.livekit.enabled }}
+Test a huddle from two separate networks; health checks do not test LiveKit media.
+{{- end }}

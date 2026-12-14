@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "omnichat.fullname" . | quote }}
+  labels:
+    {{- include "omnichat.labels" . | nindent 4 }}
+spec:
+  type: ClusterIP
+  selector:
+    {{- include "omnichat.selectorLabels" . | nindent 4 }}
+  ports:
+    - name: http
+      port: {{ .Values.service.port }}
+      targetPort: http

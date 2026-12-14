@@ -1,0 +1,12 @@
+# Keep local overrides, credentials and prior packages out of release archives.
+.env*
+*.key
+*.pem
+*-values.yaml
+values-*.yaml
+values.*.yaml
+*.tgz
+*.prov
+.DS_Store
+*.swp
+*~

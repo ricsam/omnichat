@@ -1,0 +1,19 @@
+# Allowlist: keep private deployments, local data, credentials and Git history
+# out of the builder context, including when the build uses a remote daemon.
+**
+!package.json
+!bun.lock
+!LICENSE
+!index.html
+!tsconfig.json
+!vite.config.ts
+!backend/
+!backend/**/*.ts
+!shared/
+!shared/**/*.ts
+!frontend/
+!frontend/**/*.css
+!frontend/**/*.ts
+!frontend/**/*.tsx
+!public/
+!public/**

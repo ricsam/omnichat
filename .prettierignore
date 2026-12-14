@@ -1,0 +1,12 @@
+node_modules/
+dist/
+.data/
+.tools/
+.test-data/
+test-results/
+playwright-report/
+bun.lock
+LICENSE
+charts/**/templates/**
+deploy/test/
+docs/livekit-test.md

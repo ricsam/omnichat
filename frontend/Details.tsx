@@ -1,0 +1,129 @@
+import { ChevronDown, Globe, LockKeyhole, X } from "lucide-react";
+import type { Conversation, Message, User } from "../shared/types";
+import { Avatar, Dialog, Modal } from "./ui";
+import { FileCard } from "./Attachments";
+import type { People } from "./Navigation";
+
+type MembersProps = { conversation: Conversation; people: People; self: User };
+function Members({
+  conversation,
+  people,
+  self,
+  roles,
+}: { roles?: boolean } & MembersProps) {
+  const ids = [...conversation.memberIds].sort((a, b) =>
+    a === self.id
+      ? -1
+      : b === self.id
+        ? 1
+        : (people.get(a)?.name || "").localeCompare(people.get(b)?.name || ""),
+  );
+  return (
+    <div className="member-list">
+      {ids.map((id) => {
+        const person = people.get(id);
+        const name = person?.name || "Former member";
+        return (
+          <div className="member" key={id}>
+            <Avatar name={name} portrait={person?.portrait} size={30} />
+            <span title={name}>{name}</span>
+            {id === self.id && <small>(you)</small>}
+            {roles && (
+              <small className="role">
+                {person?.role || "Inactive account"}
+              </small>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+export function MembersDialog({
+  onClose,
+  ...props
+}: MembersProps & { onClose: () => void }) {
+  return (
+    <Modal title="Conversation members" onClose={onClose}>
+      <Members {...props} roles />
+    </Modal>
+  );
+}
+export function Details({
+  messages,
+  sheet,
+  onClose,
+  ...props
+}: MembersProps & {
+  messages: Message[];
+  sheet: boolean;
+  onClose: () => void;
+}) {
+  const { conversation: c, people } = props;
+  const title = c.kind === "dm" ? "Conversation details" : "Channel details";
+  // Only summarize this conversation's loaded history. Never expose a previous
+  // selection's files while the next page is being fetched.
+  const recent = messages
+    .slice()
+    .reverse()
+    .flatMap((message) =>
+      message.attachments.map((file) => ({
+        file,
+        by: people.get(message.author.id)?.name || message.author.name,
+      })),
+    )
+    .slice(0, 6);
+  const content = (
+    <aside className="details" aria-label={title}>
+      <div className="detail-top">
+        <h2>{title}</h2>
+        <button
+          className="icon-button"
+          aria-label="Close details"
+          onClick={onClose}
+        >
+          <X size={18} />
+        </button>
+      </div>
+      <div className="about">
+        <h3>About</h3>
+        {c.description && <p>{c.description}</p>}
+        <div className="visibility">
+          {c.private ? <LockKeyhole size={15} /> : <Globe size={15} />}
+          {c.kind === "dm"
+            ? "Private conversation"
+            : c.private
+              ? "Private channel"
+              : "Public channel"}
+        </div>
+      </div>
+      <details open>
+        <summary>
+          Members <span>{c.memberIds.length}</span>
+          <ChevronDown size={16} />
+        </summary>
+        <Members {...props} />
+      </details>
+      <details open>
+        <summary title="From loaded messages">
+          Recent files
+          <ChevronDown size={16} />
+        </summary>
+        {recent.length ? (
+          recent.map(({ file, by }) => (
+            <FileCard key={file.id} file={file} by={by} />
+          ))
+        ) : (
+          <p className="muted">No files in the loaded messages.</p>
+        )}
+      </details>
+    </aside>
+  );
+  return sheet ? (
+    <Dialog label={title} className="drawer detail-drawer" onClose={onClose}>
+      {content}
+    </Dialog>
+  ) : (
+    content
+  );
+}

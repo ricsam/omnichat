@@ -1,0 +1,91 @@
+# Omnichat Helm chart
+
+Run [Omnichat](https://github.com/ricsam/omnichat) on Kubernetes with one application pod, a ClusterIP Service and optional Ingress. SQLite and uploaded files share one persistent volume at `/data`. The Deployment uses `Recreate`: upgrades interrupt service briefly. Do not add a second writer or an autoscaler.
+
+**Version 0.1.0** uses the public Linux AMD64 image `ghcr.io/ricsam/omnichat-server:0.1.0`. No registry credentials are required. If you use another architecture, build from the matching source and override `image.repository` and `image.tag`. Image digest: `sha256:4609727701851d9112d3504f4837d52ad4dc0caa316cd56abb1046d14b0122c4`.
+
+Add the [Helm repository](https://ricsam.github.io/omnichat/) and fetch the versioned chart:
+
+```sh
+helm repo add omnichat https://ricsam.github.io/omnichat/
+helm repo update omnichat
+helm pull omnichat/omnichat --version 0.1.0
+```
+
+## Before installing
+
+Use Helm 3 (tested with 3.17.3). Create the target namespace first, for example `chat`. The cluster needs a filesystem volume with reliable SQLite locking, writable by UID/GID `1000:1000`, and an HTTPS route to the app. The chart assumes a default storage class and a default Ingress controller unless you configure alternatives.
+
+Provision the following **external Secrets** in that namespace using your secret manager. Helm stores values in release history: put only references in your values file, never credentials. The chart neither generates Secrets nor checks whether they exist.
+
+| Secret               | Keys                                                | When needed                                                                                                                                                                                   |
+| -------------------- | --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `omnichat-app`       | `APP_SECRET`                                        | Always. Use at least 32 random characters (for example, generate once with `openssl rand -hex 32`). Back it up separately. Losing or changing it makes encrypted OIDC credentials unreadable. |
+| `omnichat-bootstrap` | `BOOTSTRAP_ADMIN_EMAIL`, `BOOTSTRAP_ADMIN_PASSWORD` | **Empty database only.** Use a valid email and a unique password of 12–1024 characters. To supply a display name, also set `secrets.bootstrap.nameKey` to its Secret key.                     |
+| `omnichat-tls`       | `tls.crt`, `tls.key`                                | Default Ingress. Use a `kubernetes.io/tls` Secret for the public hostname, or have a certificate controller provision it.                                                                     |
+
+## First install
+
+Save this as `my-values.yaml` **outside the chart directory**. Replace the hostname and any Secret names that differ. `app.url` must be the exact lowercase HTTPS browser origin, without a path, trailing slash or explicit `:443`. With Ingress enabled it must equal `https://<ingress.host>`.
+
+```yaml
+app:
+  url: https://chat.example.com
+  workspaceName: Example Team
+secrets:
+  app:
+    existingSecret: omnichat-app
+  bootstrap:
+    existingSecret: omnichat-bootstrap
+persistence:
+  size: 10Gi
+  # storageClass: your-block-storage-class
+ingress:
+  host: chat.example.com
+  tlsSecretName: omnichat-tls
+  # className: your-ingress-class
+```
+
+Run next to the downloaded package or set `chart=./charts/omnichat` from the source root. The first three Helm commands inspect local files only. Review the rendered resources before installing.
+
+```sh
+chart=./omnichat-0.1.0.tgz
+helm show values "$chart"
+helm lint "$chart" -f my-values.yaml
+helm template team "$chart" -n chat -f my-values.yaml
+helm install team "$chart" -n chat -f my-values.yaml --wait
+```
+
+Check `https://chat.example.com/api/health` on your host and sign in at `app.url` with the bootstrap account. There is no default password. Without bootstrap credentials an empty database cannot start; on an initialized database the credentials do not reset existing users.
+
+**After first sign-in**, change `existingSecret: omnichat-bootstrap` to `existingSecret: ""` under `secrets.bootstrap` in your values file. Apply the upgrade below with the same chart and image. Retire the bootstrap Secret only after the new pod is ready and no longer references it. Keep the application Secret.
+
+## Upgrades and recovery
+
+1. Stop the writer and wait for the pod to exit before snapshotting or copying **all of `/data`**, including SQLite sidecar files and uploads. Preserve the matching `APP_SECRET` separately. Confirm you can restore both.
+2. Select the new chart and image. `image.digest` (`sha256:` followed by 64 lowercase hex characters) overrides the tag. Keep the release name, namespace, volume binding and name overrides stable. Use a complete values file, not `--reuse-values`.
+3. Preview the changes, upgrade and verify login, messages and downloads. The chart specifies one replica and will bring the writer back up.
+
+```sh
+helm template team "$chart" -n chat -f my-values.yaml --is-upgrade
+helm upgrade team "$chart" -n chat -f my-values.yaml --reset-values --wait
+```
+
+A Helm rollback does not undo database migrations. Restore a compatible image, volume and application Secret together. The chart marks a generated claim `helm.sh/resource-policy: keep` so it survives uninstall. Retention is not a backup. Set `persistence.existingClaim` to reuse a retained or restored claim; no PVC will be created. The default claim uses `ReadWriteOnce`; `ReadWriteOncePod` is also supported on compatible CSI storage. `persistence.storageClass: null` uses the cluster default; `""` requests no storage class.
+
+## Routing and optional huddles
+
+- Configure DNS, HTTPS redirection and a trusted certificate. Preserve the browser's `Origin` header and stream `/api/events` without buffering or short timeouts. Allow request bodies larger than `app.maxUploadBytes` (25 MiB by default) for multipart overhead.
+- `ingress.tlsAtEdge: true` omits the Ingress TLS section **only** for a trusted HTTPS terminator with a protected internal hop. With `ingress.enabled: false`, route your own HTTPS proxy to the ClusterIP Service (`team-omnichat:80` in this example). The public URL must still use HTTPS.
+- Huddles are disabled by default. To enable them, deploy LiveKit separately with public WebSocket signaling, media routes and TURN as needed. Provision `omnichat-livekit` with `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET` and add this block to your values. The `wss://` URL must be reachable by browsers; the chart does not install a media server.
+
+```yaml
+livekit:
+  enabled: true
+  url: wss://calls.example.com
+  existingSecret: omnichat-livekit
+```
+
+ConfigMap changes restart the pod. For externally updated Secret contents, increment `secretRevision` and upgrade. This is not a way to rotate `APP_SECRET` safely.
+
+See the [deployment guide](https://github.com/ricsam/omnichat/blob/main/docs/deployment.md) for networking and storage details. The chart and application are licensed under [AGPL-3.0-only](LICENSE).

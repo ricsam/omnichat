@@ -1,0 +1,18 @@
+node_modules/
+dist/
+.data/
+.env
+.env.*
+!.env.example
+.tools/
+.test-data/
+test-results/
+playwright-report/
+coverage/
+*.log
+.DS_Store
+# Local-only operator notes, credentials and packaged releases
+/deploy/test/
+/docs/livekit-test.md
+/deployment-values*.yaml
+/release/

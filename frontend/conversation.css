@@ -1,0 +1,443 @@
+.message-scroll {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+  padding: 17px max(var(--gutter), calc((100% - 900px) / 2)) 10px;
+}
+.date-divider {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  text-align: center;
+  color: var(--oc-secondary);
+  font-size: 12px;
+  font-weight: 560;
+  letter-spacing: 0;
+  margin-top: 24px;
+}
+.message-scroll > div:first-child .date-divider {
+  margin-top: 0;
+}
+.date-divider:before,
+.date-divider:after {
+  content: "";
+  height: 1px;
+  flex: 1;
+  background: var(--oc-line);
+}
+.message-row {
+  display: flex;
+  gap: 14px;
+  position: relative;
+  margin-top: 19px;
+}
+.date-divider + .message-row {
+  margin-top: 16px;
+}
+.message-row > .avatar {
+  margin-top: 2px;
+}
+.message-content {
+  min-width: 0;
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.message-meta {
+  display: flex;
+  align-items: baseline;
+  color: var(--oc-ink);
+  gap: 10px;
+  font-size: 15.5px;
+  line-height: 22px;
+  letter-spacing: -0.017em;
+}
+.message-meta strong {
+  font-weight: 690;
+}
+.message-meta time,
+.edited {
+  color: var(--oc-secondary);
+  font-size: 12px;
+  letter-spacing: 0;
+  font-weight: 450;
+  flex: none;
+}
+.message-actions {
+  position: absolute;
+  top: -12px;
+  right: 0;
+  display: flex;
+  opacity: 0;
+  pointer-events: none;
+  border: var(--border);
+  border-radius: 10px;
+  box-shadow: 0 2px 6px #15133a0a;
+  background: var(--oc-surface);
+}
+.message-row:hover .message-actions,
+.message-actions:focus-within {
+  opacity: 1;
+  pointer-events: auto;
+}
+.message-edit textarea {
+  min-height: 88px;
+  margin: 9px 0 6px;
+  resize: vertical;
+  font: var(--oc-font-code);
+}
+.markdown {
+  font: var(--oc-font-body);
+  font-size: 15.5px;
+  letter-spacing: -0.009em;
+  margin-top: 3px;
+  max-width: 76ch;
+}
+.markdown > :first-child {
+  margin-top: 0;
+}
+.markdown > :last-child {
+  margin-bottom: 0;
+}
+.markdown > * + * {
+  margin-top: 8px;
+}
+.markdown :is(ul, ol) {
+  padding-left: 22px;
+  margin-bottom: 0;
+}
+.markdown :is(h1, h2, h3, h4, h5, h6) {
+  color: var(--oc-ink);
+  margin: 12px 0 6px;
+  font-size: 17px;
+  line-height: 1.28;
+}
+.markdown h1 {
+  font-size: 21px;
+}
+.markdown h2 {
+  font-size: 19px;
+}
+.markdown a {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.markdown a:hover {
+  color: var(--oc-ink);
+}
+.markdown blockquote {
+  margin: 8px 0;
+  padding: 4px 14px;
+  border-left: 3px solid var(--oc-action);
+  color: var(--oc-secondary);
+}
+.markdown code {
+  background: var(--oc-soft);
+  padding: 2px 5px;
+  color: var(--oc-text);
+  border-radius: 5px;
+}
+.markdown pre {
+  padding: 13px 18px;
+  overflow: auto;
+  background: var(--oc-soft);
+  border-radius: 11px;
+  width: fit-content;
+  max-width: 100%;
+}
+.markdown pre code {
+  padding: 0;
+}
+.markdown table {
+  display: block;
+  width: fit-content;
+  max-width: 100%;
+  overflow: auto;
+  border-collapse: collapse;
+}
+.markdown th,
+.markdown td {
+  border: var(--border);
+  padding: 6px 10px;
+}
+.markdown th {
+  background: var(--oc-soft);
+}
+.message-files {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 10px;
+}
+.file-card,
+.image-card {
+  display: flex;
+  color: var(--oc-secondary);
+  background: var(--oc-surface);
+  border: var(--border);
+  border-radius: 12px;
+}
+.file-card:hover,
+.image-card:hover {
+  border-color: var(--oc-control);
+}
+.file-card:hover > svg,
+.image-card:hover > span svg:last-child {
+  color: var(--oc-link);
+}
+.image-card {
+  width: min(100%, 504px);
+  flex-direction: column;
+  overflow: hidden;
+  border-radius: 14px;
+}
+.image-card img {
+  width: 100%;
+  height: auto;
+  max-height: 360px;
+  background: var(--oc-soft);
+  object-fit: contain;
+}
+.image-card > span {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  font-size: 12.5px;
+  font-weight: 540;
+  padding: 0 13px;
+  white-space: nowrap;
+}
+.image-card > span svg:last-child,
+.file-card > svg {
+  margin-left: auto;
+}
+.file-card {
+  align-items: center;
+  width: min(310px, 100%);
+  gap: 12px;
+  padding: 11px 16px 11px 12px;
+}
+.file-info {
+  min-width: 0;
+}
+.file-info strong {
+  display: block;
+  font-size: 14px;
+  font-weight: 610;
+}
+.file-info small {
+  display: block;
+  font: var(--oc-font-meta);
+  font-weight: 440;
+  margin-top: 1px;
+}
+.file-card img,
+.file-icon {
+  flex: none;
+  width: 38px;
+  height: 38px;
+  border-radius: 9px;
+  object-fit: cover;
+  display: grid;
+  place-items: center;
+  color: var(--oc-link);
+  background: var(--oc-selected);
+}
+.file-icon.pdf {
+  background: #ffebe8;
+  color: #c03e38;
+}
+.file-icon.archive {
+  background: #fff1d8;
+  color: #a6670a;
+}
+[data-theme="dark"] .file-icon.pdf {
+  background: #492c35;
+  color: #ff928a;
+}
+[data-theme="dark"] .file-icon.archive {
+  background: #483b30;
+  color: #fdc467;
+}
+.recent-file {
+  background: none;
+  border: 0;
+  width: 100%;
+  padding: 0;
+  gap: 11px;
+  margin: 16px 0;
+}
+.recent-file strong {
+  font-size: 13.5px;
+}
+.composer-wrap {
+  padding: 14px max(calc(var(--gutter) - 4px), calc((100% - 908px) / 2)) 17px;
+}
+.composer-footnote {
+  display: flex;
+  align-items: center;
+  font-size: 12px;
+  color: var(--oc-secondary);
+  margin: 12px 5px 0;
+  gap: 7px;
+}
+.composer-footnote span:last-child {
+  margin-left: auto;
+}
+.workspace-empty,
+.channel-welcome,
+.join-panel {
+  display: flex;
+  align-items: center;
+  flex-direction: column;
+  text-align: center;
+  gap: 12px;
+  padding: 38px 20px;
+  overflow-wrap: anywhere;
+}
+.workspace-empty {
+  margin: auto;
+  min-height: 0;
+  overflow: auto;
+  max-width: 100%;
+}
+.workspace-empty .button-row {
+  margin-top: 8px;
+  justify-content: center;
+}
+.welcome-icon {
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  border-radius: 18px;
+  color: var(--oc-link);
+  background: var(--oc-selected);
+  margin-bottom: 6px;
+}
+.welcome-meta {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  font-size: 13px;
+  color: var(--oc-secondary);
+}
+.join-panel {
+  padding-block: 20px;
+  border-top: var(--border);
+  font-size: 14px;
+}
+.join-panel h3 {
+  max-width: 100%;
+}
+.chat-error {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 var(--gutter);
+}
+.chat-error > div {
+  flex: 1;
+}
+.loading-messages,
+.older-messages {
+  padding: 8px;
+  margin: 8px auto 16px;
+  display: block;
+  font-size: 14px;
+  text-align: center;
+  color: var(--oc-secondary);
+}
+.older-messages {
+  color: var(--oc-link);
+  font-weight: 610;
+}
+.older-messages:hover {
+  text-decoration: underline;
+}
+@media (hover: none) {
+  .message-actions {
+    top: -10px;
+    opacity: 1;
+    pointer-events: auto;
+    box-shadow: none;
+    border: 0;
+    background: transparent;
+  }
+  .message-meta {
+    padding-right: 84px;
+    flex-wrap: wrap;
+    column-gap: 5px;
+    row-gap: 0;
+  }
+}
+@media (max-width: 800px) {
+  .message-row {
+    gap: 10px;
+    margin-top: 22px;
+  }
+  .date-divider + .message-row {
+    margin-top: 19px;
+  }
+  .message-row > .avatar {
+    width: 34px !important;
+    height: 34px !important;
+  }
+  .message-meta,
+  .markdown {
+    font-size: 15px;
+    line-height: 21px;
+  }
+  .image-card > span {
+    min-height: 35px;
+    font-size: 12px;
+    padding: 0 10px;
+  }
+  .image-card {
+    border-radius: 12px;
+  }
+  .file-card:not(.recent-file) {
+    padding: 9px 13px 9px 10px;
+    gap: 10px;
+  }
+  .file-info strong {
+    font-size: 13px;
+  }
+  .composer-wrap {
+    padding: 10px 12px max(16px, env(safe-area-inset-bottom));
+  }
+  .composer-footnote {
+    display: none;
+  }
+  .workspace-empty,
+  .channel-welcome {
+    padding: 24px 12px;
+  }
+  .workspace-empty h2,
+  .channel-welcome h2 {
+    font-size: 20px;
+  }
+  .join-panel {
+    padding: 14px;
+    gap: 6px;
+  }
+  .join-panel p {
+    font-size: 13px;
+  }
+}
+@media (max-width: 360px) {
+  .message-meta {
+    font-size: 14px;
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+  .message-row > .avatar {
+    width: 30px !important;
+    height: 30px !important;
+  }
+  .image-card > span {
+    gap: 4px;
+  }
+}

@@ -1,0 +1,209 @@
+.admin-panel {
+  overflow-wrap: anywhere;
+}
+.admin-panel .tabs {
+  margin-top: 24px;
+  gap: 26px;
+}
+.admin-top,
+.provider-card header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.admin-top {
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+.admin-top h3 {
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+.admin-top h3 span {
+  padding-left: 6px;
+  color: var(--oc-secondary);
+  font-size: 14px;
+  font-weight: 550;
+}
+.admin-top .primary {
+  min-height: 38px;
+  padding: 0 16px;
+  gap: 9px;
+  font-size: 14px;
+}
+
+.people-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.person-row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-height: 70px;
+  padding: 10px 0;
+  border-top: var(--border);
+  font-size: 14px;
+}
+.person-info {
+  flex: 1;
+  min-width: 0;
+}
+.person-info p,
+.person-info small {
+  color: var(--oc-secondary);
+  font-size: 13px;
+  font-weight: 450;
+}
+.admin-badge {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 10px;
+  border-radius: 7px;
+  background: var(--oc-soft);
+  font-size: 12px;
+  font-weight: 550;
+  line-height: 18px;
+}
+.admin-badge.admin-role {
+  background: var(--oc-selected);
+  color: var(--oc-link);
+}
+.admin-badge.suspended {
+  background: var(--oc-error-soft);
+  color: var(--oc-error);
+}
+.admin-badge.enabled {
+  color: var(--oc-success);
+}
+.person-row > .text-button {
+  margin-left: 24px;
+  font-weight: 580;
+}
+.person-menu {
+  padding: 5px;
+  border: var(--border);
+  border-radius: 12px;
+  background: var(--oc-surface);
+  box-shadow: var(--oc-shadow);
+}
+/* The native popover handles Escape, outside clicks and keyboard order. */
+@supports (position-area: bottom span-left) {
+  .person-menu {
+    position-area: bottom span-left;
+    position-try-fallbacks: flip-block;
+    justify-self: end;
+    inset: auto;
+    margin: 4px 0;
+  }
+}
+.person-menu .text-button {
+  padding-inline: 12px;
+}
+
+.admin-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+.admin-form :is(h3, .checkbox-label, p, .form-actions) {
+  grid-column: 1 / -1;
+}
+.admin-form label {
+  margin: 0;
+}
+.admin-form .checkbox-label {
+  flex-wrap: nowrap;
+}
+.admin-form .checkbox-label + p {
+  margin-top: -10px;
+}
+.admin-form .form-actions {
+  margin-top: 6px;
+}
+.admin-info {
+  display: flex;
+  gap: 10px;
+  padding: 14px;
+  border-radius: var(--oc-radius-control);
+  background: var(--oc-selected);
+  font-size: 14px;
+}
+.admin-info svg,
+.admin-empty svg {
+  color: var(--oc-link);
+}
+.admin-empty {
+  display: grid;
+  justify-items: center;
+  text-align: center;
+  gap: 8px;
+  padding: 36px 0 18px;
+}
+.provider-card {
+  margin-top: 16px;
+  padding: 18px;
+  border: var(--border);
+  border-radius: var(--oc-radius-panel);
+}
+.provider-card h4 {
+  font: var(--oc-font-h3);
+}
+.provider-card .provider-redirect {
+  margin: 14px 0;
+  color: var(--oc-ink);
+  font: var(--oc-font-label);
+}
+.provider-redirect code {
+  display: block;
+  padding: 8px 12px;
+  border-radius: var(--oc-radius-small);
+  margin-top: 6px;
+  background: var(--oc-soft);
+  user-select: all;
+}
+.provider-card .button-row {
+  margin-top: 16px;
+}
+
+@media (max-width: 800px) {
+  .admin-top .primary {
+    min-height: var(--oc-touch);
+  }
+  .person-row > .text-button {
+    min-width: var(--oc-touch);
+    margin-left: 0;
+  }
+}
+@media (max-width: 560px) {
+  .admin-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .admin-panel .tabs {
+    gap: 16px;
+    margin-block: 16px;
+  }
+  .person-row {
+    display: grid;
+    grid-template-columns: 38px minmax(0, 1fr) auto auto;
+    gap: 4px 10px;
+    padding: 14px 0 6px;
+  }
+  .person-info {
+    grid-column: 2 / -1;
+  }
+  .person-row .admin-badge {
+    grid-column: 1 / 3;
+    justify-self: start;
+  }
+  .provider-card {
+    padding: 14px;
+  }
+  .provider-card .button-row {
+    gap: 6px;
+  }
+}

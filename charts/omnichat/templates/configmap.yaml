@@ -1,0 +1,21 @@
+{{- include "omnichat.validate" . -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "omnichat.fullname" . | quote }}
+  labels:
+    {{- include "omnichat.labels" . | nindent 4 }}
+data:
+  NODE_ENV: production
+  HOST: "0.0.0.0"
+  PORT: "3000"
+  DATA_DIR: /data
+  APP_URL: {{ .Values.app.url | quote }}
+  WORKSPACE_NAME: {{ .Values.app.workspaceName | quote }}
+  MAX_UPLOAD_BYTES: {{ .Values.app.maxUploadBytes | int64 | quote }}
+  {{- if .Values.livekit.enabled }}
+  LIVEKIT_URL: {{ .Values.livekit.url | quote }}
+  {{- if .Values.livekit.internalUrl }}
+  LIVEKIT_INTERNAL_URL: {{ .Values.livekit.internalUrl | quote }}
+  {{- end }}
+  {{- end }}

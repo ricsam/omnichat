@@ -1,0 +1,99 @@
+/* Shared design tokens. data-theme is the resolved theme, including System. */
+@font-face {
+  font-family: "DM Sans";
+  font-weight: 100 1000;
+  font-display: swap;
+  src: url("/fonts/dm-sans-latin-standard-normal.woff2") format("woff2");
+}
+@font-face {
+  font-family: "DM Sans";
+  font-weight: 100 1000;
+  font-style: italic;
+  font-display: swap;
+  src: url("/fonts/dm-sans-latin-standard-italic.woff2") format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-weight: 500;
+  font-display: swap;
+  src: url("/fonts/ibm-plex-mono-latin-500-normal.woff2") format("woff2");
+}
+:root {
+  --oc-sans: "DM Sans", system-ui, sans-serif;
+  --oc-mono: "IBM Plex Mono", ui-monospace, monospace;
+  --oc-iris: #6045e8;
+  --oc-lilac: #aa9bff;
+  --oc-apricot: #ff905c;
+  --oc-midnight: #1b1b32;
+  --oc-font-hero: 660 52px/56px var(--oc-sans);
+  --oc-font-h1: 690 36px/42px var(--oc-sans);
+  --oc-font-h2: 680 22px/28px var(--oc-sans);
+  --oc-font-h3: 670 16px/22px var(--oc-sans);
+  --oc-font-body: 420 15px/23px var(--oc-sans);
+  --oc-font-label: 570 14px/20px var(--oc-sans);
+  --oc-font-meta: 500 12px/18px var(--oc-sans);
+  --oc-font-code: 500 13px/20px var(--oc-mono);
+  --oc-space-4: 4px;
+  --oc-space-8: 8px;
+  --oc-space-12: 12px;
+  --oc-space-16: 16px;
+  --oc-space-20: 20px;
+  --oc-space-24: 24px;
+  --oc-space-32: 32px;
+  --oc-space-40: 40px;
+  --oc-space-48: 48px;
+  --oc-space-64: 64px;
+  --oc-radius-small: 6px;
+  --oc-radius-control: 10px;
+  --oc-radius-panel: 16px;
+  --oc-radius-dialog: 20px;
+  --oc-radius-circle: 999px;
+  --oc-sidebar: 264px;
+  --oc-details: 300px;
+  --oc-header: 76px;
+  --oc-touch: 44px;
+  color-scheme: light;
+  --oc-canvas: #ffffff;
+  --oc-rail: #f6f6fb;
+  --oc-surface: #ffffff;
+  --oc-soft: #f3f4f9;
+  --oc-line: #e5e5ef;
+  --oc-control: #82849b;
+  --oc-ink: #1b1b32;
+  --oc-text: #36364c;
+  --oc-secondary: #62637b;
+  --oc-action: #6045e8;
+  --oc-on-action: #ffffff;
+  --oc-hover: #5035d3;
+  --oc-link: #543bd2;
+  --oc-selected: #eae7ff;
+  --oc-focus: #674aff;
+  --oc-success: #10775d;
+  --oc-caution: #94530a;
+  --oc-error: #ba3145;
+  --oc-error-soft: #fff0f2;
+  --oc-scrim: #12122966;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --oc-canvas: #191925;
+  --oc-rail: #13131e;
+  --oc-surface: #222232;
+  --oc-soft: #28283a;
+  --oc-line: #333345;
+  --oc-control: #777991;
+  --oc-ink: #f4f3ff;
+  --oc-text: #dad9ec;
+  --oc-secondary: #a6a6bf;
+  --oc-action: #aa9bff;
+  --oc-on-action: #1c133d;
+  --oc-hover: #c0b5ff;
+  --oc-link: #b6a9ff;
+  --oc-selected: #342d5c;
+  --oc-focus: #b3a5ff;
+  --oc-success: #67dcb3;
+  --oc-caution: #fbc17b;
+  --oc-error: #ff97aa;
+  --oc-error-soft: #442431;
+  --oc-scrim: #07071199;
+}

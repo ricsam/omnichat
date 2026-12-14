@@ -1,0 +1,571 @@
+import {
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from "react";
+import {
+  Ellipsis,
+  KeyRound,
+  Plus,
+  ShieldCheck,
+  UserCheck,
+  UserRoundMinus,
+  Users,
+} from "lucide-react";
+import type { OidcProvider, User } from "../shared/types";
+import { api, errorMessage, json } from "./api";
+import { Avatar, ErrorNotice, Modal } from "./ui";
+import "./admin.css";
+
+type Editor =
+  | { kind: "person"; user?: User }
+  | { kind: "provider"; provider?: OidcProvider };
+type Action = (
+  path: string,
+  options: RequestInit,
+  message: string,
+) => Promise<void>;
+
+export default function Admin({
+  onClose,
+  onChanged,
+  workspaceName,
+  currentUserId,
+}: {
+  onClose: () => void;
+  onChanged: () => void;
+  workspaceName: string;
+  currentUserId: string;
+}) {
+  const [tab, setTab] = useState<"users" | "oidc">("users");
+  const [users, setUsers] = useState<User[]>([]);
+  const [providers, setProviders] = useState<OidcProvider[]>([]);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(true);
+  const [editor, setEditor] = useState<Editor | null>(null);
+  const trigger = useRef<HTMLButtonElement | null>(null);
+  const feedback = useRef<HTMLDivElement>(null);
+
+  const load = useCallback(async () => {
+    const [people, auth] = await Promise.all([
+      api<{ users: User[] }>("/admin/users"),
+      api<{ providers: OidcProvider[] }>("/admin/oidc"),
+    ]);
+    setUsers(people.users);
+    setProviders(auth.providers);
+  }, []);
+  useEffect(() => {
+    void load()
+      .catch((e) => setError(errorMessage(e)))
+      .finally(() => setBusy(false));
+  }, [load]);
+
+  useEffect(() => {
+    if (!editor && !busy) {
+      trigger.current?.focus();
+      trigger.current = null;
+    }
+  }, [editor, busy]);
+  useEffect(() => {
+    if (error) feedback.current?.scrollIntoView({ block: "nearest" });
+  }, [error]);
+
+  function edit(next: Editor | null, button?: HTMLButtonElement) {
+    if (button) trigger.current = button;
+    setError("");
+    setNotice("");
+    setEditor(next);
+  }
+  function selectTab(next: typeof tab) {
+    if (next === tab) return;
+    edit(null);
+    setTab(next);
+  }
+
+  const action: Action = async (path, options, message) => {
+    setError("");
+    setNotice("");
+    setBusy(true);
+    try {
+      const result = await api<{ ok?: boolean; message?: string }>(
+        path,
+        options,
+      );
+      setEditor(null);
+      // A failed discovery check also changes server state: it disables the provider.
+      await load();
+      onChanged();
+      if (result.ok === false)
+        setError(result.message || "Discovery test failed.");
+      else setNotice(message);
+    } catch (e) {
+      setError(errorMessage(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!editor || busy) return;
+    const form = new FormData(event.currentTarget);
+    if (editor.kind === "person") {
+      const data = {
+        name: form.get("name"),
+        role: form.get("role"),
+        ...(form.get("password") ? { password: form.get("password") } : {}),
+      };
+      if (editor.user)
+        void action(
+          `/admin/users/${editor.user.id}`,
+          json("PATCH", data),
+          "User saved.",
+        );
+      else
+        void action(
+          "/admin/users",
+          json("POST", { ...data, email: form.get("email") }),
+          "User saved.",
+        );
+      return;
+    }
+    const data = {
+      label: form.get("label"),
+      issuer: form.get("issuer"),
+      clientId: form.get("clientId"),
+      autoProvision: form.get("autoProvision") === "on",
+      ...(form.get("clientSecret")
+        ? { clientSecret: form.get("clientSecret") }
+        : {}),
+    };
+    void action(
+      editor.provider ? `/admin/oidc/${editor.provider.id}` : "/admin/oidc",
+      json(editor.provider ? "PATCH" : "POST", data),
+      "Provider saved disabled. Test discovery before enabling sign-in.",
+    );
+  }
+
+  return (
+    <Modal
+      title="Workspace administration"
+      subtitle={workspaceName}
+      onClose={onClose}
+      wide
+    >
+      <div className="admin-panel">
+        <div className="tabs">
+          <button
+            className={tab === "users" ? "active" : ""}
+            aria-pressed={tab === "users"}
+            disabled={busy}
+            onClick={() => selectTab("users")}
+          >
+            <Users size={17} /> People
+          </button>
+          <button
+            className={tab === "oidc" ? "active" : ""}
+            aria-pressed={tab === "oidc"}
+            disabled={busy}
+            onClick={() => selectTab("oidc")}
+          >
+            <KeyRound size={17} /> Authentication
+          </button>
+        </div>
+        <div ref={feedback}>
+          <ErrorNotice message={error} />
+          {notice && (
+            <p className="success-notice" role="status">
+              {notice}
+            </p>
+          )}
+        </div>
+        {editor && (
+          <form className="admin-form" onSubmit={save}>
+            {editor.kind === "person" ? (
+              <PersonFields user={editor.user} />
+            ) : (
+              <ProviderFields provider={editor.provider} />
+            )}
+            <div className="form-actions">
+              <button
+                type="button"
+                className="secondary"
+                disabled={busy}
+                onClick={() => edit(null)}
+              >
+                Cancel
+              </button>
+              <button className="primary" disabled={busy}>
+                {editor.kind === "person" ? "Save person" : "Save provider"}
+              </button>
+            </div>
+          </form>
+        )}
+        <div hidden={!!editor}>
+          {tab === "users" ? (
+            <>
+              <div className="admin-top">
+                <h3>
+                  Workspace members <span>{users.length}</span>
+                </h3>
+                <button
+                  className="primary small"
+                  disabled={busy}
+                  onClick={(event) =>
+                    edit({ kind: "person" }, event.currentTarget)
+                  }
+                >
+                  <Plus size={17} /> Add person
+                </button>
+              </div>
+              <ul className="people-list">
+                {users.map((user) => (
+                  <MemberRow
+                    key={user.id}
+                    user={user}
+                    self={currentUserId === user.id}
+                    busy={busy}
+                    onEdit={(button) => edit({ kind: "person", user }, button)}
+                    action={action}
+                  />
+                ))}
+              </ul>
+            </>
+          ) : (
+            <>
+              <div className="admin-top">
+                <h3>OpenID Connect</h3>
+                <button
+                  className="primary small"
+                  disabled={busy}
+                  onClick={(event) =>
+                    edit({ kind: "provider" }, event.currentTarget)
+                  }
+                >
+                  <Plus size={17} /> Add provider
+                </button>
+              </div>
+              <p className="admin-info">
+                <ShieldCheck size={20} />
+                Local administrator sign-in stays available. Client secrets are
+                encrypted and never shown. Existing accounts are not
+                automatically linked by email.
+              </p>
+              {!providers.length && (
+                <div className="admin-empty">
+                  <KeyRound size={28} />
+                  <h3>Bring your own identity</h3>
+                  <p className="muted">
+                    Connect Keycloak, Authentik, Google Workspace, or another
+                    OIDC provider.
+                  </p>
+                </div>
+              )}
+              {providers.map((provider) => (
+                <ProviderCard
+                  key={provider.id}
+                  provider={provider}
+                  busy={busy}
+                  onEdit={(button) =>
+                    edit({ kind: "provider", provider }, button)
+                  }
+                  action={action}
+                />
+              ))}
+            </>
+          )}
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function PersonFields({ user }: { user?: User }) {
+  return (
+    <>
+      <h3>{user ? `Edit ${user.name}` : "New account"}</h3>
+      <label>
+        Full name
+        <input
+          name="name"
+          autoFocus
+          required
+          maxLength={100}
+          defaultValue={user?.name}
+        />
+      </label>
+      <label>
+        Email
+        <input
+          name="email"
+          type="email"
+          required
+          autoComplete="off"
+          defaultValue={user?.email}
+          disabled={!!user}
+        />
+      </label>
+      <label>
+        {user ? "New password (leave blank to keep)" : "Password"}
+        <input
+          name="password"
+          type="password"
+          minLength={12}
+          maxLength={128}
+          required={!user}
+          placeholder="At least 12 characters"
+          autoComplete="new-password"
+        />
+      </label>
+      <label>
+        Role
+        <select name="role" defaultValue={user?.role || "member"}>
+          <option value="member">Member</option>
+          <option value="admin">Administrator</option>
+        </select>
+      </label>
+    </>
+  );
+}
+
+function ProviderFields({ provider }: { provider?: OidcProvider }) {
+  return (
+    <>
+      <h3>{provider ? `Edit ${provider.label}` : "New provider"}</h3>
+      <label>
+        Display name
+        <input
+          name="label"
+          autoFocus
+          required
+          defaultValue={provider?.label}
+          placeholder="Company SSO"
+          maxLength={100}
+        />
+      </label>
+      <label>
+        Issuer URL
+        <input
+          name="issuer"
+          type="url"
+          required
+          defaultValue={provider?.issuer}
+          placeholder="https://identity.example.com/realms/team"
+        />
+      </label>
+      <label>
+        Client ID
+        <input
+          name="clientId"
+          required
+          defaultValue={provider?.clientId}
+          autoComplete="off"
+        />
+      </label>
+      <label>
+        Client secret{" "}
+        {provider?.secretConfigured ? "(leave blank to preserve)" : ""}
+        <input
+          name="clientSecret"
+          type="password"
+          autoComplete="new-password"
+          required={!provider?.secretConfigured}
+        />
+      </label>
+      <label className="checkbox-label">
+        <input
+          name="autoProvision"
+          type="checkbox"
+          defaultChecked={provider?.autoProvision ?? false}
+        />
+        Allow new accounts from this provider
+      </label>
+      <p className="muted">
+        When enabled, any authenticated identity accepted by this provider can
+        join as a member. Restrict access at your identity provider.
+      </p>
+      {provider?.enabled && (
+        <p className="admin-info">
+          Saving changes disables sign-in until you test discovery and enable
+          this provider again.
+        </p>
+      )}
+    </>
+  );
+}
+
+interface RowActions {
+  busy: boolean;
+  onEdit: (button: HTMLButtonElement) => void;
+  action: Action;
+}
+
+function MemberRow({
+  user,
+  self,
+  busy,
+  onEdit,
+  action,
+}: RowActions & { user: User; self: boolean }) {
+  const menuId = `member-options-${user.id}`;
+  function changeAccess() {
+    if (busy) return;
+    if (
+      !user.disabled &&
+      !window.confirm(
+        `Suspend ${user.name} (${user.email})? This will sign them out of all sessions and prevent them from signing in.`,
+      )
+    )
+      return;
+    void action(
+      `/admin/users/${user.id}`,
+      json("PATCH", { disabled: !user.disabled }),
+      user.disabled
+        ? "User reactivated."
+        : "User suspended and sessions revoked.",
+    );
+  }
+  return (
+    <li className="person-row">
+      <Avatar name={user.name} portrait={user.portrait} size={38} />
+      <div className="person-info" id={`person-${user.id}`}>
+        <strong>
+          {user.name}
+          {self && <small> (you)</small>}
+        </strong>
+        <p>{user.email}</p>
+      </div>
+      {user.disabled ? (
+        <span className="admin-badge suspended">Suspended</span>
+      ) : user.role === "admin" ? (
+        <span className="admin-badge admin-role">
+          <ShieldCheck size={14} /> Admin
+        </span>
+      ) : (
+        <span className="admin-badge">Member</span>
+      )}
+      <button
+        className="text-button"
+        aria-describedby={`person-${user.id}`}
+        disabled={busy}
+        onClick={(event) => onEdit(event.currentTarget)}
+      >
+        Edit
+      </button>
+      <button
+        className="icon-button"
+        popoverTarget={menuId}
+        aria-label={`Member options for ${user.name}`}
+        disabled={busy}
+      >
+        <Ellipsis size={19} />
+      </button>
+      <div className="person-menu" id={menuId} popover="auto">
+        <button
+          className={user.disabled ? "text-button" : "text-button danger"}
+          popoverTarget={menuId}
+          popoverTargetAction="hide"
+          onClick={changeAccess}
+        >
+          {user.disabled ? (
+            <>
+              <UserCheck size={16} /> Reactivate
+            </>
+          ) : (
+            <>
+              <UserRoundMinus size={16} /> Suspend
+            </>
+          )}
+        </button>
+      </div>
+    </li>
+  );
+}
+
+function ProviderCard({
+  provider,
+  busy,
+  onEdit,
+  action,
+}: RowActions & { provider: OidcProvider }) {
+  const path = `/admin/oidc/${provider.id}`;
+  return (
+    <article className="provider-card">
+      <header>
+        <h4>{provider.label}</h4>
+        <span className={`admin-badge ${provider.enabled ? "enabled" : ""}`}>
+          {provider.enabled ? "Enabled" : "Disabled"}
+        </span>
+      </header>
+      <p className="muted">{provider.issuer}</p>
+      <p className="provider-redirect">
+        Redirect URI
+        <code>
+          {window.location.origin}/api/auth/oidc/{provider.id}/callback
+        </code>
+      </p>
+      <p className="muted">
+        Secret: {provider.secretConfigured ? "configured" : "missing"} ·
+        Discovery:{" "}
+        {provider.testSucceeded
+          ? "passed"
+          : provider.testedAt
+            ? "failed"
+            : "not verified"}{" "}
+        · New accounts: {provider.autoProvision ? "allowed" : "disabled"}
+      </p>
+      <div className="button-row">
+        <button
+          className="secondary small"
+          disabled={busy}
+          onClick={(event) => onEdit(event.currentTarget)}
+        >
+          Edit
+        </button>
+        <button
+          className="secondary small"
+          disabled={busy}
+          onClick={() =>
+            void action(
+              `${path}/test`,
+              json("POST"),
+              "Discovery passed. This does not verify client credentials; complete a real sign-in after enabling.",
+            )
+          }
+        >
+          Test discovery
+        </button>
+        <button
+          className="secondary small"
+          disabled={busy || (!provider.enabled && !provider.testSucceeded)}
+          onClick={() =>
+            void action(
+              path,
+              json("PATCH", { enabled: !provider.enabled }),
+              "Provider updated.",
+            )
+          }
+        >
+          {provider.enabled ? "Disable" : "Enable"}
+        </button>
+        <button
+          className="text-button danger"
+          disabled={busy}
+          onClick={() => {
+            if (
+              window.confirm(
+                `Remove ${provider.label}? Existing local accounts will remain.`,
+              )
+            )
+              void action(path, json("DELETE"), "Provider removed.");
+          }}
+        >
+          Remove
+        </button>
+      </div>
+    </article>
+  );
+}

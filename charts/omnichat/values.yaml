@@ -1,0 +1,77 @@
+# SQLite and uploads share /data. Only one writer is supported.
+replicaCount: 1
+
+image:
+  # Public Linux AMD64 build. Override for mirrors or a different architecture.
+  repository: ghcr.io/ricsam/omnichat-server
+  tag: "0.1.0"
+  # Optional sha256:<hex> digest takes precedence over tag.
+  digest: ""
+  pullPolicy: IfNotPresent
+imagePullSecrets: [] # e.g. [{name: registry-pull}]
+nameOverride: ""
+fullnameOverride: ""
+
+app:
+  # Exact browser origin. With ingress enabled, set this to https://<ingress.host>.
+  url: https://chat.example.com
+  workspaceName: Omnichat
+  maxUploadBytes: 26214400
+
+# Provision these Secrets in the release namespace. Never put credentials here.
+secrets:
+  app:
+    existingSecret: omnichat-app
+    key: APP_SECRET
+  # Required for an empty database. After first login, clear existingSecret and upgrade.
+  bootstrap:
+    existingSecret: ""
+    emailKey: BOOTSTRAP_ADMIN_EMAIL
+    passwordKey: BOOTSTRAP_ADMIN_PASSWORD
+    nameKey: ""
+
+# Connect to a separate LiveKit server. The URL must be reachable by browsers.
+livekit:
+  enabled: false
+  url: "" # wss://calls.example.com
+  internalUrl: ""
+  existingSecret: ""
+  apiKeyKey: LIVEKIT_API_KEY
+  apiSecretKey: LIVEKIT_API_SECRET
+
+# Bump to restart after updating Secret contents. Keep APP_SECRET stable.
+secretRevision: "1"
+
+persistence:
+  # Set a claim name to skip PVC creation; otherwise Helm keeps the PVC on uninstall.
+  existingClaim: ""
+  size: 10Gi
+  # null uses cluster default; "" explicitly requests no storage class.
+  storageClass: null
+  accessModes: [ReadWriteOnce]
+  annotations: {}
+
+service:
+  port: 80
+
+ingress:
+  enabled: true
+  className: ""
+  annotations: {}
+  host: chat.example.com
+  # Set true only when a trusted upstream terminates HTTPS.
+  # APP_URL still requires HTTPS; never use this to expose plaintext login publicly.
+  tlsAtEdge: false
+  tlsSecretName: omnichat-tls
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 128Mi
+  limits:
+    cpu: "1"
+    memory: 512Mi
+podAnnotations: {}
+nodeSelector: {}
+tolerations: []
+affinity: {}

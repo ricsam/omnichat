@@ -1,0 +1,555 @@
+/* Composer */
+.composer {
+  --draft-top: 16px;
+  --draft-bottom: 17px;
+  --tool-size: 32px;
+  --elevation: 0 1px 3px #1a144c09, 0 6px 24px #19184f06;
+  min-width: 0;
+  max-height: 65dvh;
+  overflow: auto;
+  padding: 0 13px 12px;
+  border: 1px solid var(--oc-control);
+  border-radius: var(--oc-radius-panel);
+  color: var(--oc-ink);
+  background: var(--oc-surface);
+  box-shadow: var(--elevation);
+}
+[data-theme="dark"] .composer {
+  --elevation: 0 2px 6px #0001, 0 7px 25px #0f09271a;
+}
+.composer:focus-within {
+  border-color: color-mix(in srgb, var(--oc-action) 57%, var(--oc-line));
+  box-shadow:
+    0 0 0 3px color-mix(in srgb, var(--oc-action) 7%, transparent),
+    var(--elevation);
+}
+.composer [hidden] {
+  display: none;
+}
+.composer-editor-wrap {
+  position: relative;
+}
+.composer-editor,
+.composer-placeholder,
+.composer .composer-raw {
+  display: block;
+  width: 100%;
+  margin: 0;
+  padding: var(--draft-top) 6px var(--draft-bottom);
+  color: var(--oc-ink);
+  caret-color: var(--oc-action);
+  font: inherit;
+  letter-spacing: inherit;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.composer-editor,
+.composer .composer-raw {
+  min-height: calc(1lh + var(--draft-top) + var(--draft-bottom));
+  max-height: min(300px, 32dvh);
+  overflow-y: auto;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+}
+.composer .composer-editor:focus,
+.composer .composer-raw:focus {
+  /* The entire composer carries the focus ring. */
+  outline: none;
+  box-shadow: none;
+}
+.composer .composer-raw {
+  font: var(--oc-font-code);
+  field-sizing: content;
+  resize: none;
+}
+@supports not (field-sizing: content) {
+  .composer .composer-raw {
+    min-height: calc(3lh + var(--draft-top) + var(--draft-bottom));
+    resize: vertical;
+  }
+}
+.composer-placeholder {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.composer-placeholder,
+.composer-raw::placeholder {
+  color: var(--oc-secondary);
+  opacity: 1;
+}
+.composer-editor :is(p, h1, h2, h3, h4, h5, h6, ol, ul) {
+  margin: 0;
+}
+.composer-editor :is(ol, ul) {
+  padding-inline-start: 24px;
+}
+.composer-bold {
+  font-weight: 700;
+}
+.composer-italic {
+  font-style: italic;
+}
+.composer-inline-code,
+.composer-code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--oc-soft);
+  color: var(--oc-text);
+  font: var(--oc-font-code);
+}
+.composer-code {
+  display: block;
+  padding: 10px 12px;
+  border-radius: var(--oc-radius-control);
+  white-space: pre-wrap;
+}
+.composer-quote {
+  margin: 0;
+  padding-inline-start: 12px;
+  border-inline-start: 3px solid var(--oc-action);
+  color: var(--oc-secondary);
+}
+.composer-link {
+  color: var(--oc-link);
+  text-decoration: underline;
+}
+
+/* Formatting and message actions */
+.composer-toolbar,
+.composer-format-tools,
+.composer-attachments,
+.composer-attachments li {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.composer-toolbar {
+  gap: 5px;
+}
+.composer button,
+.huddle-close,
+.huddle-device-choices button,
+.huddle-join {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0;
+  border-radius: 8px;
+  color: var(--oc-secondary);
+  letter-spacing: inherit;
+  white-space: nowrap;
+}
+.composer button,
+.huddle-close {
+  flex: none;
+  min-width: var(--tool-size, 32px);
+  min-height: var(--tool-size, 32px);
+}
+.composer button svg,
+.huddle-header svg,
+.huddle-prejoin svg {
+  flex: none;
+  stroke-width: 1.8;
+}
+.composer button:where(:enabled:hover),
+.huddle-close:hover,
+.huddle-device-choices button:where(:enabled:hover) {
+  background: var(--oc-soft);
+  color: var(--oc-ink);
+}
+.composer .composer-attach {
+  color: var(--oc-text);
+}
+.composer-divider {
+  flex: none;
+  height: 16px;
+  width: 1px;
+  margin: 0 6px;
+  background: var(--oc-line);
+}
+.composer .composer-format-toggle {
+  display: none;
+}
+.composer .composer-format-toggle[aria-expanded="true"],
+.huddle-device-choices button[aria-pressed="true"] {
+  border-color: var(--oc-action);
+  background: var(--oc-selected);
+  color: var(--oc-link);
+}
+.composer-mode-caption {
+  color: var(--oc-secondary);
+  font: var(--oc-font-code);
+  font-size: 12px;
+}
+.composer .composer-mode {
+  min-height: max(34px, var(--tool-size));
+  margin-left: auto;
+  padding: 0 9px;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 570;
+}
+.composer .composer-send,
+.huddle-join {
+  min-height: 37px;
+  padding: 0 16px;
+  gap: 9px;
+  border-radius: var(--oc-radius-control);
+  color: var(--oc-on-action);
+  background: var(--oc-action);
+  font-size: 14px;
+  font-weight: 620;
+}
+.composer .composer-send svg {
+  stroke-width: 2;
+}
+.composer .composer-send:enabled:hover,
+.huddle-join:enabled:hover {
+  background: var(--oc-hover);
+  color: var(--oc-on-action);
+}
+.composer .composer-send:disabled,
+.huddle-join:disabled {
+  background: var(--oc-soft);
+  color: var(--oc-secondary);
+  opacity: 1;
+}
+.composer-attachments {
+  margin: 0 0 12px;
+  padding: 0 6px;
+  gap: 8px;
+  list-style: none;
+}
+.composer-attachments li {
+  flex-wrap: nowrap;
+  gap: 8px;
+  min-width: 0;
+  max-width: min(100%, 280px);
+  padding: 4px 4px 4px 12px;
+  border: 1px solid var(--oc-line);
+  border-radius: var(--oc-radius-control);
+  background: var(--oc-soft);
+  font-size: 13px;
+  font-weight: 580;
+}
+.composer-attachments li > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.composer-attachments small {
+  display: block;
+  color: var(--oc-secondary);
+  font: var(--oc-font-meta);
+}
+.composer-status,
+.composer-error,
+.huddle-error {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-radius: var(--oc-radius-control);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.composer-status {
+  color: var(--oc-secondary);
+}
+.composer-error,
+.huddle-error {
+  background: var(--oc-error-soft);
+  color: var(--oc-error);
+}
+.composer-error button,
+.huddle-error button {
+  color: inherit;
+  font-weight: 620;
+  margin-inline-start: 8px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.composer-spin {
+  animation: composer-spin 1s linear infinite;
+}
+@keyframes composer-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .composer-spin {
+    animation: none;
+  }
+}
+
+/* Huddle dialog and prejoin */
+.huddle-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+}
+.huddle-overlay:not(:has(dialog[open])),
+.huddle::backdrop {
+  background: var(--oc-scrim);
+  backdrop-filter: blur(4px);
+}
+.huddle {
+  width: 496px;
+  max-width: calc(100% - 32px);
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 25px 28px 28px;
+  border: 1px solid var(--oc-line);
+  border-radius: var(--oc-radius-dialog);
+  color: var(--oc-ink);
+  background: var(--oc-surface);
+  box-shadow:
+    0 22px 100px #12112b36,
+    0 4px 16px #0a03291a;
+  font: inherit;
+  letter-spacing: inherit;
+  line-height: 1.45;
+}
+.huddle-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 21px;
+}
+.huddle-header h2 {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 690;
+  letter-spacing: -0.025em;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.huddle-header span {
+  color: var(--oc-link);
+}
+.huddle-close {
+  margin-left: auto;
+  margin-right: -7px;
+}
+.huddle-preview {
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 13px;
+  min-height: 233px;
+  padding: 16px;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--oc-selected);
+}
+.huddle-preview .avatar {
+  border: 3px solid var(--oc-canvas);
+  box-shadow: 0 2px 0 var(--oc-canvas);
+}
+.huddle-preview b {
+  font-weight: 680;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.huddle-orbit,
+.huddle-orbit::before,
+.huddle-orbit::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  top: calc(50% - 16px);
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 182px;
+  aspect-ratio: 1;
+  border: 1px solid color-mix(in srgb, var(--oc-link) 14%, transparent);
+  border-radius: 50%;
+}
+.huddle-orbit::before,
+.huddle-orbit::after {
+  top: 50%;
+  width: 260px;
+}
+.huddle-orbit::after {
+  width: 340px;
+}
+.huddle-device-choices {
+  display: flex;
+  gap: 12px;
+  margin: 18px 0;
+}
+.huddle-device-choices button {
+  flex: 1;
+  min-height: 46px;
+  border: 1px solid var(--oc-line);
+  border-radius: var(--oc-radius-control);
+  box-shadow: 0 1px 3px #16132808;
+  color: var(--oc-ink);
+  font-size: 14px;
+  font-weight: 580;
+}
+.huddle-privacy {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0 0 24px;
+  font-size: 14px;
+  color: var(--oc-secondary);
+}
+.huddle-privacy svg {
+  margin-top: 2px;
+}
+.huddle-join {
+  width: 100%;
+  min-height: 47px;
+  font-size: 15px;
+}
+
+/* Keep LiveKit's own device, screen sharing, chat and leave controls. */
+.huddle-connected {
+  width: 1100px;
+  padding: 16px;
+}
+.huddle-connected .huddle-header {
+  margin: 0 8px 12px;
+}
+.huddle .huddle-room {
+  --lk-font-family: var(--oc-sans);
+  --lk-bg: var(--oc-midnight);
+  --lk-bg2: color-mix(in srgb, var(--oc-midnight), var(--oc-lilac) 12%);
+  --lk-bg3: color-mix(in srgb, var(--oc-midnight), var(--oc-lilac) 22%);
+  --lk-accent-bg: var(--oc-iris);
+  height: min(68dvh, 700px);
+  min-height: 240px;
+  overflow: hidden;
+  border-radius: var(--oc-radius-control);
+}
+.huddle-room .lk-control-bar {
+  flex-wrap: wrap;
+  max-height: none;
+}
+.huddle-room :is(.lk-focus-layout-wrapper, .lk-grid-layout-wrapper) {
+  flex: 1;
+  min-height: 0;
+}
+
+/* Fit the full rich toolbar on narrow desktops. */
+@media (min-width: 801px) and (max-width: 900px) {
+  .composer {
+    --tool-size: 28px;
+  }
+  .composer-toolbar {
+    gap: 3px;
+  }
+}
+@media (max-width: 800px) {
+  .composer .composer-format-toggle {
+    display: inline-flex;
+  }
+  .composer-format-tools {
+    order: -1;
+    flex-basis: 100%;
+  }
+  .composer-format-toggle[aria-expanded="false"] + .composer-format-tools {
+    display: none;
+  }
+  .composer,
+  .huddle {
+    --tool-size: var(--oc-touch);
+  }
+  .composer {
+    --draft-top: 13px;
+    --draft-bottom: 12px;
+    padding: 0 9px 8px;
+  }
+  .composer-editor,
+  .composer-placeholder,
+  .composer .composer-raw {
+    font-size: 16px;
+    line-height: 23px;
+  }
+  .composer-toolbar,
+  .composer .composer-mode {
+    gap: 3px;
+  }
+  .composer-divider {
+    margin: 0;
+  }
+  .composer-mode-caption {
+    display: none;
+  }
+  .composer .composer-mode {
+    margin-left: 1px;
+  }
+  .composer .composer-send {
+    min-height: var(--oc-touch);
+    margin-left: auto;
+    padding: 0 13px;
+    gap: 7px;
+  }
+  .huddle {
+    padding: 18px;
+  }
+  .huddle::backdrop {
+    backdrop-filter: blur(3px);
+  }
+  .huddle-device-choices {
+    gap: 6px;
+  }
+  .huddle-device-choices button {
+    font-size: 12px;
+    gap: 4px;
+  }
+  .huddle-error button,
+  .huddle-room .lk-control-bar button {
+    min-height: var(--oc-touch);
+    min-width: var(--oc-touch);
+  }
+  .huddle-connected {
+    max-width: calc(100% - 12px);
+    max-height: calc(100dvh - 12px);
+    padding: 8px;
+  }
+  .huddle-room .lk-control-bar {
+    gap: 4px;
+    padding: 6px;
+  }
+  .huddle-room .lk-control-bar button {
+    padding-inline: 8px;
+  }
+}
+@media (max-width: 370px) {
+  .composer-mode svg,
+  .composer-format-tools .composer-divider {
+    display: none;
+  }
+  .composer-format-tools {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+  }
+  .composer .composer-mode {
+    padding: 0 4px;
+  }
+  .composer .composer-send {
+    padding-inline: 8px;
+    gap: 4px;
+  }
+  .huddle:not(.huddle-connected) {
+    padding: 14px;
+  }
+  .huddle-preview {
+    min-height: 180px;
+  }
+  .huddle-device-choices {
+    flex-direction: column;
+  }
+}

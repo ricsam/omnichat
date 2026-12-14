@@ -1,0 +1,180 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "title": "Omnichat Helm values",
+  "type": "object",
+  "definitions": {
+    "resourceName": {
+      "type": "string",
+      "maxLength": 253,
+      "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$"
+    },
+    "optionalName": {
+      "anyOf": [{ "$ref": "#/definitions/resourceName" }, { "const": "" }]
+    },
+    "secretKey": {
+      "type": "string",
+      "maxLength": 253,
+      "pattern": "^[-._a-zA-Z0-9]+$"
+    },
+    "optionalKey": {
+      "anyOf": [{ "$ref": "#/definitions/secretKey" }, { "const": "" }]
+    },
+    "stringMap": {
+      "type": "object",
+      "additionalProperties": { "type": "string" }
+    }
+  },
+  "required": [
+    "replicaCount",
+    "image",
+    "app",
+    "secrets",
+    "livekit",
+    "secretRevision",
+    "persistence",
+    "service",
+    "ingress"
+  ],
+  "properties": {
+    "replicaCount": {
+      "type": "integer",
+      "const": 1,
+      "description": "SQLite and local uploads require a single writer."
+    },
+    "image": {
+      "type": "object",
+      "required": ["repository", "pullPolicy"],
+      "properties": {
+        "repository": {
+          "type": "string",
+          "pattern": "^([^/@\\s]+/)*[a-z0-9][a-z0-9._-]*$",
+          "description": "Image repository without tag or digest."
+        },
+        "tag": {
+          "type": "string",
+          "pattern": "^([a-zA-Z0-9_][a-zA-Z0-9_.-]{0,127})?$"
+        },
+        "digest": { "type": "string", "pattern": "^(sha256:[a-f0-9]{64})?$" },
+        "pullPolicy": { "enum": ["Always", "IfNotPresent", "Never"] }
+      }
+    },
+    "imagePullSecrets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name"],
+        "properties": { "name": { "$ref": "#/definitions/resourceName" } }
+      }
+    },
+    "nameOverride": { "type": "string" },
+    "fullnameOverride": { "type": "string" },
+    "app": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["url", "workspaceName", "maxUploadBytes"],
+      "properties": {
+        "url": {
+          "type": "string",
+          "format": "uri",
+          "pattern": "^https://[^/@?#\\s]+$",
+          "description": "Exact public HTTPS origin without a trailing slash."
+        },
+        "workspaceName": { "type": "string", "pattern": "\\S" },
+        "maxUploadBytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1073741824
+        }
+      }
+    },
+    "secrets": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["app"],
+      "properties": {
+        "app": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["existingSecret", "key"],
+          "properties": {
+            "existingSecret": { "$ref": "#/definitions/resourceName" },
+            "key": { "$ref": "#/definitions/secretKey" }
+          }
+        },
+        "bootstrap": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "existingSecret": { "$ref": "#/definitions/optionalName" },
+            "emailKey": { "$ref": "#/definitions/optionalKey" },
+            "passwordKey": { "$ref": "#/definitions/optionalKey" },
+            "nameKey": { "$ref": "#/definitions/optionalKey" }
+          }
+        }
+      }
+    },
+    "livekit": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["enabled"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "url": { "type": "string" },
+        "internalUrl": { "type": "string" },
+        "existingSecret": { "$ref": "#/definitions/optionalName" },
+        "apiKeyKey": { "$ref": "#/definitions/optionalKey" },
+        "apiSecretKey": { "$ref": "#/definitions/optionalKey" }
+      }
+    },
+    "secretRevision": { "type": ["string", "integer"] },
+    "persistence": {
+      "type": "object",
+      "required": ["accessModes", "size"],
+      "properties": {
+        "existingClaim": { "$ref": "#/definitions/optionalName" },
+        "size": {
+          "type": "string",
+          "pattern": "^\\+?([0-9]+(\\.[0-9]*)?|\\.[0-9]+)([KMGTPE]i|[numkMGTPE]|[eE][+-]?[0-9]+)?$",
+          "description": "Kubernetes storage quantity, for example 10Gi."
+        },
+        "storageClass": {
+          "anyOf": [
+            { "$ref": "#/definitions/optionalName" },
+            { "type": "null" }
+          ]
+        },
+        "accessModes": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 1,
+          "items": { "enum": ["ReadWriteOnce", "ReadWriteOncePod"] }
+        },
+        "annotations": { "$ref": "#/definitions/stringMap" }
+      }
+    },
+    "service": {
+      "type": "object",
+      "required": ["port"],
+      "properties": {
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 }
+      }
+    },
+    "ingress": {
+      "type": "object",
+      "required": ["enabled", "tlsAtEdge"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "className": { "$ref": "#/definitions/optionalName" },
+        "annotations": { "$ref": "#/definitions/stringMap" },
+        "host": { "$ref": "#/definitions/optionalName" },
+        "tlsAtEdge": { "type": "boolean" },
+        "tlsSecretName": { "$ref": "#/definitions/optionalName" }
+      }
+    },
+    "resources": { "type": "object" },
+    "podAnnotations": { "$ref": "#/definitions/stringMap" },
+    "nodeSelector": { "$ref": "#/definitions/stringMap" },
+    "tolerations": { "type": "array", "items": { "type": "object" } },
+    "affinity": { "type": "object" }
+  }
+}

@@ -1,0 +1,23 @@
+apiVersion: v2
+name: omnichat
+description: Self-hosted team chat with SQLite, file sharing, and optional LiveKit huddles
+type: application
+version: 0.1.0
+appVersion: "0.1.0"
+home: https://github.com/ricsam/omnichat
+sources:
+  - https://github.com/ricsam/omnichat
+icon: https://raw.githubusercontent.com/ricsam/omnichat/main/public/favicon.svg
+keywords:
+  - chat
+  - collaboration
+  - self-hosted
+  - sqlite
+  - livekit
+maintainers:
+  - name: Omnichat contributors
+    url: https://github.com/ricsam/omnichat
+annotations:
+  artifacthub.io/license: AGPL-3.0-only
+  org.opencontainers.image.licenses: AGPL-3.0-only
+  org.opencontainers.image.source: https://github.com/ricsam/omnichat
