@@ -28,7 +28,13 @@ android {
         buildTypes.all {
             sourceSets.getByName(name).manifest.srcFile("src/fcm/AndroidManifest.xml")
         }
+        // This check reads only one source manifest, here src/fcm, whose services have no type.
+        // CallService declares its types in src/main/AndroidManifest.xml; the default build checks it.
+        lint { disable += "ForegroundServiceType" }
     }
+    // The LiveKit SDK brings WebRTC for four ABIs. Compressed, a universal APK is about half the
+    // size and Android extracts only the device's ABI. With per-ABI App Bundles, turn this off.
+    packaging { jniLibs { useLegacyPackaging = true } }
     buildFeatures { compose = true }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -47,6 +53,8 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.1")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.1")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // Native huddle audio in every build; only the FCM build rings.
+    implementation("io.livekit:livekit-android:2.32.0")
 
     if (withFcm) {
         implementation("com.google.firebase:firebase-messaging:24.1.2")

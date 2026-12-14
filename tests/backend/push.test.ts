@@ -180,6 +180,63 @@ test("APNs HTTP/2 uses pinned authorities, a cached ES256 signature and generic 
   }
 });
 
+test("APNs rings iPhones through PushKit and stops them with a background push", async () => {
+  const requests: { headers: IncomingHttpHeaders; body: string }[] = [];
+  const sessions: ClientHttp2Session[] = [];
+  const server = createServer((stream, response) => {
+    let body = "";
+    stream.on("data", (chunk) => {
+      body += chunk;
+    });
+    stream.on("end", () => {
+      requests.push({ headers: stream.headers, body });
+      response.end("");
+    });
+  });
+  await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
+  try {
+    const addr = server.address();
+    if (!addr || typeof addr === "string") throw new Error("No mock listener");
+    const sender = providers(apple, {
+      connect() {
+        const local = connect(`http://127.0.0.1:${addr.port}`);
+        sessions.push(local);
+        return local;
+      },
+      fetch: unexpected,
+    }).ios!;
+    for (const kind of ["ring", "ring-stop", "huddle"] as const)
+      await sender.send(ios.token, { ...data, kind }, () => true);
+    expect(
+      requests.map(({ headers }) => [
+        headers["apns-topic"],
+        headers["apns-push-type"],
+        headers["apns-priority"],
+        headers["apns-expiration"],
+      ]),
+    ).toEqual([
+      ["org.example.chat.voip", "voip", "10", "0"],
+      ["org.example.chat", "background", "5", "0"],
+      ["org.example.chat", "alert", undefined, "0"],
+    ]);
+    expect(requests.map(({ body }) => JSON.parse(body))).toEqual([
+      { aps: {}, ...data, kind: "ring" },
+      { aps: { "content-available": 1 }, ...data, kind: "ring-stop" },
+      {
+        aps: {
+          alert: { title: "Omnichat", body: "Huddle started" },
+          sound: "default",
+        },
+        ...data,
+        kind: "huddle",
+      },
+    ]);
+  } finally {
+    for (const session of sessions) session.destroy();
+    server.close();
+  }
+});
+
 test("FCM v1 shares one signed OAuth exchange, ignores service-account URLs and refreshes on 401", async () => {
   const tokens: string[] = [];
   const sent: string[] = [];
@@ -249,9 +306,15 @@ const device = (
 ) => request(runtime, path, { cookie, method, body });
 const rows = (runtime: Runtime) =>
   runtime.store.db
-    .query<{ encrypted: string; token_hash: string }, []>(
-      "SELECT * FROM push_devices",
-    )
+    .query<
+      {
+        encrypted: string;
+        token_hash: string;
+        rings: number;
+        voip_hash: string | null;
+      },
+      []
+    >("SELECT * FROM push_devices")
     .all();
 
 test("registration requires a valid session, exact origin, enabled provider and strict token body", async () => {
@@ -260,7 +323,7 @@ test("registration requires a valid session, exact origin, enabled provider and 
   try {
     const cookie = await login(runtime);
     expect((await (await request(runtime, "/api/config")).json()).push).toEqual(
-      { ios: false, android: false },
+      { ios: false, android: false, rings: true },
     );
     expect((await device(runtime, "", ios)).status).toBe(401);
     expect(
@@ -279,7 +342,7 @@ test("registration requires a valid session, exact origin, enabled provider and 
       { fetch: unexpected, connect: unexpected },
     );
     const config = await (await request(runtime, "/api/config")).json();
-    expect(config.push).toEqual({ ios: true, android: true });
+    expect(config.push).toEqual({ ios: true, android: true, rings: true });
     expect(JSON.stringify(config)).not.toContain(account.client_email);
     for (const bad of [
       { ...ios, platform: "web" },
@@ -289,6 +352,10 @@ test("registration requires a valid session, exact origin, enabled provider and 
       { ...android, token: "a".repeat(4097) },
       { ...android, userId: f.admin.id },
       { ...ios, endpoint: "https://other.invalid" },
+      { ...ios, voipToken: "../" + ios.token },
+      { ...ios, rings: true },
+      { ...android, voipToken: ios.token },
+      { ...android, rings: "yes" },
     ])
       expect((await device(runtime, cookie, bad)).status).toBe(400);
     expect(rows(runtime)).toHaveLength(0);
@@ -304,6 +371,20 @@ test("registration requires a valid session, exact origin, enabled provider and 
     expect(JSON.stringify(row)).not.toContain(ios.token);
     expect(row.token_hash).toBe(digest(ios.token));
     expect(JSON.parse(decrypt(f.config, row.encrypted)).token).toBe(ios.token);
+    expect(row).toMatchObject({ rings: 0, voip_hash: null });
+    // A PushKit token makes the iPhone ring for direct message huddles.
+    const voipToken = "34CD".repeat(16);
+    await device(runtime, cookie, { ...ios, voipToken });
+    const [ringing] = rows(runtime);
+    expect(ringing).toMatchObject({
+      rings: 1,
+      voip_hash: digest(`voip:${voipToken.toLowerCase()}`),
+    });
+    expect(JSON.parse(decrypt(f.config, ringing.encrypted))).toMatchObject({
+      token: ios.token,
+      voipToken: voipToken.toLowerCase(),
+    });
+    expect(JSON.stringify(ringing)).not.toContain(voipToken.toLowerCase());
     runtime.config.push = loadPushConfig({});
     expect((await device(runtime, cookie, ios, "DELETE")).status).toBe(200);
     expect(rows(runtime)).toHaveLength(0);
@@ -491,11 +572,16 @@ test("failed deliveries are isolated and transient or ambiguous errors retain re
 });
 
 test("thread-only replies push only to the thread's participants and mentioned members", async () => {
-  const sent: { token: string; messageId: string }[] = [];
+  const sent: { token: string; messageId: string; threadRootId?: string }[] =
+    [];
   const push = fcmConfig(async (url, init) => {
     if (url === oauth) return access();
     const { token, data } = JSON.parse(String(init.body)).message;
-    sent.push({ token, messageId: data.messageId });
+    sent.push({
+      token,
+      messageId: data.messageId,
+      threadRootId: data.threadRootId,
+    });
     return Response.json({});
   });
   const f = await fixture({ push });
@@ -554,6 +640,18 @@ test("thread-only replies push only to the thread's participants and mentioned m
     expect(to(answer)).toEqual([tokens.alice]);
     expect(to(ping)).toEqual([tokens.alice, tokens.bob].sort());
     expect(to(shared)).toEqual([tokens.alice, tokens.bob].sort());
+    // A tap on a thread-only reply opens its thread; others open the room.
+    const roots = (message: Message) => [
+      ...new Set(
+        sent
+          .filter(({ messageId }) => messageId === message.id)
+          .map(({ threadRootId }) => threadRootId),
+      ),
+    ];
+    expect(roots(answer)).toEqual([root.id]);
+    expect(roots(ping)).toEqual([root.id]);
+    expect(roots(shared)).toEqual([undefined]);
+    expect(roots(root)).toEqual([undefined]);
   } finally {
     f.cleanup();
   }

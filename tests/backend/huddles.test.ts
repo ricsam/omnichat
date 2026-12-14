@@ -1,6 +1,8 @@
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
+import type { Config } from "../../backend/config";
 import { huddleSchema } from "../../backend/huddles";
+import type { Provider, PushData } from "../../backend/push-providers";
 import type { Message } from "../../shared/types";
 import { fixture, login, request, type Runtime, user } from "./helpers";
 
@@ -40,7 +42,7 @@ function fakeLiveKit() {
   return { state, server };
 }
 
-async function setup() {
+async function setup(overrides: Partial<Config> = {}) {
   const livekit = fakeLiveKit();
   const f = await fixture({
     livekit: {
@@ -49,6 +51,7 @@ async function setup() {
       apiKey: "test",
       apiSecret: "test-only-livekit-secret-with-enough-length",
     },
+    ...overrides,
   });
   f.runtime.huddles.leaveDelayMs = 0;
   f.runtime.huddles.graceMs = 0;
@@ -320,6 +323,200 @@ test("members can decline a live huddle, and everyone sees who did", async () =>
     } finally {
       await events.cancel();
     }
+  } finally {
+    t.cleanup();
+  }
+});
+
+// Records what would reach APNs and FCM, after the same consent checks.
+function fakePush() {
+  const sent: (PushData & { platform: string; token: string })[] = [];
+  const provider = (platform: "ios" | "android"): Provider => ({
+    scope: `${platform}:test`,
+    async send(token, data, current) {
+      if (current()) sent.push({ ...data, platform, token });
+    },
+  });
+  return { sent, push: { ios: provider("ios"), android: provider("android") } };
+}
+
+test("direct message huddles ring phones until each member joins or declines, or the huddle ends", async () => {
+  const pushes = fakePush();
+  const t = await setup({ push: pushes.push });
+  try {
+    const { runtime, livekit, cookies, admin, alice, bob } = t;
+    const sent = async (count: number) => {
+      for (let i = 0; i < 200 && pushes.sent.length < count; i++)
+        await Bun.sleep(5);
+      await Bun.sleep(25); // Leave time for an unexpected extra push.
+      expect(pushes.sent).toHaveLength(count);
+      return pushes.sent
+        .splice(0)
+        .map(({ platform, token, userId, kind, messageId }) => ({
+          platform,
+          token,
+          userId,
+          kind,
+          messageId,
+        }))
+        .sort((a, b) => a.token.localeCompare(b.token));
+    };
+    const register = (cookie: string, body: object) =>
+      request(runtime, "/api/push/device", { method: "PUT", cookie, body });
+    // Alice's phone rings. Her older app only shows a notification. Bob's
+    // iPhone rings through PushKit and stops through its regular token.
+    const tokens = {
+      alice: "alice_rings-123456789",
+      aliceOld: "alice_older-123456789",
+      bob: "b0".repeat(32),
+      bobVoip: "b1".repeat(32),
+    };
+    for (const [cookie, body] of [
+      [
+        cookies.alice,
+        { platform: "android", token: tokens.alice, rings: true },
+      ],
+      [
+        await login(runtime, alice.email),
+        { platform: "android", token: tokens.aliceOld },
+      ],
+      [
+        cookies.bob,
+        { platform: "ios", token: tokens.bob, voipToken: tokens.bobVoip },
+      ],
+    ] as const)
+      expect((await register(cookie, body)).status).toBe(200);
+    const start = async (id: string) => {
+      livekit.state.rooms.set(`omnichat-${id}`, `RM_${id}`);
+      livekit.state.participants = [{ identity: admin.id }];
+      const response = await request(
+        runtime,
+        `/api/conversations/${id}/call/connected`,
+        { method: "POST", cookie: cookies.admin },
+      );
+      return (await response.json()).message as Message;
+    };
+
+    const group = await dm(runtime, cookies.admin, [alice.id, bob.id]);
+    const notice = await start(group.id);
+    const ring = { messageId: notice.id };
+    expect(await sent(3)).toEqual([
+      {
+        ...ring,
+        platform: "android",
+        token: tokens.aliceOld,
+        userId: alice.id,
+        kind: "huddle",
+      },
+      {
+        ...ring,
+        platform: "android",
+        token: tokens.alice,
+        userId: alice.id,
+        kind: "ring",
+      },
+      {
+        ...ring,
+        platform: "ios",
+        token: tokens.bobVoip,
+        userId: bob.id,
+        kind: "ring",
+      },
+    ]);
+    // Bob joins from his browser, so only his phone stops ringing.
+    livekit.state.participants.push({ identity: bob.id });
+    await runtime.huddles.check(group.id);
+    expect(await sent(1)).toEqual([
+      {
+        ...ring,
+        platform: "ios",
+        token: tokens.bob,
+        userId: bob.id,
+        kind: "ring-stop",
+      },
+    ]);
+    // Alice declines, even after muting the conversation meanwhile.
+    await request(runtime, `/api/conversations/${group.id}/mute`, {
+      method: "PUT",
+      cookie: cookies.alice,
+      body: { muted: true },
+    });
+    await request(runtime, `/api/messages/${notice.id}/huddle/decline`, {
+      method: "POST",
+      cookie: cookies.alice,
+    });
+    expect(await sent(1)).toEqual([
+      {
+        ...ring,
+        platform: "android",
+        token: tokens.alice,
+        userId: alice.id,
+        kind: "ring-stop",
+      },
+    ]);
+    // Nobody rings any more, so the end of the huddle sends nothing.
+    livekit.state.rooms.clear();
+    await runtime.huddles.sweep();
+    expect(await sent(0)).toEqual([]);
+
+    // Muted Alice isn't rung; Bob's phone stops when the huddle ends.
+    const second = await start(group.id);
+    expect(await sent(1)).toEqual([
+      {
+        messageId: second.id,
+        platform: "ios",
+        token: tokens.bobVoip,
+        userId: bob.id,
+        kind: "ring",
+      },
+    ]);
+    livekit.state.rooms.clear();
+    await runtime.huddles.sweep();
+    expect(await sent(1)).toEqual([
+      {
+        messageId: second.id,
+        platform: "ios",
+        token: tokens.bob,
+        userId: bob.id,
+        kind: "ring-stop",
+      },
+    ]);
+
+    // Deleting a ringing notice stops the ring.
+    const direct = await dm(runtime, cookies.admin, [alice.id]);
+    const third = await start(direct.id);
+    expect((await sent(2)).map((p) => p.kind)).toEqual(["huddle", "ring"]);
+    await request(runtime, `/api/messages/${third.id}`, {
+      method: "DELETE",
+      cookie: cookies.admin,
+    });
+    expect(await sent(1)).toEqual([
+      {
+        messageId: third.id,
+        platform: "android",
+        token: tokens.alice,
+        userId: alice.id,
+        kind: "ring-stop",
+      },
+    ]);
+
+    // A channel huddle notifies once and never rings.
+    const room = await (
+      await request(runtime, "/api/conversations", {
+        method: "POST",
+        cookie: cookies.admin,
+        body: { name: "Calls", memberIds: [alice.id, bob.id] },
+      })
+    ).json();
+    await start(room.conversation.id);
+    expect((await sent(3)).map((p) => p.kind)).toEqual([
+      "huddle",
+      "huddle",
+      "huddle",
+    ]);
+    livekit.state.rooms.clear();
+    await runtime.huddles.sweep();
+    expect(await sent(0)).toEqual([]);
   } finally {
     t.cleanup();
   }

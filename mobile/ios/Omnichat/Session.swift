@@ -7,6 +7,8 @@ struct Session: Codable, Equatable, Sendable {
     let userID: String
     let token: String
     var pushToken: String?
+    /// The PushKit token registered with `pushToken` on servers that ring phones for huddles.
+    var voipToken: String?
 
     static func validToken(_ token: String) -> Bool {
         token.utf8.count == 43 && token.allSatisfy {
@@ -50,24 +52,35 @@ final class Keychain {
     func read() throws -> Session? {
         var item = query
         item[kSecReturnData as String] = true
+        item[kSecReturnAttributes as String] = true
         var result: CFTypeRef?
         let status = SecItemCopyMatching(item as CFDictionary, &result)
         #if targetEnvironment(simulator)
         if status == errSecMissingEntitlement { return volatileSession }
         #endif
         if status == errSecItemNotFound { return nil }
-        guard status == errSecSuccess, let data = result as? Data,
+        guard status == errSecSuccess, let found = result as? [String: Any],
+              let data = found[kSecValueData as String] as? Data,
               let session = try? JSONDecoder().decode(Session.self, from: data),
               Session.validToken(session.token), UUID(uuidString: session.userID) != nil else {
             throw ChatError.keychain
         }
+        // Builds before huddle rings kept the record only while the phone was unlocked. Move it
+        // to the class a locked phone can read; a failure is retried on the next read.
+        if found[kSecAttrAccessible as String] as? String != Self.accessible as String {
+            SecItemUpdate(query as CFDictionary, [kSecAttrAccessible as String: Self.accessible] as CFDictionary)
+        }
         return session
     }
+
+    /// Readable after the first unlock since the phone started, so a locked phone can answer or
+    /// decline a huddle ring. Never synchronized or restored to another device.
+    static let accessible = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
 
     func store(_ session: Session) throws {
         let attributes: [String: Any] = [
             kSecValueData as String: try JSONEncoder().encode(session),
-            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+            kSecAttrAccessible as String: Self.accessible
         ]
         let status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
         #if targetEnvironment(simulator)

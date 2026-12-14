@@ -84,6 +84,70 @@ final class ServerTests: XCTestCase {
         XCTAssertNil(NotificationTarget(info))
     }
 
+    func testPushTargetKindsAndThreadRoots() throws {
+        let room = UUID().uuidString, message = UUID().uuidString, root = UUID().uuidString
+        var info: [AnyHashable: Any] = ["server": "https://chat.example.org", "userId": sampleID,
+                                        "conversationId": room, "messageId": message]
+        for kind in ["message", "mention", "huddle", "ring", "ring-stop"] {
+            info["kind"] = kind
+            XCTAssertEqual(NotificationTarget(info)?.kind.rawValue, kind)
+        }
+        for kind: Any in ["call", "Ring", "", 1] {
+            info["kind"] = kind
+            XCTAssertNil(NotificationTarget(info))
+        }
+        info["kind"] = "message"
+        let plain = try XCTUnwrap(NotificationTarget(info))
+        XCTAssertNil(plain.threadRootID)
+        XCTAssertEqual(plain.destination, .room(room, focus: message))
+        info["threadRootId"] = root
+        let reply = try XCTUnwrap(NotificationTarget(info))
+        XCTAssertEqual(reply.threadRootID, root)
+        XCTAssertEqual(reply.destination, .thread(room: room, root: root, focus: message))
+        // A malformed root loses only the thread, never the conversation.
+        for invalid: Any in ["../admin", "", "https://example.net", 42, [root]] {
+            info["threadRootId"] = invalid
+            let target = try XCTUnwrap(NotificationTarget(info))
+            XCTAssertNil(target.threadRootID)
+            XCTAssertEqual(target.destination, .room(room, focus: message))
+        }
+        info["threadRootId"] = message
+        XCTAssertEqual(NotificationTarget(info)?.destination, .room(room, focus: message))
+        // A ring opens the conversation at its huddle notice.
+        info["threadRootId"] = nil
+        info["kind"] = "ring"
+        XCTAssertEqual(NotificationTarget(info)?.destination, .room(room, focus: message))
+    }
+
+    func testLinksToThreadOnlyRepliesOpenTheirThread() {
+        let room = UUID().uuidString, root = UUID().uuidString, reply = UUID().uuidString
+        let author = User(id: sampleID, name: "Alex", email: "alex@example.org", portrait: nil)
+        func message(_ id: String, root: String? = nil, threadOnly: Bool? = nil) -> Message {
+            Message(id: id, conversationId: room, author: author, markdown: "Text", attachments: [], reactions: [],
+                    replyTo: nil, replyCount: 0, pinned: false, huddle: nil, giphyId: nil,
+                    createdAt: "2026-01-01T10:00:00.555Z", editedAt: nil, threadRootId: root, threadOnly: threadOnly)
+        }
+        XCTAssertEqual(Destination(message(reply, root: root, threadOnly: true)),
+                       .thread(room: room, root: root, focus: reply))
+        XCTAssertEqual(Destination(message(reply, root: root)), .room(room, focus: reply))
+        XCTAssertEqual(Destination(message(reply, threadOnly: true)), .room(room, focus: reply))
+        XCTAssertEqual(Destination(message(root)), .room(room, focus: root))
+        XCTAssertEqual(message(reply, root: root).thread.rootID, root)
+        XCTAssertEqual(message(reply, root: root).thread.focus, reply)
+        XCTAssertEqual(message(root).thread.rootID, root)
+        XCTAssertNil(message(root).thread.focus)
+    }
+
+    func testEveryBadRequestStaysABadRequest() {
+        for error in [ChatError.invalidFields, .invalidCursor, .status(400)] {
+            XCTAssertTrue(error.badRequest)
+            XCTAssertNotNil(error.errorDescription)
+        }
+        for error in [ChatError.status(404), .expired, .invalidResponse] {
+            XCTAssertFalse(error.badRequest)
+        }
+    }
+
     @MainActor func testKeychainStoresOneSessionAndClearsIt() throws {
         let keychain = Keychain(service: "org.omnichat.tests.\(UUID().uuidString)")
         defer { try? keychain.clear() }

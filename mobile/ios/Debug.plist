@@ -13,5 +13,18 @@
             </dict>
         </dict>
     </dict>
+    <!-- Keep the keys below the same as in Info.plist, which Release builds use. -->
+    <key>NSMicrophoneUsageDescription</key>
+    <string>Omnichat uses the microphone when you join a huddle, so others can hear you.</string>
+    <!-- The LiveKit SDK contains camera code, which App Store processing flags without a purpose
+         string. The app never asks for the camera: huddle video opens in the browser. -->
+    <key>NSCameraUsageDescription</key>
+    <string>Omnichat doesn't use the camera. Huddle video opens in your browser.</string>
+    <key>UIBackgroundModes</key>
+    <array>
+        <string>audio</string>
+        <string>voip</string>
+        <string>remote-notification</string>
+    </array>
 </dict>
 </plist>

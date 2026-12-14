@@ -21,6 +21,9 @@ class OmnichatApp : Application() {
     val sessions by lazy { SessionStore(this) }
     val taps = Channel<PushTarget>(Channel.CONFLATED)
     val tokenChanges = Channel<Unit>(Channel.CONFLATED)
+    // The huddle this phone is in, and the huddles ringing it (FCM builds only).
+    val calls by lazy { CallController(this) }
+    val rings = RingBook()
 }
 
 private const val KEY_ALIAS = "omnichat-session-v1"
@@ -87,4 +90,8 @@ class SessionStore(context: Context) {
         val session = runCatching { read() }.getOrNull() ?: return
         if (target.matches(session)) show()
     }
+
+    // The opted-in, unexpired session a push belongs to, if it is still the current one.
+    @Synchronized
+    fun matching(target: PushTarget): Session? = runCatching { read() }.getOrNull()?.takeIf(target::matches)
 }

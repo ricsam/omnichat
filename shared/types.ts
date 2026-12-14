@@ -93,7 +93,9 @@ export interface PublicConfig {
   mobileOidc: boolean;
   giphyEnabled: boolean;
   maxUploadBytes: number;
-  push: { ios: boolean; android: boolean };
+  // Which native push providers are configured. With `rings`, devices can
+  // register to ring for new direct message huddles (see docs/push.md).
+  push: { ios: boolean; android: boolean; rings?: boolean };
 }
 export type RealtimeEvent =
   | {

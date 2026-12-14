@@ -16,6 +16,7 @@
     "backend",
     "frontend",
     "shared",
+    "scripts",
     "tests",
     "vite.config.ts",
     "playwright.config.ts"

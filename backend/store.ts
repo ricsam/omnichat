@@ -14,7 +14,7 @@ import { replyPreview } from "../shared/replies";
 import { inboxSchema, inboxFor, mentionIds } from "./inbox";
 import { isPinned, librarySchema } from "./library";
 import { threadInfo, threadSchema, threadVisibilitySchema } from "./threads";
-import { pushSchema } from "./push";
+import { pushRingSchema, pushSchema } from "./push";
 import { huddleSchema, huddleState } from "./huddles";
 
 export interface UserRow {
@@ -227,6 +227,10 @@ export class Store {
       if (version < 5) {
         this.db.exec(huddleSchema);
         this.db.exec("PRAGMA user_version=5");
+      }
+      if (version < 6) {
+        this.db.exec(pushRingSchema);
+        this.db.exec("PRAGMA user_version=6");
       }
     })();
   }

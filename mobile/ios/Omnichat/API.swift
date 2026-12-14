@@ -64,6 +64,7 @@ final class Transport: Sendable {
             switch http.statusCode {
             case 200...299: break
             case 300...399: throw ChatError.redirected
+            case 400: throw await Self.rejection(bytes, http)
             case 401: throw ChatError.expired
             default: throw ChatError.status(http.statusCode)
             }
@@ -86,6 +87,25 @@ final class Transport: Sendable {
         }
     }
 
+    /// A 400's `{error}` names the few conditions callers handle. Anything else stays `.status(400)`.
+    private static func rejection(_ bytes: URLSession.AsyncBytes, _ http: HTTPURLResponse) async -> ChatError {
+        struct Failure: Decodable { let error: String }
+        let maximum = 4096
+        guard http.mimeType == "application/json", http.expectedContentLength <= maximum else { return .status(400) }
+        var data = Data()
+        do {
+            for try await byte in bytes {
+                guard data.count < maximum else { return .status(400) }
+                data.append(byte)
+            }
+        } catch { return .status(400) }
+        switch (try? JSONDecoder().decode(Failure.self, from: data))?.error {
+        case "Invalid request fields": return .invalidFields
+        case "Invalid thread cursor": return .invalidCursor
+        default: return .status(400)
+        }
+    }
+
     func configuration() async throws -> PublicConfig {
         try await perform(PublicConfig.self, request("/config")).0
     }
@@ -103,7 +123,7 @@ final class Transport: Sendable {
         let body = try JSONEncoder().encode(["code": code, "verifier": verifier, "state": state])
         do {
             return try await authenticate("/auth/oidc/mobile/exchange", body: body)
-        } catch ChatError.expired, ChatError.status(400) {
+        } catch let error as ChatError where error == .expired || error.badRequest {
             throw OIDCError.exchange
         }
     }
@@ -146,17 +166,32 @@ struct API: Sendable {
         guard result.ok else { throw ChatError.invalidResponse }
     }
 
-    func post(_ draft: Draft, to roomID: String) async throws -> Message {
-        guard draft.reply == nil || draft.reply?.conversationId == roomID else { throw ChatError.invalidResponse }
-        var body = ["markdown": draft.text]
-        body["replyToId"] = draft.reply?.id
+    /// Posts to the conversation, or as a reply in the thread of `rootID` (quoting `draft.reply` if
+    /// set). `threadOnly` keeps a thread reply out of the history; servers before 0.3.0 reject it.
+    func post(_ draft: Draft, to roomID: String, thread rootID: String? = nil,
+              threadOnly: Bool = false) async throws -> Message {
+        struct Body: Encodable { let markdown: String; let replyToId: String?; let threadOnly: Bool? }
+        guard draft.reply == nil || draft.reply?.conversationId == roomID,
+              rootID.map({ UUID(uuidString: $0) != nil }) ?? true else { throw ChatError.invalidResponse }
+        let replyTo = draft.reply?.id ?? rootID
+        // Leave out `false`: it is the default, and older servers reject the field.
+        let body = Body(markdown: draft.text, replyToId: replyTo, threadOnly: threadOnly && replyTo != nil ? true : nil)
         let result = try await mutate(Sent.self, "POST", "/conversations/\(roomID)/messages", body)
         guard result.message.conversationId == roomID else { throw ChatError.invalidResponse }
         return result.message
     }
 
-    func push(_ token: String, enabled: Bool) async throws {
-        try await update(enabled ? "PUT" : "DELETE", "/push/device", ["platform": "ios", "token": token])
+    /// Registers or deletes this device's push token. With a VoIP token the server rings this phone
+    /// for direct message huddles; only servers that advertise `push.rings` accept the field.
+    func push(_ token: String, voipToken: String? = nil, enabled: Bool) async throws {
+        try await update(enabled ? "PUT" : "DELETE", "/push/device",
+                         Self.device(token, voipToken: enabled ? voipToken : nil))
+    }
+
+    static func device(_ token: String, voipToken: String?) -> [String: String] {
+        var body = ["platform": "ios", "token": token]
+        body["voipToken"] = voipToken
+        return body
     }
 
     func logout() async throws {
