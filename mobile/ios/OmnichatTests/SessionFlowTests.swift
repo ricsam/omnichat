@@ -1,9 +1,11 @@
+import CryptoKit
 import XCTest
 @testable import Omnichat
 
 // No sockets or real provider calls. URLSession must pass these checks on the actual
 // outgoing requests, not just on the pre-flight URLRequest built by the client.
-private final class StubServer: URLProtocol {
+final class StubServer: URLProtocol {
+    static let providerID = "0c64832d-5b58-4d15-9b41-beb7a80844ae"
     static let origin = "https://chat.example.invalid:8443"
     static let id = "b7f03b66-0981-4611-a959-0fb30d81d62d"
     static let room = "7fc83e46-d5c3-4611-881a-b718cb8d98b2"
@@ -25,7 +27,22 @@ private final class StubServer: URLProtocol {
         let cookie = request.value(forHTTPHeaderField: "Cookie")
         switch (request.httpMethod, url.path) {
         case ("GET", "/api/config") where cookie == nil:
-            respond(200, #"{"name":"Test workspace","push":{"ios":false}}"#)
+            respond(200, #"{"name":"Test workspace","push":{"ios":false},"mobileOidc":true,"providers":[{"id":"\#(Self.providerID)","label":"Test SSO"}]}"#)
+        case ("POST", "/api/auth/oidc/mobile/exchange") where cookie == nil:
+            // The synthetic provider uses the start challenge as its opaque code. Verify it
+            // against the secret verifier independently at the receiving end of URLSession.
+            guard url.query == nil, request.value(forHTTPHeaderField: "Content-Type") == "application/json",
+                  let data = request.httpBody ?? request.httpBodyStream.flatMap(Self.read),
+                  let fields = try? JSONDecoder().decode([String: String].self, from: data), fields.count == 3,
+                  let state = fields["state"], Session.validToken(state),
+                  let verifier = fields["verifier"], Session.validToken(verifier), state != verifier else {
+                respond(400, "{}")
+                return
+            }
+            let challenge = Data(SHA256.hash(data: Data(verifier.utf8))).base64EncodedString()
+                .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").dropLast()
+            guard fields["code"] == String(challenge) else { respond(400, "{}"); return }
+            respond(200, #"{"user":\#(Self.user)}"#, cookie: Self.cookie + "; Path=/; HttpOnly; Secure; SameSite=Lax")
         case ("POST", "/api/auth/login") where cookie == nil:
             respond(200, #"{"user":\#(Self.user)}"#, cookie: Self.cookie + "; Path=/; HttpOnly; Secure; SameSite=Lax")
         case ("GET", "/api/me") where cookie == Self.cookie:

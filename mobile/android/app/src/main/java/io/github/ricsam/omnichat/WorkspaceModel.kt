@@ -2,12 +2,15 @@ package io.github.ricsam.omnichat
 
 import android.app.Application
 import android.app.NotificationManager
+import android.os.SystemClock
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -25,6 +28,11 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
     private val client get() = checkNotNull(api)
     private var revision = 0
     private val drafts = mutableMapOf<String, String>()
+    private val browser = BrowserLogin()
+    private var browserTimeout: Job? = null
+
+    var waitingForBrowser by mutableStateOf(false)
+        private set
 
     var busy by mutableStateOf(false)
         private set
@@ -98,6 +106,7 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun install(client: Api, user: Person) {
+        cancelBrowser()
         api = client
         pushEnabled = client.session?.pushToken != null
         me = user
@@ -126,6 +135,7 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun connect(address: String) = action {
+        cancelBrowser()
         val parsed = Origin.parse(address)
         if (parsed == null) {
             notice = "Use https://host or https://host:port, without a path."
@@ -136,14 +146,67 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
         workspace = info
     }
 
-    fun login(email: String, password: String) = action {
-        val server = checkNotNull(origin)
-        val (session, user) = Api(server).login(email, password)
+    private suspend fun signedIn(server: Origin, credentials: Pair<Session, Person>) {
+        check(origin === server && me == null && api == null)
+        val (session, user) = credentials
         store.save(session)
         install(Api(server, session), user)
     }
 
+    fun login(email: String, password: String) = action {
+        cancelBrowser()
+        val server = checkNotNull(origin)
+        signedIn(server, Api(server).login(email, password))
+    }
+
+    fun startBrowser(provider: LoginProvider): String? {
+        val server = origin ?: return null
+        val config = workspace ?: return null
+        if (busy || loading || me != null || api != null || !config.mobileOidc || provider !in config.providers) return null
+        cancelBrowser()
+        notice = null
+        val url = browser.start(server, provider.id, SystemClock.elapsedRealtime())
+        waitingForBrowser = true
+        browserTimeout = viewModelScope.launch {
+            delay(BrowserLogin.MAX_AGE_MS)
+            cancelBrowser()
+            notice = "Sign-in expired. Start again to continue."
+        }
+        return url.toString()
+    }
+
+    fun cancelBrowser() {
+        browserTimeout?.cancel()
+        browserTimeout = null
+        browser.cancel()
+        waitingForBrowser = false
+    }
+
+    fun browserCallback(uri: String) {
+        // Never allow an intent to interrupt sign-in, replace a session or select a server.
+        if (me != null || (busy && !loading)) return
+        val failure = "Couldn’t complete browser sign-in. Please start again."
+        val grant = browser.consume(uri, origin, SystemClock.elapsedRealtime())
+        cancelBrowser()
+        if (grant == null || busy || loading || api != null || workspace?.mobileOidc != true) {
+            notice = failure
+            return
+        }
+        action {
+            try {
+                // The server also enforces a 120-second, one-time code lifetime. Exchange
+                // immediately; no queuing, persistence, browser cookies or redirect following.
+                signedIn(grant.origin, Api(grant.origin).exchange(grant))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                notice = failure
+            }
+        }
+    }
+
     private fun clear(changeServer: Boolean) {
+        cancelBrowser()
         revision++
         api = null
         loading = false

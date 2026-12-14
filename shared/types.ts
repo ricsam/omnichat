@@ -74,6 +74,7 @@ export interface PublicConfig {
   name: string;
   providers: { id: string; label: string }[];
   callsEnabled: boolean;
+  mobileOidc: boolean;
   giphyEnabled: boolean;
   maxUploadBytes: number;
   push: { ios: boolean; android: boolean };

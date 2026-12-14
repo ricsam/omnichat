@@ -76,7 +76,12 @@ export async function createApp(config: Config, existingStore?: Store) {
     )
       return fail(403, "Cross-site request is not allowed");
     const publicPath =
-      ["/api/health", "/api/config", "/api/auth/login"].includes(c.req.path) ||
+      [
+        "/api/health",
+        "/api/config",
+        "/api/auth/login",
+        "/api/auth/oidc/mobile/exchange",
+      ].includes(c.req.path) ||
       /^\/api\/auth\/oidc\/[^/]+\/(start|callback)$/.test(c.req.path);
     if (!publicPath) {
       const authenticated = sessionFromRequest(c, config, store);
@@ -93,6 +98,7 @@ export async function createApp(config: Config, existingStore?: Store) {
       name: config.name,
       maxUploadBytes: config.maxUploadBytes,
       callsEnabled: Boolean(config.livekit),
+      mobileOidc: true,
       push: pushCapabilities(config),
       giphyEnabled: Boolean(config.giphyApiKey),
       providers: store

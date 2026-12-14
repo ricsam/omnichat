@@ -43,6 +43,15 @@ Same-origin JSON API. Errors: `{error: string}` with appropriate HTTP status. Ob
 - `POST /api/admin/oidc/:id/test` → `{ok:boolean,message:string}`; validate discovery + issuer, not end-to-end client credential authentication
 - `DELETE /api/admin/oidc/:id` → `{ok:true}`
 
+## Native OpenID Connect sign-in
+
+`GET /api/config` advertises `mobileOidc: true` and `providers: [{id,label}]`. On older servers use local password sign-in only. Apps never receive the identity provider’s client secret or tokens. The configured identity provider continues to redirect to the **same HTTPS server callback** as browser login; no provider-side mobile callback is needed.
+
+1. Generate independent, random 32-byte `verifier` and `state` values in the native client. Encode with unpadded base64url (43 characters). Calculate the app challenge as unpadded base64url of SHA-256 over the ASCII verifier.
+2. Open `/api/auth/oidc/:id/start?mobile=1&app_state=<state>&code_challenge=<challenge>&code_challenge_method=S256` on the selected server in a system authentication browser. No other query fields or redirect targets are accepted. The backend runs a separate authorization-code exchange with its own PKCE, state, nonce, browser cookie, provider and issuer checks.
+3. On success, the server redirects to `io.github.ricsam.omnichat://oauth/callback?state=…&code=…&server=…`. It does **not** create a browser session. Validate the entire redirect, the pending state and the exact selected server. Never use a callback field as a destination. Discard abandoned sign-ins and attempts older than ten minutes.
+4. Immediately send `POST /api/auth/oidc/mobile/exchange` with JSON `{code, verifier, state}` and the exact `Origin` to the original server. A code is valid once, for at most two minutes and no longer than the initial sign-in. The server validates the proof, user status and provider revision. Success sets the same HttpOnly session cookie and returns the same `{user}` as local sign-in; invalid/expired codes return 400. Never log query strings or exchange bodies.
+
 ## Image previews
 
 Use `Attachment.previewUrl` only when present, never infer eligibility from a name or `type`. `previewWidth` and `previewHeight` are the preview dimensions in pixels. Uploads that decode as PNG, JPEG or WebP, with no conflicting file type, may get a static WebP preview (up to 768 px per side and 512 KiB). Inputs are limited to 8 MiB, 8,192 px per side and 12,582,912 pixels for preview generation. The original upload limit still applies. Older uploads, unsupported or malformed inputs, and uploads when both decoder slots are busy remain download-only.

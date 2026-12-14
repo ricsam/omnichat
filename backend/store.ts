@@ -153,6 +153,12 @@ export class Store {
         state_hash TEXT PRIMARY KEY, browser_hash TEXT NOT NULL, provider_id TEXT NOT NULL REFERENCES providers(id) ON DELETE CASCADE,
         revision INTEGER NOT NULL, encrypted TEXT NOT NULL, expires_at INTEGER NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS mobile_login_codes (
+        code_hash TEXT PRIMARY KEY, challenge TEXT NOT NULL, state_hash TEXT NOT NULL,
+        user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        provider_id TEXT NOT NULL REFERENCES providers(id) ON DELETE CASCADE,
+        revision INTEGER NOT NULL, expires_at INTEGER NOT NULL
+      );
       CREATE TABLE IF NOT EXISTS conversations (
         id TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('channel','dm')), name TEXT NOT NULL,
         description TEXT NOT NULL, private INTEGER NOT NULL, dm_key TEXT UNIQUE, created_at TEXT NOT NULL
@@ -374,6 +380,7 @@ export class Store {
   }
   revokeSessions(userId: string) {
     this.db.query("DELETE FROM sessions WHERE user_id=?").run(userId);
+    this.db.query("DELETE FROM mobile_login_codes WHERE user_id=?").run(userId);
   }
   filePath(attachmentId: string, variant: "original" | "preview") {
     return join(
@@ -400,6 +407,9 @@ export class Store {
     this.db.query("DELETE FROM sessions WHERE expires_at<=?").run(Date.now());
     this.db
       .query("DELETE FROM oidc_transactions WHERE expires_at<=?")
+      .run(Date.now());
+    this.db
+      .query("DELETE FROM mobile_login_codes WHERE expires_at<=?")
       .run(Date.now());
     const cutoff = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
     const stale = this.db

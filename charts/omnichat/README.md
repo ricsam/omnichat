@@ -2,14 +2,14 @@
 
 Run [Omnichat](https://github.com/ricsam/omnichat) on Kubernetes with one application pod, a ClusterIP Service and optional Ingress. SQLite and uploaded files share one persistent volume at `/data`. The Deployment uses `Recreate`: upgrades interrupt service briefly. Do not add a second writer or an autoscaler.
 
-**Version 0.2.0** uses the public Linux AMD64 image `ghcr.io/ricsam/omnichat-server:0.2.0`. No registry credentials are required. If you use another architecture, build from the matching source and override `image.repository` and `image.tag`. Image digest: `sha256:33e03e9c328f8dbc0a9a46dae4c953a2a7aaca8611af6e02eab77d84e4345f7c`.
+**Version 0.2.1** uses the public Linux AMD64 image `ghcr.io/ricsam/omnichat-server:0.2.1`. No registry credentials are required. If you use another architecture, build from the matching source and override `image.repository` and `image.tag`. Image digest: `sha256:4a2507db5d7768303f00ffdf6edef579ff22bc4ed628d6314bda57f7e8b547ed`.
 
 Add the [Helm repository](https://ricsam.github.io/omnichat/) and fetch the versioned chart:
 
 ```sh
 helm repo add omnichat https://ricsam.github.io/omnichat/
 helm repo update omnichat
-helm pull omnichat/omnichat --version 0.2.0
+helm pull omnichat/omnichat --version 0.2.1
 ```
 
 ## Before installing
@@ -49,7 +49,7 @@ ingress:
 Run next to the downloaded package or set `chart=./charts/omnichat` from the source root. The first three Helm commands inspect local files only. Review the rendered resources before installing.
 
 ```sh
-chart=./omnichat-0.2.0.tgz
+chart=./omnichat-0.2.1.tgz
 helm show values "$chart"
 helm lint "$chart" -f my-values.yaml
 helm template team "$chart" -n chat -f my-values.yaml
@@ -61,6 +61,8 @@ Check `https://chat.example.com/api/health` on your host and sign in at `app.url
 **After first sign-in**, change `existingSecret: omnichat-bootstrap` to `existingSecret: ""` under `secrets.bootstrap` in your values file. Apply the upgrade below with the same chart and image. Retire the bootstrap Secret only after the new pod is ready and no longer references it. Keep the application Secret.
 
 ## Upgrades and recovery
+
+**Upgrading from 0.2.0:** Version 0.2.1 adds native browser-based OpenID Connect sign-in. Use an updated iOS or Android build. Keep the existing HTTPS `APP_URL` and provider callback unchanged. Route all `/api/auth/oidc/` traffic to the same backend, including the native exchange endpoint, preserving the `Origin` request header. No new Secret or provider redirect URI is required. The server creates a table for expiring one-time handoff codes on startup.
 
 **Upgrading from 0.1.0:** The first startup migrates SQLite and builds the full-text search index from existing messages. Allow extra free space and startup time for large histories. Existing conversations start caught up. Keep the existing application Secret, database and uploads, and update any explicit image tag or digest. Do not roll back to the old writer with the new schema: restore a pre-upgrade backup first. GIPHY and both mobile push providers are optional and disabled by default; no new Secrets are required to upgrade.
 

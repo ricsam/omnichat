@@ -18,11 +18,11 @@ bun run test:media
 
 mkdir -p release
 helm package charts/omnichat --destination release
-helm show readme release/omnichat-0.2.0.tgz
-helm template review release/omnichat-0.2.0.tgz --set secrets.bootstrap.existingSecret=omnichat-bootstrap >/dev/null
+helm show readme release/omnichat-0.2.1.tgz
+helm template review release/omnichat-0.2.1.tgz --set secrets.bootstrap.existingSecret=omnichat-bootstrap >/dev/null
 ```
 
-For a working tree with **all** public source committed, `git archive --prefix=omnichat-0.2.0/ --format=tar.gz -o release/omnichat-0.2.0-source.tar.gz HEAD` builds an archive without history. Include the AGPL license, dependency lock, font and icon notices, build instructions and source corresponding to the exact image. Do not use a raw tar of a developer checkout.
+For a working tree with **all** public source committed, `git archive --prefix=omnichat-0.2.1/ --format=tar.gz -o release/omnichat-0.2.1-source.tar.gz HEAD` builds an archive without history. Include the AGPL license, dependency lock, font and icon notices, build instructions and source corresponding to the exact image. Do not use a raw tar of a developer checkout.
 
 ## Image and chart distribution
 

@@ -17,7 +17,8 @@ import okhttp3.CookieJar
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
-import okhttp3.RequestBody.Companion.toRequestBody
+import okhttp3.RequestBody
+import okio.BufferedSink
 import okhttp3.Response
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -30,6 +31,16 @@ private val sessionToken = Regex("[a-zA-Z0-9_-]{43}")
 private val json = Json { ignoreUnknownKeys = true }
 private val jsonType = "application/json; charset=utf-8".toMediaType()
 private val transport = OkHttpClient()
+
+// OkHttp can replay buffered bodies on a 503 with Retry-After: 0 even when connection
+// retries are off. Neither a login code nor another mutation should be sent twice.
+private class Mutation(data: JsonObject?) : RequestBody() {
+    private val bytes = (data?.toString() ?: "{}").encodeToByteArray()
+    override fun isOneShot() = true
+    override fun contentType() = jsonType
+    override fun contentLength() = bytes.size.toLong()
+    override fun writeTo(sink: BufferedSink) { sink.write(bytes) }
+}
 
 @Serializable private class UserResponse(val user: Person)
 @Serializable private class Directory(val users: List<Person>)
@@ -73,7 +84,7 @@ class Api(
         val url = origin.url.newBuilder().addPathSegment("api").addPathSegments(route).apply {
             params.forEach { (key, value) -> if (value != null) addQueryParameter(key, value) }
         }.build()
-        val body = if (method == "GET") null else (data?.toString() ?: "{}").toRequestBody(jsonType)
+        val body = if (method == "GET") null else Mutation(data)
         val builder = Request.Builder().url(url).method(method, body)
             .header("Accept", "application/json")
             .header("Origin", origin.value)
@@ -108,8 +119,10 @@ class Api(
 
     private fun id(value: String) = value.also { require(validId(it)) }
 
-    suspend fun workspace(): Workspace = decode<Workspace>(request("config")).also {
-        require(it.name.isNotBlank())
+    suspend fun workspace(): Workspace {
+        val info = decode<Workspace>(request("config"))
+        require(info.name.isNotBlank())
+        return info.copy(providers = info.providers.filter { validId(it.id) && it.label.isNotBlank() }.distinctBy { it.id })
     }
 
     suspend fun login(email: String, password: String): Pair<Session, Person> {
@@ -118,6 +131,19 @@ class Api(
             put("email", email.trim())
             put("password", password)
         })
+        return credentials(payload)
+    }
+
+    internal suspend fun exchange(grant: BrowserLogin.Exchange): Pair<Session, Person> {
+        check(session == null && origin === grant.origin)
+        return credentials(request("auth/oidc/mobile/exchange", "POST", buildJsonObject {
+            put("code", grant.code)
+            put("verifier", grant.verifier)
+            put("state", grant.state)
+        }))
+    }
+
+    private suspend fun credentials(payload: Payload): Pair<Session, Person> {
         val user = decode<UserResponse>(payload).user
         val cookie = payload.cookies.single { it.name == COOKIE }
         require(cookie.hostOnly && cookie.secure && cookie.httpOnly && cookie.path == "/")

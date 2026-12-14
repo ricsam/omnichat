@@ -93,13 +93,26 @@ final class Transport: Sendable {
     func login(email: String, password: String) async throws -> (Session, User) {
         let body = try JSONEncoder().encode(["email": email.trimmed, "password": password])
         do {
-            let (result, http) = try await perform(CurrentUser.self, request("/auth/login", method: "POST", body: body))
-            let session = try Session(server: server, userID: result.user.id,
-                                      setCookie: http.value(forHTTPHeaderField: "Set-Cookie"))
-            return (session, result.user)
+            return try await authenticate("/auth/login", body: body)
         } catch ChatError.expired {
             throw ChatError.credentials
         }
+    }
+
+    func exchange(code: String, verifier: String, state: String) async throws -> (Session, User) {
+        let body = try JSONEncoder().encode(["code": code, "verifier": verifier, "state": state])
+        do {
+            return try await authenticate("/auth/oidc/mobile/exchange", body: body)
+        } catch ChatError.expired, ChatError.status(400) {
+            throw OIDCError.exchange
+        }
+    }
+
+    private func authenticate(_ path: String, body: Data) async throws -> (Session, User) {
+        let (result, http) = try await perform(CurrentUser.self, request(path, method: "POST", body: body))
+        let session = try Session(server: server, userID: result.user.id,
+                                  setCookie: http.value(forHTTPHeaderField: "Set-Cookie"))
+        return (session, result.user)
     }
 }
 

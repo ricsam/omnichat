@@ -70,6 +70,61 @@ class ApiTest {
         assertNull(take().getHeader("Cookie"))
     }
 
+    @Test fun oidcRequiresAdvertisedSupportAndIgnoresInvalidProviderIds() = runBlocking {
+        val providers = """[{"id":"$room","label":"Company"},{"id":"../../../auth/login","label":"Ignore"}]"""
+        server.enqueue(MockResponse().setBody("""{"name":"Team","providers":$providers}"""))
+        val old = public.workspace()
+        assertFalse(old.mobileOidc)
+        assertEquals(listOf(LoginProvider(room, "Company")), old.providers)
+        server.enqueue(MockResponse().setBody("""{"name":"Team","providers":$providers,"mobileOidc":true}"""))
+        val current = public.workspace()
+        assertTrue(current.mobileOidc)
+        assertEquals(old.providers, current.providers)
+    }
+
+    private fun grant(): BrowserLogin.Exchange {
+        val login = BrowserLogin()
+        val state = login.start(origin, room, 1).queryParameter("app_state")!!
+        val callback = "io.github.ricsam.omnichat://oauth/callback?server=https%3A%2F%2Flocalhost%3A${server.port}&state=$state&code=${"c".repeat(43)}"
+        return checkNotNull(login.consume(callback, origin, 2))
+    }
+
+    @Test fun exchangesCodeAtOriginalOriginWithoutBrowserCookies() = runBlocking {
+        val grant = grant()
+        assertTrue(runCatching { signedIn.exchange(grant) }.isFailure)
+        assertTrue(runCatching { Api(Origin.parse("https://example.test")!!, base = http).exchange(grant) }.isFailure)
+        server.enqueue(MockResponse().addHeader("Set-Cookie", "$cookie; Secure; HttpOnly; SameSite=Lax; Max-Age=604800; Path=/")
+            .setBody("""{"user":$person}"""))
+        val (remembered, signedInUser) = public.exchange(grant)
+        val request = take()
+        assertEquals("POST", request.method)
+        assertNull(request.getHeader("Cookie"))
+        assertEquals("/api/auth/oidc/mobile/exchange", request.path)
+        assertTrue(request.getHeader("Content-Type")!!.startsWith("application/json"))
+        val json = Json.parseToJsonElement(request.body.readUtf8()).jsonObject
+        assertEquals(setOf("code", "verifier", "state"), json.keys)
+        assertEquals(grant.code, json["code"]?.jsonPrimitive?.content)
+        assertEquals(grant.state, json["state"]?.jsonPrimitive?.content)
+        assertEquals(grant.verifier, json["verifier"]?.jsonPrimitive?.content)
+        assertEquals(origin.value, remembered.server)
+        assertEquals(user, signedInUser.id)
+        assertEquals(user, remembered.userId)
+        assertEquals(session.cookie, remembered.cookie)
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test fun exchangeDoesNotRetryRedirectOrAcceptMissingCookie() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(503).addHeader("Retry-After", "0"))
+        server.enqueue(MockResponse().setResponseCode(302).addHeader("Location", "${origin.value}/elsewhere"))
+        server.enqueue(MockResponse().setBody("""{"user":$person}"""))
+        for (status in listOf(503, 302)) {
+            val result = runCatching { public.exchange(grant()) }
+            assertEquals(status, (result.exceptionOrNull() as HttpFailure).status)
+        }
+        assertTrue(runCatching { public.exchange(grant()) }.isFailure)
+        assertEquals(3, server.requestCount)
+    }
+
     @Test fun rejectsInsecureAndExpiredCookies() = runBlocking {
         for (invalid in listOf("HttpOnly; Max-Age=10", "Secure; HttpOnly; Max-Age=0", "Secure; Max-Age=30")) {
             server.enqueue(MockResponse().addHeader("Set-Cookie", "$cookie; Path=/; $invalid").setBody("""{"user":$person}"""))

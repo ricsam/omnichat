@@ -8,7 +8,15 @@ import java.time.Instant
 data class Capabilities(val android: Boolean = false)
 
 @Serializable
-data class Workspace(val name: String, val push: Capabilities = Capabilities())
+data class LoginProvider(val id: String, val label: String)
+
+@Serializable
+data class Workspace(
+    val name: String,
+    val push: Capabilities = Capabilities(),
+    val providers: List<LoginProvider> = emptyList(),
+    val mobileOidc: Boolean = false,
+)
 
 @Serializable
 data class Person(val id: String, val name: String, val email: String)

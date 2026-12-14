@@ -2,8 +2,19 @@ import Foundation
 
 struct PublicConfig: Decodable, Sendable {
     struct Push: Decodable { let ios: Bool }
+    struct Provider: Decodable, Identifiable { let id: String; let label: String }
     let name: String
     let push: Push?
+    let mobileOidc: Bool?
+    let providers: [Provider]?
+
+    var signInProviders: [Provider] {
+        guard mobileOidc == true else { return [] }
+        var seen = Set<String>()
+        return (providers ?? []).filter {
+            UUID(uuidString: $0.id) != nil && !$0.label.trimmed.isEmpty && seen.insert($0.id).inserted
+        }
+    }
 }
 
 struct User: Decodable, Identifiable, Hashable, Sendable {

@@ -97,6 +97,8 @@ private struct SignIn: View {
                     .font(.subheadline.monospaced()).textSelection(.enabled)
                     .foregroundStyle(server.secure ? Color.secondary : .danger)
             }
+            if let error = account.error { WarningText(message: error) }
+            providerButtons
             VStack(spacing: 0) {
                 TextField("Email address", text: $email)
                     .keyboardType(.emailAddress).textContentType(.username)
@@ -108,14 +110,43 @@ private struct SignIn: View {
                     .submitLabel(.go).onSubmit(login).padding()
             }
             .background(Color.card, in: RoundedRectangle(cornerRadius: 12))
-            if let error = account.error { WarningText(message: error) }
             Button(action: login) {
-                if account.busy { ProgressView().tint(Color.onIris) }
+                if account.busy && account.pendingProviderID == nil { ProgressView().tint(Color.onIris) }
                 else { Label("Sign in", systemImage: "arrow.right") }
             }
             .buttonStyle(ActionStyle()).disabled(email.trimmed.isEmpty || password.isEmpty)
             Button("Change server", systemImage: "server.rack") { account.selectServer() }
                 .frame(maxWidth: .infinity, minHeight: 44)
+        }
+    }
+
+    @ViewBuilder private var providerButtons: some View {
+        let providers = config.signInProviders
+        if !providers.isEmpty {
+            ForEach(providers) { provider in
+                Button {
+                    passwordFocused = false
+                    password = ""
+                    Task { await account.login(providerID: provider.id) }
+                } label: {
+                    HStack {
+                        if account.pendingProviderID == provider.id { ProgressView() }
+                        else { Image(systemName: "key.horizontal.fill") }
+                        Text("Continue with \(provider.label)").font(.headline)
+                    }
+                    .padding(.horizontal).frame(maxWidth: .infinity, minHeight: 50)
+                    .background(Color.card, in: RoundedRectangle(cornerRadius: 12))
+                }
+                .accessibilityHint("Opens the system browser to sign in")
+            }
+            HStack {
+                Rectangle().frame(height: 1)
+                Text("or sign in with email").font(.footnote).fixedSize()
+                Rectangle().frame(height: 1)
+            }.foregroundStyle(.secondary)
+        } else if config.mobileOidc != true, config.providers?.isEmpty == false {
+            Label("Ask your administrator to upgrade Omnichat for mobile single sign-on. You can still use a local account.",
+                  systemImage: "info.circle").font(.footnote).foregroundStyle(.secondary)
         }
     }
 

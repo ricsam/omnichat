@@ -17,14 +17,14 @@ The [Helm repository](https://ricsam.github.io/omnichat/) and [Linux AMD64 image
 ```sh
 helm repo add omnichat https://ricsam.github.io/omnichat/
 helm repo update omnichat
-helm show readme omnichat/omnichat --version 0.2.0
+helm show readme omnichat/omnichat --version 0.2.1
 ```
 
 Follow the [chart guide](charts/omnichat/README.md) to create the `chat` namespace and external Secrets, configure HTTPS and select storage in `my-values.yaml`. On an empty database you need bootstrap credentials. Keep secret values outside Helm. Then preview and install:
 
 ```sh
-helm template team omnichat/omnichat --version 0.2.0 -n chat -f my-values.yaml
-helm upgrade --install team omnichat/omnichat --version 0.2.0 \
+helm template team omnichat/omnichat --version 0.2.1 -n chat -f my-values.yaml
+helm upgrade --install team omnichat/omnichat --version 0.2.1 \
   -n chat -f my-values.yaml --wait
 ```
 
@@ -54,7 +54,7 @@ Channels and direct messages have stable `/channels/<id>` and `/dm/<id>` links. 
 
 Build the [SwiftUI iOS app](mobile/ios/README.md) or the [Kotlin Android app](mobile/android/README.md). Enter the HTTPS origin of a trusted Omnichat installation, e.g. `https://chat.example.org`, on first launch. The apps do not require a fixed domain or a hosted Omnichat service. Sign out to change servers. Only enter credentials on a server you trust; the operator controls your account and data.
 
-Use server 0.2.0 or later. The 0.1.0 artifacts predate these features. Chat works without configuring push. To opt in to remote notifications, the operator must configure [APNs or Firebase Cloud Messaging](docs/push.md) for the corresponding app build. **Do not distribute app-provider signing credentials to unrelated servers.** Selecting an arbitrary compatible server enables chat, but does not grant that server push rights for someone else’s app. There is no central push relay.
+Use server 0.2.0 or later for local login. To use single sign-on, deploy server 0.2.1 or later advertising `mobileOidc` and enable your [OpenID Connect provider](#oidc-setup). Pick the provider on the app’s sign-in screen and authenticate in the system browser. The browser and apps use the same provider configuration, callback and account. The 0.1.0 artifacts predate the native clients. Chat works without configuring push. To opt in to remote notifications, the operator must configure [APNs or Firebase Cloud Messaging](docs/push.md) for the corresponding app build. **Do not distribute app-provider signing credentials to unrelated servers.** Selecting an arbitrary compatible server enables chat, but does not grant that server push rights for someone else’s app. There is no central push relay.
 
 ## Run locally
 

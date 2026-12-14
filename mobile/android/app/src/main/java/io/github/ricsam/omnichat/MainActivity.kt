@@ -1,10 +1,14 @@
 package io.github.ricsam.omnichat
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
@@ -23,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -36,14 +41,28 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
-import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.delay
 
 class MainActivity : ComponentActivity() {
+    private val model by viewModels<WorkspaceModel>()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { Omnichat() }
+        if (savedInstanceState == null) handleCallback(intent)
+        setContent { Omnichat(model) }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleCallback(intent)
+    }
+
+    private fun handleCallback(incoming: Intent) {
+        if (incoming.action != Intent.ACTION_VIEW) return
+        val callback = incoming.dataString.orEmpty()
+        incoming.data = null
+        model.browserCallback(callback)
     }
 }
 
@@ -93,7 +112,7 @@ fun Caption(text: String, modifier: Modifier = Modifier, lines: Int = 1) {
 }
 
 @Composable
-private fun Omnichat(model: WorkspaceModel = viewModel()) {
+private fun Omnichat(model: WorkspaceModel) {
     val owner = LocalLifecycleOwner.current
     val user = model.me
     LaunchedEffect(user, owner) {
@@ -112,7 +131,11 @@ private fun Omnichat(model: WorkspaceModel = viewModel()) {
         }
     }
     BackHandler(enabled = model.panel != Panel.INBOX || (user == null && model.workspace != null)) {
-        if (user == null) model.signOut(changeServer = true) else model.back()
+        when {
+            model.waitingForBrowser -> model.cancelBrowser()
+            user == null -> model.signOut(changeServer = true)
+            else -> model.back()
+        }
     }
     MaterialTheme(colorScheme = if (isSystemInDarkTheme()) dark else light) {
         Surface(Modifier.fillMaxSize()) {
@@ -141,6 +164,38 @@ private fun Omnichat(model: WorkspaceModel = viewModel()) {
             }
         }
     }
+}
+
+@Composable
+private fun ProviderSignIn(model: WorkspaceModel, workspace: Workspace) {
+    val context = LocalContext.current
+    if (!workspace.mobileOidc) {
+        Caption("To use single sign-on, ask your administrator to upgrade this server for mobile sign-in. You can still use a local account.", lines = 6)
+        return
+    }
+    if (model.waitingForBrowser) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Caption("Finish in your browser, or try again.", Modifier.weight(1f), lines = 3)
+            TextButton(model::cancelBrowser) { Text("Cancel") }
+        }
+    }
+    workspace.providers.forEach { provider ->
+        OutlinedButton(onClick = {
+            val url = model.startBrowser(provider) ?: return@OutlinedButton
+            try {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE))
+            } catch (_: ActivityNotFoundException) {
+                model.cancelBrowser()
+                model.notice = "Install a browser to use single sign-on."
+            } catch (_: SecurityException) {
+                model.cancelBrowser()
+                model.notice = "Browser sign-in isn’t permitted on this device."
+            }
+        }, Modifier.fillMaxWidth().heightIn(min = 50.dp), enabled = !model.busy, shape = control) {
+            Text("Continue with ${provider.label}", maxLines = 2, overflow = TextOverflow.Ellipsis)
+        }
+    }
+    Caption("Or sign in with email")
 }
 
 @Composable
@@ -185,6 +240,7 @@ private fun SignIn(model: WorkspaceModel) {
                 Text(workspace.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
                 Text(checkNotNull(model.origin).value, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            if (workspace.providers.isNotEmpty()) ProviderSignIn(model, workspace)
             OutlinedTextField(email, { email = it }, Modifier.fillMaxWidth(), enabled = !model.busy,
                 label = { Text("Email address") }, singleLine = true, shape = control,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next))

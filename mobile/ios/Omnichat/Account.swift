@@ -10,6 +10,7 @@ final class Account {
     private(set) var config: PublicConfig?
     private(set) var restoring = true
     private(set) var busy = false
+    private(set) var pendingProviderID: String?
     private(set) var registering = false
     var error: String?
     private var pendingTap: NotificationTarget?
@@ -61,18 +62,38 @@ final class Account {
     }
 
     func login(email: String, password: String) async {
+        await authenticate { try await $0.login(email: email, password: password) }
+    }
+
+    func login(providerID: String,
+               browser: @MainActor (URL, ContinuousClock.Instant) async throws -> BrowserCallback = SignInBrowser.open) async {
+        guard config?.signInProviders.contains(where: { $0.id == providerID }) == true else { return }
+        await authenticate(providerID: providerID) { connection in
+            let attempt = try OIDCAttempt(server: connection.server, providerID: providerID)
+            let callback = try await browser(attempt.startURL, attempt.deadline)
+            return try await attempt.complete(callback, on: connection)
+        }
+    }
+
+    private func authenticate(providerID: String? = nil,
+                              using signIn: (Transport) async throws -> (Session, User)) async {
         guard !busy, let transport, let config, workspace == nil, !restoring else { return }
         error = nil
         busy = true
-        defer { busy = false }
+        pendingProviderID = providerID
+        defer { busy = false; pendingProviderID = nil }
         do {
-            let (session, user) = try await transport.login(email: email, password: password)
-            do { try keychain.store(session) }
-            catch {
+            let (session, user) = try await signIn(transport)
+            do {
+                try Task.checkCancellation()
+                try keychain.store(session)
+            } catch {
                 try? await API(transport: transport, session: session).logout()
                 throw error
             }
             enter(session, user: user, connection: transport, config: config)
+        } catch is CancellationError {
+            // Dismissing the browser leaves the same server selected for a fresh attempt.
         } catch { self.error = error.localizedDescription }
     }
 

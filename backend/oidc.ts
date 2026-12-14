@@ -4,7 +4,13 @@ import { HTTPException } from "hono/http-exception";
 import { z } from "zod";
 import type { Hono } from "hono";
 import type { Config } from "./config";
-import { type Store, type ProviderRow, type OidcTransactionRow } from "./store";
+import {
+  type Store,
+  type ProviderRow,
+  type OidcTransactionRow,
+  publicUser,
+} from "./store";
+import { json } from "./validation";
 import {
   type AppEnv,
   createSession,
@@ -155,6 +161,21 @@ export async function discoverProvider(
   return discovered;
 }
 
+// Native apps prove possession independently of the server-to-IdP PKCE
+// exchange. No caller-supplied redirect URI is ever accepted.
+const token = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
+const mobileStart = z
+  .object({
+    mobile: z.literal("1"),
+    app_state: token,
+    code_challenge: token,
+    code_challenge_method: z.literal("S256"),
+  })
+  .strict();
+const exchange = z
+  .object({ code: token, verifier: token, state: token })
+  .strict();
+
 export function registerOidc(
   app: Hono<AppEnv>,
   config: Config,
@@ -169,6 +190,12 @@ export function registerOidc(
       30,
       60_000,
     );
+    const query = new URL(c.req.url).searchParams;
+    const mobile = query.size
+      ? mobileStart.safeParse(Object.fromEntries(query))
+      : undefined;
+    if (mobile && (!mobile.success || query.size !== 4))
+      return fail(400, "Invalid mobile sign-in request");
     const provider = store.getProvider(c.req.param("id"));
     if (!provider?.enabled || !provider.test_succeeded)
       return fail(404, "Provider is unavailable");
@@ -213,7 +240,10 @@ export function registerOidc(
         digest(browser),
         provider.id,
         provider.revision,
-        encrypt(config, JSON.stringify({ state, nonce, verifier })),
+        encrypt(
+          config,
+          JSON.stringify({ state, nonce, verifier, mobile: mobile?.data }),
+        ),
         Date.now() + 10 * 60_000,
       );
     setOpaqueCookie(c, config, oidcCookieName(config), browser, 600);
@@ -261,6 +291,7 @@ export function registerOidc(
         state: expectedState,
         nonce,
         verifier,
+        mobile,
       } = JSON.parse(decrypt(config, tx.encrypted));
       const client = await discoverProvider(provider, config);
       // Trusted configured origin, never Host/X-Forwarded-Host from the request.
@@ -317,6 +348,31 @@ export function registerOidc(
         return created;
       })();
       if (!user || user.disabled) return fail(403, "Account is disabled");
+      if (mobile) {
+        // Do not establish or rotate a browser session during native sign-in.
+        // Only a short-lived, proof-bound code crosses the OS callback URL.
+        const code = opaque();
+        store.db
+          .query(
+            `INSERT INTO mobile_login_codes
+          (code_hash,challenge,state_hash,user_id,provider_id,revision,expires_at)
+          VALUES (?,?,?,?,?,?,?)`,
+          )
+          .run(
+            digest(code),
+            mobile.code_challenge,
+            digest(mobile.app_state),
+            user.id,
+            provider.id,
+            provider.revision,
+            Math.min(tx.expires_at, Date.now() + 120_000),
+          );
+        const url = new URL("io.github.ricsam.omnichat://oauth/callback");
+        url.searchParams.set("state", mobile.app_state);
+        url.searchParams.set("code", code);
+        url.searchParams.set("server", config.appUrl);
+        return c.redirect(url.href, 302);
+      }
       createSession(c, config, store, user.id);
       return c.redirect("/", 302);
     } catch (error) {
@@ -327,5 +383,44 @@ export function registerOidc(
         "Sign-in failed; restart sign-in or contact an administrator",
       );
     }
+  });
+
+  app.post("/api/auth/oidc/mobile/exchange", async (c) => {
+    rateLimit(
+      c,
+      limiter,
+      `mobile-exchange:${c.env?.remoteAddress ?? "unknown"}`,
+      60,
+      60_000,
+    );
+    const { code, verifier, state } = await json(c, exchange);
+    const challenge = await oidc.calculatePKCECodeChallenge(verifier);
+    // The conditional delete is the single-use boundary, even for concurrent
+    // exchanges. An intercepted code alone cannot consume the legitimate grant.
+    const grant = store.db
+      .query<
+        { user_id: string; provider_id: string; revision: number },
+        [string, string, string, number]
+      >(
+        `
+      DELETE FROM mobile_login_codes
+      WHERE code_hash=? AND state_hash=? AND challenge=? AND expires_at>?
+      RETURNING user_id,provider_id,revision
+    `,
+      )
+      .get(digest(code), digest(state), challenge, Date.now());
+    const provider = grant && store.getProvider(grant.provider_id);
+    const user = grant && store.getUser(grant.user_id);
+    if (
+      !grant ||
+      !provider?.enabled ||
+      !provider.test_succeeded ||
+      provider.revision !== grant.revision ||
+      !user ||
+      user.disabled
+    )
+      return fail(400, "Invalid or expired mobile sign-in");
+    createSession(c, config, store, user.id);
+    return c.json({ user: publicUser(user) });
   });
 }

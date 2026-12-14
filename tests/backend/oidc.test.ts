@@ -168,8 +168,8 @@ async function enable(runtime: Runtime, admin: string, id: string) {
   });
   expect(enabled.status).toBe(200);
 }
-async function start(runtime: Runtime, id: string) {
-  const response = await request(runtime, `/api/auth/oidc/${id}/start`);
+async function start(runtime: Runtime, id: string, query = "") {
+  const response = await request(runtime, `/api/auth/oidc/${id}/start${query}`);
   expect(response.status).toBe(302);
   const url = new URL(response.headers.get("Location")!);
   const cookie = response.headers.get("Set-Cookie")!.split(";")[0]!;
@@ -447,5 +447,132 @@ test("HTTP OIDC requires explicit development opt-in; no auto provisioning when 
   } finally {
     f.cleanup();
     mock.close();
+  }
+});
+
+test("mobile handoff: signed OIDC login issues only an expiring, single-use, proof-bound code", async () => {
+  const mock = mockIssuer();
+  const f = await fixture({
+    allowInsecureOidc: true,
+    appUrl: "https://chat.example.test:8443",
+  });
+  const rt = f.runtime;
+  try {
+    const admin = await login(rt);
+    const p = await provider(rt, admin, mock.issuer);
+    await enable(rt, admin, p.id);
+    const config = await (await request(rt, "/api/config")).json();
+    expect(config.mobileOidc).toBe(true);
+    const random = () =>
+      Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString(
+        "base64url",
+      );
+    const verifier = random(),
+      state = random();
+    const challenge = createHash("sha256").update(verifier).digest("base64url");
+    const query = `?mobile=1&app_state=${state}&code_challenge=${challenge}&code_challenge_method=S256`;
+    for (const invalid of [
+      "?mobile=1",
+      query + "&app_state=" + state,
+      query + "&redirect_uri=https://example.test",
+      query.replace("S256", "plain"),
+      query.replace(state, "x"),
+    ]) {
+      expect(
+        (await request(rt, `/api/auth/oidc/${p.id}/start${invalid}`)).status,
+      ).toBe(400);
+    }
+    const authorize = async () => {
+      const flow = await start(rt, p.id, query);
+      expect(flow.url.searchParams.get("code_challenge")).not.toBe(challenge);
+      expect(flow.url.searchParams.get("state")).not.toBe(state);
+      expect(flow.url.searchParams.get("redirect_uri")).toBe(
+        `${f.config.appUrl}/api/auth/oidc/${p.id}/callback`,
+      );
+      const callback = flow.callback(mock.issue(flow.url));
+      const answer = await request(rt, callback, {
+        cookie: flow.cookie,
+        headers: { "Sec-Fetch-Site": "cross-site" },
+      });
+      expect(answer.status).toBe(302);
+      expect(answer.headers.get("set-cookie")).not.toContain(
+        "omnichat_session",
+      );
+      expect(answer.headers.get("cache-control")).toBe("no-store");
+      expect(
+        (await request(rt, callback, { cookie: flow.cookie })).status,
+      ).toBe(400);
+      const target = new URL(answer.headers.get("location")!);
+      expect(`${target.protocol}//${target.host}${target.pathname}`).toBe(
+        "io.github.ricsam.omnichat://oauth/callback",
+      );
+      expect(target.searchParams.get("server")).toBe(f.config.appUrl);
+      expect(target.searchParams.get("state")).toBe(state);
+      expect([...target.searchParams.keys()].sort()).toEqual([
+        "code",
+        "server",
+        "state",
+      ]);
+      const code = target.searchParams.get("code")!;
+      expect(code).toMatch(/^[a-zA-Z0-9_-]{43}$/);
+      expect(
+        JSON.stringify(
+          rt.store.db.query("SELECT * FROM mobile_login_codes").all(),
+        ),
+      ).not.toContain(code);
+      return { code, state, verifier };
+    };
+    const exchange = (body: object, origin?: string | null) =>
+      request(rt, "/api/auth/oidc/mobile/exchange", {
+        method: "POST",
+        body,
+        origin,
+      });
+    const auth = await authorize();
+    expect((await exchange(auth, null)).status).toBe(403);
+    expect((await exchange(auth, "https://elsewhere.test")).status).toBe(403);
+    for (const field of ["verifier", "state", "code"])
+      expect((await exchange({ ...auth, [field]: random() })).status).toBe(400);
+    const raced = await Promise.all([exchange(auth), exchange(auth)]);
+    expect(raced.map((r) => r.status).sort()).toEqual([200, 400]);
+    const accepted = raced.find((r) => r.status === 200)!;
+    const cookie = accepted.headers.get("set-cookie")!;
+    expect(cookie).toMatch(/^__Host-omnichat_session=[a-zA-Z0-9_-]{43};/);
+    expect(cookie).toContain("Secure");
+    expect(cookie).toContain("HttpOnly");
+    const profile = await accepted.json();
+    expect(profile.user.name).toBe("OIDC Alice");
+    expect(
+      await (
+        await request(rt, "/api/me", { cookie: cookie.split(";")[0] })
+      ).json(),
+    ).toEqual(profile);
+    expect((await exchange(auth)).status).toBe(400);
+    const expired = await authorize();
+    rt.store.db.exec("UPDATE mobile_login_codes SET expires_at=0");
+    expect((await exchange(expired)).status).toBe(400);
+    rt.store.prune();
+    expect(
+      rt.store.db.query("SELECT * FROM mobile_login_codes").all(),
+    ).toHaveLength(0);
+    const revoked = await authorize();
+    rt.store.revokeSessions(profile.user.id);
+    expect((await exchange(revoked)).status).toBe(400);
+    const disabled = await authorize();
+    rt.store.db
+      .query("UPDATE users SET disabled=1 WHERE id=?")
+      .run(profile.user.id);
+    expect((await exchange(disabled)).status).toBe(400);
+    rt.store.db
+      .query("UPDATE users SET disabled=0 WHERE id=?")
+      .run(profile.user.id);
+    const changed = await authorize();
+    rt.store.db
+      .query("UPDATE providers SET revision=revision+1 WHERE id=?")
+      .run(p.id);
+    expect((await exchange(changed)).status).toBe(400);
+  } finally {
+    mock.close();
+    f.cleanup();
   }
 });
