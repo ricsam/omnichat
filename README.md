@@ -17,14 +17,14 @@ The [Helm repository](https://ricsam.github.io/omnichat/) and [Linux AMD64 image
 ```sh
 helm repo add omnichat https://ricsam.github.io/omnichat/
 helm repo update omnichat
-helm show readme omnichat/omnichat --version 0.2.1
+helm show readme omnichat/omnichat --version 0.3.0
 ```
 
 Follow the [chart guide](charts/omnichat/README.md) to create the `chat` namespace and external Secrets, configure HTTPS and select storage in `my-values.yaml`. On an empty database you need bootstrap credentials. Keep secret values outside Helm. Then preview and install:
 
 ```sh
-helm template team omnichat/omnichat --version 0.2.1 -n chat -f my-values.yaml
-helm upgrade --install team omnichat/omnichat --version 0.2.1 \
+helm template team omnichat/omnichat --version 0.3.0 -n chat -f my-values.yaml
+helm upgrade --install team omnichat/omnichat --version 0.3.0 \
   -n chat -f my-values.yaml --wait
 ```
 

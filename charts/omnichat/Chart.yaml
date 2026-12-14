@@ -2,8 +2,8 @@ apiVersion: v2
 name: omnichat
 description: Self-hosted team chat with SQLite, file sharing, and optional LiveKit huddles
 type: application
-version: 0.2.1
-appVersion: "0.2.1"
+version: 0.3.0
+appVersion: "0.3.0"
 home: https://github.com/ricsam/omnichat
 sources:
   - https://github.com/ricsam/omnichat
