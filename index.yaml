@@ -6,6 +6,34 @@ entries:
       org.opencontainers.image.licenses: AGPL-3.0-only
       org.opencontainers.image.source: https://github.com/ricsam/omnichat
     apiVersion: v2
+    appVersion: 0.2.0
+    created: "2026-12-14T10:49:44.933331127+01:00"
+    description: Self-hosted team chat with SQLite, file sharing, and optional LiveKit
+      huddles
+    digest: ca7c9cea9fd7fbae585bc48eb11c11f340ccdf196412cd2b8be85001e8212693
+    home: https://github.com/ricsam/omnichat
+    icon: https://raw.githubusercontent.com/ricsam/omnichat/main/public/favicon.svg
+    keywords:
+    - chat
+    - collaboration
+    - self-hosted
+    - sqlite
+    - livekit
+    maintainers:
+    - name: Omnichat contributors
+      url: https://github.com/ricsam/omnichat
+    name: omnichat
+    sources:
+    - https://github.com/ricsam/omnichat
+    type: application
+    urls:
+    - https://ricsam.github.io/omnichat/omnichat-0.2.0.tgz
+    version: 0.2.0
+  - annotations:
+      artifacthub.io/license: AGPL-3.0-only
+      org.opencontainers.image.licenses: AGPL-3.0-only
+      org.opencontainers.image.source: https://github.com/ricsam/omnichat
+    apiVersion: v2
     appVersion: 0.1.0
     created: "2026-12-14T07:25:33.706756468+01:00"
     description: Self-hosted team chat with SQLite, file sharing, and optional LiveKit
@@ -29,4 +57,4 @@ entries:
     urls:
     - https://ricsam.github.io/omnichat/omnichat-0.1.0.tgz
     version: 0.1.0
-generated: "2026-12-14T07:25:33.704513279+01:00"
+generated: "2026-12-14T10:49:44.930622429+01:00"
