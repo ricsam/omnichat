@@ -1,0 +1,362 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Omnichat · Self-hosted team chat with Helm</title>
+    <meta
+      name="description"
+      content="Install Omnichat, open-source team chat, on Kubernetes with Helm. Public chart, container image and source code."
+    />
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <style>
+      @font-face {
+        font-family: DM;
+        src: url(dm-sans-latin-standard-normal.woff2) format("woff2");
+        font-weight: 100 1000;
+        font-display: swap;
+      }
+      :root {
+        color-scheme: light dark;
+        --bg: #f6f6fb;
+        --fg: #1b1b32;
+        --muted: #54556d;
+        --link: #543bd2;
+        --btn: #6045e8;
+        --label: white;
+        --card: white;
+        --border: #dedee9;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #13131e;
+          --fg: #f4f3ff;
+          --muted: #bcbcd3;
+          --link: #b6a9ff;
+          --btn: #aa9bff;
+          --label: #1c133d;
+          --card: #222232;
+          --border: #34344b;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--fg);
+        font:
+          440 17px/1.55 DM,
+          system-ui,
+          sans-serif;
+        letter-spacing: -0.012em;
+      }
+      header,
+      main,
+      footer {
+        width: min(1240px, 90%);
+        margin: auto;
+      }
+      header,
+      footer,
+      nav,
+      .actions {
+        display: flex;
+        align-items: center;
+        gap: 26px;
+        flex-wrap: wrap;
+      }
+      header,
+      footer {
+        justify-content: space-between;
+        font-size: 15px;
+        padding: 30px 0;
+      }
+      header {
+        border-bottom: 1px solid var(--border);
+      }
+      a {
+        font-weight: 620;
+        color: var(--link);
+        text-underline-offset: 4px;
+      }
+      header a,
+      .actions a,
+      footer a {
+        text-decoration: none;
+      }
+      a:hover {
+        text-decoration: underline;
+      }
+      img {
+        display: block;
+        width: 100%;
+        height: auto;
+      }
+      .logo {
+        width: 160px;
+      }
+      .hero {
+        padding: 80px 0 66px;
+        display: grid;
+        align-items: center;
+        grid-template-columns: 0.8fr 1.24fr;
+        gap: 5%;
+      }
+      .preview {
+        border-radius: 16px;
+        box-shadow: 0 12px 46px #2517541c;
+        outline: 1px solid var(--border);
+      }
+      .kicker {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font:
+          600 13px ui-monospace,
+          monospace;
+        text-transform: uppercase;
+        letter-spacing: 0.085em;
+        color: var(--link);
+      }
+      .kicker:before {
+        content: "";
+        background: #ff905c;
+        width: 11px;
+        height: 11px;
+        border-radius: 100%;
+      }
+      h1 {
+        font-size: clamp(42px, 4.2vw, 62px);
+        letter-spacing: -0.045em;
+        line-height: 1.04;
+        margin: 24px 0;
+        font-weight: 690;
+        text-wrap: balance;
+      }
+      p {
+        color: var(--muted);
+        max-width: 65ch;
+        margin: 12px 0 24px;
+      }
+      .actions {
+        font-size: 15px;
+        gap: 22px;
+        margin-top: 30px;
+      }
+      .button {
+        background: var(--btn);
+        padding: 13px 20px;
+        border-radius: 11px;
+        color: var(--label);
+      }
+      .instructions {
+        padding: 34px 40px;
+        background: var(--card);
+        border-radius: 22px;
+        border: 1px solid var(--border);
+      }
+      h2 {
+        font-size: 29px;
+        font-weight: 670;
+        letter-spacing: -0.03em;
+        line-height: 1.25;
+        margin: 0;
+      }
+      pre {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+        line-height: 1.9;
+        background: #1b1b32;
+        color: #f6f6fb;
+        padding: 20px 24px;
+        border-radius: 13px;
+        font-size: 15px;
+        position: relative;
+      }
+      pre code {
+        font-family: ui-monospace, monospace;
+      }
+      button {
+        float: right;
+        padding: 8px 14px;
+        border: 1px solid #74728b;
+        background: transparent;
+        color: inherit;
+        cursor: pointer;
+        border-radius: 8px;
+        font:
+          550 14px DM,
+          system-ui,
+          sans-serif;
+      }
+      button:hover {
+        background: #39364e;
+      }
+      .instructions p {
+        max-width: 92ch;
+      }
+      .instructions p:last-child {
+        margin-bottom: 0;
+      }
+      footer {
+        color: var(--muted);
+        margin-bottom: 24px;
+      }
+      @media (max-width: 980px) {
+        .hero {
+          grid-template-columns: 1fr;
+          gap: 40px;
+          padding: 48px 0;
+        }
+        h1 {
+          max-width: 18ch;
+        }
+        .instructions {
+          padding: 24px;
+        }
+        header,
+        footer,
+        nav {
+          gap: 16px;
+        }
+      }
+      @media (max-width: 620px) {
+        header,
+        footer {
+          padding: 22px 0;
+          font-size: 14px;
+        }
+        .logo {
+          width: 134px;
+        }
+        nav {
+          gap: 12px;
+        }
+        .hero {
+          gap: 32px;
+          padding: 36px 0;
+        }
+        .instructions {
+          padding: 21px 16px;
+        }
+        .actions {
+          gap: 16px;
+        }
+        pre {
+          font-size: 13px;
+          padding: 14px;
+        }
+        button {
+          float: none;
+          display: block;
+          margin-bottom: 12px;
+        }
+        .preview {
+          border-radius: 9px;
+        }
+        h2 {
+          font-size: 24px;
+        }
+        p {
+          font-size: 16px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <picture class="logo"
+        ><source
+          media="(prefers-color-scheme: dark)"
+          srcset="omnichat-dark.svg" />
+        <img src="omnichat-light.svg" width="160" height="32" alt="Omnichat"
+      /></picture>
+      <nav>
+        <a
+          href="https://github.com/ricsam/omnichat/blob/main/charts/omnichat/README.md"
+          >Install guide</a
+        ><a href="https://github.com/ricsam/omnichat">GitHub ↗</a>
+      </nav>
+    </header>
+    <main>
+      <section class="hero">
+        <div>
+          <div class="kicker">Helm repository · v0.1.0</div>
+          <h1>Team chat on your own terms.</h1>
+          <p>
+            Run Omnichat on your Kubernetes cluster. Channels, direct messages
+            and shared files stay on your own storage. Add self-hosted LiveKit
+            when you need calls.
+          </p>
+          <div class="actions">
+            <a class="button" href="omnichat-0.1.0.tgz" download
+              >Download chart ↓</a
+            ><a href="https://github.com/ricsam/omnichat/releases/tag/v0.1.0"
+              >Release notes ↗</a
+            >
+          </div>
+        </div>
+        <picture
+          ><source
+            media="(prefers-color-scheme:dark)"
+            srcset="channel-dark.webp" />
+          <img
+            class="preview"
+            src="channel-light.webp"
+            alt="Omnichat showing a team reviewing a shared illustration in a design channel"
+            width="1800"
+            height="1125"
+        /></picture>
+      </section>
+      <section class="instructions">
+        <h2>Add the Helm repository</h2>
+        <p>
+          These commands fetch the chart information without changing your
+          cluster.
+        </p>
+        <pre><button id="copy" type="button" aria-live="polite">Copy</button><code id="commands">helm repo add omnichat https://ricsam.github.io/omnichat/
+helm repo update omnichat
+helm show readme omnichat/omnichat --version 0.1.0</code></pre>
+        <p>
+          Before installing, configure HTTPS, a persistent volume and the
+          application and bootstrap Secrets. The
+          <a
+            href="https://github.com/ricsam/omnichat/blob/main/charts/omnichat/README.md"
+            >installation guide</a
+          >
+          includes a sample values file. The default image is for Linux AMD64.
+          Use one replica for SQLite.
+        </p>
+      </section>
+    </main>
+    <footer>
+      <span>Omnichat · AGPL-3.0-only</span>
+      <nav>
+        <a href="index.yaml">Chart index</a
+        ><a
+          href="https://github.com/users/ricsam/packages/container/package/omnichat-server"
+          >Container</a
+        ><a
+          href="https://github.com/ricsam/omnichat/blob/main/docs/deployment.md"
+          >Deployment</a
+        >
+      </nav>
+    </footer>
+    <script>
+      const button = document.getElementById("copy");
+      button.addEventListener("click", async () => {
+        try {
+          await navigator.clipboard.writeText(
+            document.getElementById("commands").textContent,
+          );
+          button.textContent = "Copied";
+        } catch {
+          button.textContent = "Select the text to copy";
+        }
+        setTimeout(() => (button.textContent = "Copy"), 2400);
+      });
+    </script>
+  </body>
+</html>
