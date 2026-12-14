@@ -98,7 +98,9 @@ final class OIDCTests: XCTestCase {
             ("//oauth", "//oauth:443"), ("/callback?", "/callback/?"), ("/callback?", "/%63allback?"),
             ("?state=", "?state=wrong&state="), ("?state=", "?state=wrong&unused="), ("?state=", "?stale="),
             ("&code=", "&code=short&code="), ("&code=", "&code=short&other="), ("&server=", "&server=&server="),
-            ("%3A8443", ""), ("%3A8443", "%3A8443%2F"), ("%3A8443", "%3A8443#"), ("%3A8443", "%3A8443&extra=x")
+            ("%3A8443", ""), ("%3A8443", "%3A8443%2F"), ("%3A8443", "%3A8443&extra=x"),
+            // A fragment cannot supply fields: whatever follows "#" is not part of the query.
+            ("&code=", "#&code="), ("&server=", "#&server=")
         ]
         for (from, to) in changes {
             let attempt = try OIDCAttempt(server: server, providerID: provider)
@@ -109,6 +111,23 @@ final class OIDCTests: XCTestCase {
         let attempt = try OIDCAttempt(server: server, providerID: provider)
         let otherPort = try Server("https://chat.example.invalid")
         await reject(try callback(attempt.startURL), for: attempt, on: transport(otherPort))
+    }
+
+    /// Microsoft Entra ends its redirect with "#". The browser copies that fragment onto every later
+    /// redirect without one (Keycloak, then Omnichat's callback), so it reaches the app's callback.
+    func testFragmentCarriedOverByBrowserRedirectsIsIgnored() async throws {
+        let server = try Server(StubServer.origin)
+        let connection = transport(server)
+        let fragments = ["#", "#_", "#_=_", "#&code=\(String(repeating: "x", count: 43))&state=other",
+                         "#?server=https%3A%2F%2Fother.example.invalid"]
+        for fragment in fragments {
+            let attempt = try OIDCAttempt(server: server, providerID: provider)
+            let reply = try callback(attempt.startURL)
+            let url = try XCTUnwrap(URL(string: reply.url.absoluteString + fragment))
+            let (session, user) = try await attempt.complete(BrowserCallback(url: url), on: connection)
+            XCTAssertEqual(user.id, StubServer.id, fragment)
+            XCTAssertEqual(session.origin, StubServer.origin, fragment)
+        }
     }
 
     func testTimeoutAndSingleUseExchange() async throws {

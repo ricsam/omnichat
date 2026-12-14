@@ -73,9 +73,13 @@ class BrowserLoginTest {
     }
 
     @Test fun callbackRejectsInjectionAndMismatches() {
-        for (suffix in listOf("#", "#data", "&code=$code", "&state=fake", "&server=$encoded",
+        for (suffix in listOf("&code=$code", "&state=fake", "&server=$encoded",
             "&%73erver=$encoded", "&session=private", "&url=https://other.example", "&", "%26code%3Dbad")) {
             assertNull(suffix, flow.consume(begin() + suffix, origin, 1002))
+        }
+        // A fragment cannot supply fields: whatever follows "#" is not part of the query.
+        for (field in listOf("&code=", "&server=")) {
+            assertNull(field, flow.consume(begin().replace(field, "#$field"), origin, 1002))
         }
         for (bad in listOf("", "https%3A%2F%2Fother.example", "$encoded%2F", "https%3A%2F%2Fteam.example",
             "https%3A%2F%2Fteam.example%3A8444", "$encoded%00", "%zz", "$encoded%40other.example")) {
@@ -88,5 +92,19 @@ class BrowserLoginTest {
         assertNull(flow.consume(begin().replace("state=", "%73tate="), origin, 1002))
         start()
         assertNull(flow.consume(callback("b".repeat(43)), origin, 1002))
+    }
+
+    // Microsoft Entra ends its redirect with "#". The browser copies that fragment onto every later
+    // redirect without one (Keycloak, then Omnichat's callback), so it reaches the app's callback.
+    @Test fun fragmentCarriedOverByBrowserRedirectsIsIgnored() {
+        for (fragment in listOf("#", "#_", "#_=_", "#&code=${"x".repeat(43)}&state=other",
+            "#?server=https%3A%2F%2Fother.example")) {
+            val state = start().queryParameter("app_state")!!
+            val grant = flow.consume(callback(state) + fragment, origin, 1001)
+            assertNotNull(fragment, grant)
+            assertEquals(fragment, code, grant!!.code)
+            assertEquals(fragment, state, grant.state)
+            assertSame(fragment, origin, grant.origin)
+        }
     }
 }

@@ -47,11 +47,16 @@ internal class BrowserLogin {
         cancel()
         if (selected !== attempt.origin || now - attempt.startedAt !in 0..MAX_AGE_MS) return null
 
+        // A browser copies the current URL's fragment onto a redirect whose Location has none, and
+        // identity providers such as Microsoft Entra end their redirects with "#" (RFC 9700, 4.1.3).
+        // The callback can therefore carry a fragment the server never sent. Nothing reads it, so
+        // check only what precedes it.
+        val address = callback.substringBefore('#')
         // Match the exact raw endpoint before any decoding or path normalization. This
-        // excludes userinfo, ports, fragments, dot segments, escaped path/parameter names
-        // and ambiguous forms such as multiple values for the same key.
-        if (callback.length > 2048 || !callback.startsWith(CALLBACK) || '#' in callback) return null
-        val parts = callback.substring(CALLBACK.length).split('&')
+        // excludes userinfo, ports, dot segments, escaped path/parameter names and
+        // ambiguous forms such as multiple values for the same key.
+        if (address.length > 2048 || !address.startsWith(CALLBACK)) return null
+        val parts = address.substring(CALLBACK.length).split('&')
         if (parts.size != 3) return null
         val fields = parts.associate { it.substringBefore('=') to it.substringAfter('=', "") }
         val code = fields["code"] ?: return null

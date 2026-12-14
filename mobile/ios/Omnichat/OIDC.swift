@@ -67,11 +67,16 @@ final class OIDCAttempt {
         let now = ContinuousClock.now
         guard now < deadline, callback.receivedAt <= now,
               now < callback.receivedAt.advanced(by: .seconds(120)) else { throw OIDCError.timedOut }
-        let url = callback.url
+        // A browser copies the current URL's fragment onto a redirect whose Location has none, and
+        // identity providers such as Microsoft Entra end their redirects with "#" (RFC 9700, 4.1.3).
+        // The callback can therefore carry a fragment the server never sent. Nothing reads it, so
+        // check only what precedes it.
+        let raw = callback.url.absoluteString
+        let address = raw.firstIndex(of: "#").map { String(raw[..<$0]) } ?? raw
         // The literal prefix excludes userinfo, ports, encoded host/path aliases and trailing slashes.
-        guard connection.server == server, url.absoluteString.utf8.count <= 2048,
-              url.absoluteString.hasPrefix("\(Self.scheme)://oauth/callback?"),
-              let parts = URLComponents(url: url, resolvingAgainstBaseURL: false), parts.fragment == nil,
+        guard connection.server == server, address.utf8.count <= 2048,
+              address.hasPrefix("\(Self.scheme)://oauth/callback?"),
+              let parts = URLComponents(string: address, encodingInvalidCharacters: false),
               let items = parts.queryItems, items.count == 3,
               let returnedState = items.first(where: { $0.name == "state" })?.value,
               returnedState.utf8.elementsEqual(state.utf8),
