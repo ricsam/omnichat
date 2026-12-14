@@ -51,6 +51,7 @@ enum Panel: String, Identifiable {
     case saved = "Saved messages"
     case search = "Search messages"
     case pins = "Pinned messages"
+    case huddle = "Huddle"
     var id: String { rawValue }
 }
 
@@ -77,6 +78,8 @@ final class Workspace: Identifiable {
     var loaded = false
     var dndUntil: Date?
     var pushToken: String?
+    /// The PushKit token registered with `pushToken`, on servers that ring phones for huddles.
+    var voipToken: String?
     var pendingTap: NotificationTarget?
     private var revision = 0
 
@@ -86,12 +89,18 @@ final class Workspace: Identifiable {
         self.me = me
         self.config = config
         self.pushToken = api.session.pushToken
+        self.voipToken = api.session.voipToken
     }
 
     func title(_ room: Conversation) -> String {
         if !room.isDM { return room.name }
         let people = room.memberIds.filter { $0 != me.id }.map { users[$0]?.name ?? "Unavailable user" }
         return people.isEmpty ? "Direct message" : people.joined(separator: ", ")
+    }
+
+    /// How CallKit and the huddle screen name a conversation's huddle.
+    func callTitle(_ room: Conversation) -> String {
+        room.isDM ? title(room) : "#\(room.name)"
     }
 
     func room(_ id: String) -> Conversation? { rooms.first { $0.id == id } }

@@ -56,6 +56,7 @@ struct InboxView: View {
                 }
             }
         }
+        .safeAreaInset(edge: .top, spacing: 0) { CallBar(space: space) }
         .task(id: phase) {
             guard phase == .active else { return }
             var tick = 0
@@ -72,6 +73,7 @@ struct InboxView: View {
                     case .settings: AccountView(space: space, account: account)
                     case .compose: NewConversation(space: space)
                     case .search, .saved, .pins: MessageBrowser(space: space, panel: panel)
+                    case .huddle: CallView(space: space)
                     }
                 }
                 .navigationTitle(panel.rawValue)

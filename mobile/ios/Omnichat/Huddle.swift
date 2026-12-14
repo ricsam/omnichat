@@ -53,6 +53,28 @@ extension HuddleState {
     static func chatLabel(_ count: Int) -> String {
         count > 0 ? "\(count) \(count == 1 ? "message" : "messages")" : "Chat"
     }
+
+    /// Clock-style time since a huddle started, such as 4:05 or 1:02:09.
+    static func elapsed(since startedAt: String, now: Date) -> String {
+        let start = startedAt.apiDate ?? now
+        let seconds = max(0, Int(now.timeIntervalSince(start).rounded(.down)))
+        let minutes = seconds / 60 % 60, hours = seconds / 3600
+        let clock = hours > 0 ? "\(hours):\(String(format: "%02d", minutes))" : "\(minutes)"
+        return "\(clock):\(String(format: "%02d", seconds % 60))"
+    }
+
+    /// What the caller sees while nobody else has joined a direct message huddle: "Calling Jamie…",
+    /// "Jamie declined" or "Jamie didn't answer". `others` are the conversation's other members.
+    func callStatus(others: [String], name: (String) -> String, now: Date) -> String? {
+        guard live, !others.isEmpty, !others.contains(where: activeIds.contains) else { return nil }
+        func list(_ ids: [String]) -> String { Self.nameList(ids, name: name, me: "") }
+        let waiting = others.filter { !declinedIds.contains($0) }
+        if waiting.isEmpty { return "\(list(others)) declined" }
+        let ringing = startedAt.apiDate.map { now.timeIntervalSince($0) < Ringing.timeout } ?? false
+        let declined = others.filter(declinedIds.contains)
+        let prefix = declined.isEmpty ? "" : "\(list(declined)) declined. "
+        return ringing ? "\(prefix)Calling \(list(waiting))…" : "\(prefix)\(list(waiting)) didn't answer"
+    }
 }
 
 /// A huddle notice: live while anyone is in it, then a record of who joined and for how long.
@@ -62,13 +84,14 @@ struct HuddleCard: View {
     let state: HuddleState
     /// Opens the huddle chat; nil inside that thread.
     let chat: (() -> Void)?
+    @Environment(CallCoordinator.self) private var calls: CallCoordinator?
     @Environment(\.openURL) private var openURL
 
     private var count: Int { message.replyCount ?? 0 }
-    private var joinURL: URL? {
-        guard state.live, space.config.callsEnabled == true, !state.activeIds.contains(space.me.id) else { return nil }
-        return space.huddleURL(message.conversationId)
-    }
+    /// Joining needs a live huddle on a server with calls.
+    private var joinable: Bool { state.live && space.config.callsEnabled == true }
+    /// This phone is in the huddle.
+    private var here: Bool { calls?.isIn(message.conversationId, of: space) == true }
 
     var body: some View {
         let me = space.me.id
@@ -94,7 +117,7 @@ struct HuddleCard: View {
                 Spacer(minLength: 0)
                 faces
             }
-            if joinURL != nil || (chat != nil && (state.live || count > 0)) {
+            if joinable || (chat != nil && (state.live || count > 0)) {
                 ViewThatFits(in: .horizontal) {
                     HStack(spacing: 8) { actions }
                     VStack(alignment: .leading, spacing: 8) { actions }
@@ -125,12 +148,29 @@ struct HuddleCard: View {
     }
 
     @ViewBuilder private var actions: some View {
-        if let joinURL {
-            Button { openURL(joinURL) } label: {
-                Label("Join in browser", systemImage: "safari").font(.subheadline.bold())
+        if joinable, let calls {
+            if here {
+                Button { Task { await calls.leave() } } label: {
+                    Label("Leave", systemImage: "phone.down.fill").font(.subheadline.bold())
+                        .foregroundStyle(Color.onIris)
+                }
+                .buttonStyle(.borderedProminent).tint(Color.danger)
+                .accessibilityHint("Leaves the huddle on this phone")
+            } else {
+                Button { Task { await calls.join(message.conversationId, in: space) } } label: {
+                    Label("Join", systemImage: "headphones").font(.subheadline.bold())
+                        .foregroundStyle(Color.onIris)
+                }
+                .buttonStyle(.borderedProminent).tint(Color.iris)
+                .accessibilityHint("Joins the huddle with audio on this phone")
             }
-            .buttonStyle(.borderedProminent)
-            .accessibilityHint("Opens the huddle in your web browser")
+        }
+        if joinable, let url = space.huddleURL(message.conversationId) {
+            Button { openURL(url) } label: {
+                Label("Open in browser", systemImage: "safari").font(.subheadline.bold())
+            }
+            .buttonStyle(.bordered)
+            .accessibilityHint("Opens the huddle in your web browser, for video and screen sharing")
         }
         if let chat, state.live || count > 0 {
             Button(action: chat) {

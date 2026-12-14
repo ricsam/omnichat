@@ -4,6 +4,7 @@ struct RoomView: View {
     let space: Workspace
     let route: RoomRoute
     @Environment(\.scenePhase) private var phase
+    @Environment(CallCoordinator.self) private var calls: CallCoordinator?
     @State private var history: Timeline
     @State private var position = ScrollPosition(edge: .bottom)
     @State private var visibleTail: String?
@@ -44,6 +45,7 @@ struct RoomView: View {
                     .toolbar {
                         ToolbarItem(placement: .topBarTrailing) {
                             Menu("Conversation options", systemImage: "ellipsis.circle") {
+                                huddleAction
                                 Button("Pinned messages", systemImage: "pin") { space.panel = .pins }
                                 Button(room.muted == true ? "Unmute" : "Mute", systemImage: "bell.slash") {
                                     Task { await mute(room.muted != true) }
@@ -71,6 +73,20 @@ struct RoomView: View {
             }
         }
         .task(id: readTarget) { await markRead() }
+    }
+
+    /// Start a huddle here, join the live one, or leave it.
+    @ViewBuilder private var huddleAction: some View {
+        if space.config.callsEnabled == true, let calls {
+            if calls.isIn(route.id, of: space) {
+                Button("Leave huddle", systemImage: "phone.down", role: .destructive) { Task { await calls.leave() } }
+            } else {
+                let live = history.messages.contains { $0.huddleState?.live == true }
+                Button(live ? "Join huddle" : "Start huddle", systemImage: "headphones") {
+                    Task { await calls.join(route.id, in: space) }
+                }
+            }
+        }
     }
 
     private var messages: some View {

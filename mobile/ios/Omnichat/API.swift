@@ -181,8 +181,17 @@ struct API: Sendable {
         return result.message
     }
 
-    func push(_ token: String, enabled: Bool) async throws {
-        try await update(enabled ? "PUT" : "DELETE", "/push/device", ["platform": "ios", "token": token])
+    /// Registers or deletes this device's push token. With a VoIP token the server rings this phone
+    /// for direct message huddles; only servers that advertise `push.rings` accept the field.
+    func push(_ token: String, voipToken: String? = nil, enabled: Bool) async throws {
+        try await update(enabled ? "PUT" : "DELETE", "/push/device",
+                         Self.device(token, voipToken: enabled ? voipToken : nil))
+    }
+
+    static func device(_ token: String, voipToken: String?) -> [String: String] {
+        var body = ["platform": "ios", "token": token]
+        body["voipToken"] = voipToken
+        return body
     }
 
     func logout() async throws {

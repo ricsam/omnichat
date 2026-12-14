@@ -2,6 +2,19 @@ import CryptoKit
 import XCTest
 @testable import Omnichat
 
+/// State shared between the tests and the stub server, which answers on URLSession's threads.
+final class Locked<Value>: @unchecked Sendable {
+    private let lock = NSLock()
+    private var value: Value
+    init(_ value: Value) { self.value = value }
+    func callAsFunction<Result>(_ body: (inout Value) -> Result) -> Result {
+        lock.lock()
+        defer { lock.unlock() }
+        return body(&value)
+    }
+    var current: Value { self { $0 } }
+}
+
 // No sockets or real provider calls. URLSession must pass these checks on the actual
 // outgoing requests, not just on the pre-flight URLRequest built by the client.
 final class StubServer: URLProtocol {
@@ -13,6 +26,44 @@ final class StubServer: URLProtocol {
     static let legacyRoom = "3c1f0c4e-8d0e-4f43-9f0b-0f6d2a7f6a51"
     static let legacyRootID = "e1b2c3d4-0a1b-4c2d-8e3f-5a6b7c8d9e0f"
     static let user = #"{"id":"\#(id)","name":"Alex","email":"alex@example.invalid"}"#
+    /// Jamie shares a direct message with Alex and starts huddles there.
+    static let jamieID = "9e3f1c2a-7b6d-4e5f-8a9b-0c1d2e3f4a5b"
+    static let jamie = #"{"id":"\#(jamieID)","name":"Jamie Chen","email":"jamie@example.invalid"}"#
+    static let dm = "2f4e6a8c-1b3d-4e5f-9a7b-8c9d0e1f2a3b"
+    static let noticeID = "6c8e0a2b-4d6f-4a1b-8c3d-5e7f9a0b1c2d"
+
+    enum Huddle { case live, ended, joinedByMe, declinedByMe, deleted, stale }
+    enum CallGrant { case ok(String), notConfigured }
+    /// Each test resets these.
+    static let huddle = Locked(Huddle.live)
+    static let grant = Locked(CallGrant.ok("wss://livekit.example.invalid"))
+    /// Statuses `call/connected` answers with, in order, then 200.
+    static let connectedStatuses = Locked([Int]())
+    static let rings = Locked(false)
+    static let callsEnabled = Locked(true)
+    /// "METHOD /path" of every request, and the body of each push device registration.
+    static let requests = Locked([String]())
+    static let deviceBodies = Locked([[String: String]]())
+
+    static func reset() {
+        huddle { $0 = .live }
+        grant { $0 = .ok("wss://livekit.example.invalid") }
+        connectedStatuses { $0 = [] }
+        rings { $0 = false }
+        callsEnabled { $0 = true }
+        requests { $0 = [] }
+        deviceBodies { $0 = [] }
+    }
+
+    static func notice(_ mode: Huddle) -> String {
+        let started = Date().addingTimeInterval(mode == .stale ? -120 : -5)
+            .ISO8601Format(Date.ISO8601FormatStyle(includingFractionalSeconds: true))
+        let ended = mode == .ended ? #""\#(started)""# : "null"
+        let participants = mode == .joinedByMe ? #"["\#(jamieID)","\#(id)"]"# : #"["\#(jamieID)"]"#
+        let declined = mode == .declinedByMe ? #"["\#(id)"]"# : "[]"
+        let active = mode == .ended ? "[]" : participants
+        return #"{"id":"\#(noticeID)","conversationId":"\#(dm)","author":\#(jamie),"markdown":"Started a huddle","attachments":[],"reactions":[],"replyCount":0,"huddle":true,"huddleState":{"startedAt":"\#(started)","endedAt":\#(ended),"participantIds":\#(participants),"activeIds":\#(active),"declinedIds":\#(declined)},"createdAt":"\#(started)"}"#
+    }
     static let cookie = "__Host-omnichat_session=\(String(repeating: "z", count: 43))"
     static let parentID = "4791e2c6-2857-49b3-ac15-61491d8fc2d5"
     static let message = #"{"id":"\#(parentID)","conversationId":"\#(room)","author":\#(user),"markdown":"Hello","attachments":[],"reactions":[],"createdAt":"2026-01-01T10:00:00.555Z"}"#
@@ -37,9 +88,11 @@ final class StubServer: URLProtocol {
         }
         let cookie = request.value(forHTTPHeaderField: "Cookie")
         let invalidFields = #"{"error":"Invalid request fields"}"#
+        Self.requests { $0.append("\(request.httpMethod ?? "") \(url.path)") }
         switch (request.httpMethod, url.path) {
         case ("GET", "/api/config") where cookie == nil:
-            respond(200, #"{"name":"Test workspace","push":{"ios":false},"mobileOidc":true,"providers":[{"id":"\#(Self.providerID)","label":"Test SSO"}]}"#)
+            let rings = Self.rings.current ? #","rings":true"# : ""
+            respond(200, #"{"name":"Test workspace","callsEnabled":\#(Self.callsEnabled.current),"push":{"ios":false\#(rings)},"mobileOidc":true,"providers":[{"id":"\#(Self.providerID)","label":"Test SSO"}]}"#)
         case ("POST", "/api/auth/oidc/mobile/exchange") where cookie == nil:
             // The synthetic provider uses the start challenge as its opaque code. Verify it
             // against the secret verifier independently at the receiving end of URLSession.
@@ -63,7 +116,7 @@ final class StubServer: URLProtocol {
         case ("GET", "/api/me") where cookie == Self.cookie:
             respond(200, #"{"user":\#(Self.user)}"#)
         case ("GET", "/api/conversations") where cookie == Self.cookie:
-            respond(200, #"{"conversations":[{"id":"\#(Self.room)","name":"General","description":"","memberIds":[],"kind":"channel","joined":true,"private":false,"unreadCount":2},{"id":"\#(Self.legacyRoom)","name":"","description":"","memberIds":["\#(Self.id)"],"kind":"dm","joined":true,"private":true}]}"#)
+            respond(200, #"{"conversations":[{"id":"\#(Self.room)","name":"General","description":"","memberIds":[],"kind":"channel","joined":true,"private":false,"unreadCount":2},{"id":"\#(Self.legacyRoom)","name":"","description":"","memberIds":["\#(Self.id)"],"kind":"dm","joined":true,"private":true},{"id":"\#(Self.dm)","name":"","description":"","memberIds":["\#(Self.id)","\#(Self.jamieID)"],"kind":"dm","joined":true,"private":true}]}"#)
         case ("GET", "/api/conversations/\(Self.room)/messages") where cookie == Self.cookie:
             respond(200, #"{"messages":[\#(Self.message)],"hasMore":false,"hasNewer":false}"#)
         case ("POST", "/api/conversations/\(Self.room)/messages") where cookie == Self.cookie:
@@ -88,10 +141,23 @@ final class StubServer: URLProtocol {
             thread(url)
         case ("GET", "/api/messages/\(Self.threadReplyID)/thread") where cookie == Self.cookie:
             thread(url) // A reply's thread is its root's.
+        case ("GET", "/api/messages/\(Self.noticeID)/thread") where cookie == Self.cookie:
+            let mode = Self.huddle.current
+            if mode == .deleted { return respond(404, #"{"error":"Thread not found"}"#) }
+            respond(200, #"{"root":\#(Self.notice(mode)),"messages":[],"hasMore":false}"#)
         case ("GET", _) where cookie == Self.cookie && url.path.hasPrefix("/api/messages/"):
             respond(404, #"{"error":"Thread not found"}"#)
+        case ("POST", "/api/messages/\(Self.noticeID)/huddle/decline") where cookie == Self.cookie:
+            Self.huddle { $0 = .declinedByMe }
+            respond(200, #"{"message":\#(Self.notice(.declinedByMe))}"#)
+        case ("POST", let path) where cookie == Self.cookie && path.hasPrefix("/api/conversations/") && path.contains("/call"):
+            call(path)
+        case (let method?, "/api/push/device") where cookie == Self.cookie && (method == "PUT" || method == "DELETE"):
+            guard let fields = Self.json(request) as? [String: String] else { return respond(400, invalidFields) }
+            Self.deviceBodies { $0.append(fields) }
+            respond(200, #"{"ok":true}"#)
         case ("GET", "/api/users") where cookie == Self.cookie:
-            respond(200, #"{"users":[\#(Self.user)]}"#)
+            respond(200, #"{"users":[\#(Self.user),\#(Self.jamie)]}"#)
         case ("GET", "/api/saved/ids") where cookie == Self.cookie:
             respond(200, #"{"ids":[]}"#)
         case ("GET", "/api/me/notifications") where cookie == Self.cookie:
@@ -99,6 +165,31 @@ final class StubServer: URLProtocol {
         case ("POST", "/api/auth/logout") where cookie == Self.cookie:
             respond(200, #"{"ok":true}"#)
         default: respond(401, "{}")
+        }
+    }
+
+    /// `call`, `call/connected` and `call/left` for the channel and the direct message.
+    private func call(_ path: String) {
+        let parts = path.split(separator: "/")
+        guard parts.count >= 4, [Self.room, Self.dm].contains(String(parts[2])) else {
+            return respond(404, #"{"error":"Conversation not found"}"#)
+        }
+        let room = String(parts[2])
+        switch parts.dropFirst(3).joined(separator: "/") {
+        case "call":
+            switch Self.grant.current {
+            case .notConfigured: respond(503, #"{"error":"Calls are not configured"}"#)
+            case .ok(let address):
+                respond(200, #"{"token":"livekit-token","url":"\#(address)","room":"omnichat-\#(room)"}"#)
+            }
+        case "call/connected":
+            if let status = Self.connectedStatuses({ $0.isEmpty ? nil : $0.removeFirst() }) {
+                return respond(status, #"{"error":"Not connected"}"#)
+            }
+            let notice = room == Self.dm ? Self.notice(.joinedByMe) : "null"
+            respond(200, #"{"ok":true,"message":\#(notice)}"#)
+        case "call/left": respond(200, #"{"ok":true}"#)
+        default: respond(404, #"{"error":"Not found"}"#)
         }
     }
 
