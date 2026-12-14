@@ -404,12 +404,24 @@ test("emoji at the caret, live reactions, replies, and incoming-only chimes", as
   browser,
 }, info) => {
   await page.addInitScript(() => {
-    const start = OscillatorNode.prototype.start;
-    OscillatorNode.prototype.start = function (time) {
-      performance.mark(`tone:${this.frequency.value}`);
+    // Measure the scheduled audio, not the wall time spent in the test.
+    const { start, stop } = OscillatorNode.prototype;
+    OscillatorNode.prototype.start = function (time = 0) {
+      performance.mark(`tone:${this.frequency.value}`, {
+        startTime: time * 1000,
+      });
       start.call(this, time);
     };
+    OscillatorNode.prototype.stop = function (time = 0) {
+      performance.mark("tone-end", { startTime: time * 1000 });
+      stop.call(this, time);
+    };
   });
+  const durationMs = (firstNote: string) =>
+    page.evaluate(
+      (note) => performance.measure("chime", note, "tone-end").duration,
+      firstNote,
+    );
   const tones = () =>
     page.evaluate(() =>
       performance
@@ -482,6 +494,7 @@ test("emoji at the caret, live reactions, replies, and incoming-only chimes", as
   await expect(reply).toContainText("Yes 🎉!");
   await expect(reply.locator(".reply-preview")).toContainText("Ship 🚀 today?");
   await expect.poll(tones).toEqual(["tone:660", "tone:880"]);
+  expect(await durationMs("tone:660")).toBeCloseTo(395, 0);
   await reply.hover();
   await reply.getByRole("button", { name: "Reply", exact: true }).click();
   await expect(rich).toBeFocused();
@@ -511,6 +524,7 @@ test("emoji at the caret, live reactions, replies, and incoming-only chimes", as
       "tone:784",
       "tone:1047",
     ]);
+  expect(await durationMs("tone:523")).toBeCloseTo(2500, 0);
   await page.screenshot({ path: info.outputPath("settings.png") });
   await page.reload();
   await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();

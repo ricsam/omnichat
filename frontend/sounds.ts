@@ -2,10 +2,10 @@ import { useEffect, useEffectEvent, useRef } from "react";
 import type { Conversation, Message } from "../shared/types";
 import { usePreference } from "./usePreference";
 
-// A soft two-note tap for messages and a longer rising chime for huddles.
+// Frequencies in Hz; spacing and note length in seconds.
 const chimes = {
-  messages: [660, 880],
-  huddles: [523, 659, 784, 1047],
+  messages: { notes: [660, 880], spacing: 0.075, noteLength: 0.32 },
+  huddles: { notes: [523, 659, 784, 1047], spacing: 0.4, noteLength: 1.3 },
 };
 type Sound = keyof typeof chimes;
 
@@ -43,18 +43,20 @@ export function useNotificationSounds(
   function play(kind: Sound) {
     const audio = context.current;
     if (!audio || audio.state !== "running") return;
-    const step = kind === "messages" ? 0.075 : 0.14;
-    chimes[kind].forEach((frequency, index) => {
-      const time = audio.currentTime + index * step;
+    const { notes, spacing, noteLength } = chimes[kind];
+    const start = audio.currentTime;
+    notes.forEach((frequency, index) => {
+      const time = start + index * spacing;
+      const end = time + noteLength;
       const tone = audio.createOscillator();
       const envelope = audio.createGain();
       tone.frequency.value = frequency;
       envelope.gain.setValueAtTime(0, time);
       envelope.gain.linearRampToValueAtTime(0.08, time + 0.012);
-      envelope.gain.exponentialRampToValueAtTime(0.0001, time + 0.31);
+      envelope.gain.exponentialRampToValueAtTime(0.0001, end - 0.01);
       tone.connect(envelope).connect(audio.destination);
       tone.start(time);
-      tone.stop(time + 0.32);
+      tone.stop(end);
     });
   }
   // A thread-only reply names the members it alerts: thread participants
