@@ -33,7 +33,7 @@ Remove the bootstrap Secret reference after first sign-in and upgrade again. Per
 ## What works
 
 - Public and private channels, direct and group messages, persistent history, and live updates.
-- Markdown messages with a Lexical visual editor, formatting shortcuts, and raw Markdown mode. Source that cannot round-trip safely stays in raw mode.
+- Markdown messages with a Lexical visual editor, formatting shortcuts, and raw Markdown mode. Source that cannot round-trip safely stays in raw mode. Click the send shortcut or open **Settings → Keyboard** to switch from ⌘ / Ctrl + Enter to Enter for this account in this browser. Shift + Enter always inserts a new line.
 - Member-only file downloads, authenticated raster previews and a recent-files list drawn from the open conversation’s loaded history.
 - Message editing/deletion and older-message pagination.
 - Local administrator bootstrap, user creation, role changes, suspension, and password resets.

@@ -1,4 +1,11 @@
-import { useEffect, useId, useRef, useState, type ChangeEvent } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type ChangeEvent,
+  type KeyboardEvent,
+} from "react";
 import { LexicalComposer } from "@lexical/react/LexicalComposer";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
 import { RichTextPlugin } from "@lexical/react/LexicalRichTextPlugin";
@@ -52,6 +59,7 @@ import type { Attachment } from "../shared/types";
 interface ComposerProps {
   onSend: (markdown: string, attachmentIds: string[]) => Promise<void>;
   conversationId: string;
+  enterToSend: boolean;
   disabled?: boolean;
   maxUploadBytes?: number;
 }
@@ -102,6 +110,7 @@ export default function Composer(props: ComposerProps) {
 function ComposerEditor({
   onSend,
   conversationId,
+  enterToSend,
   disabled = false,
   maxUploadBytes,
 }: ComposerProps) {
@@ -278,30 +287,32 @@ function ComposerEditor({
     }
   }
 
+  function handleShortcut(event: KeyboardEvent) {
+    if (
+      event.key === "Enter" &&
+      (enterToSend || event.metaKey || event.ctrlKey) &&
+      !event.shiftKey &&
+      !event.altKey &&
+      !event.nativeEvent.isComposing &&
+      event.nativeEvent.keyCode !== 229 &&
+      !editor.isComposing()
+    ) {
+      // Handle the shortcut before Lexical inserts a paragraph, but only
+      // inside the editor: Enter should still activate toolbar controls.
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) void send();
+    }
+  }
+
   return (
-    <section
-      className="composer"
-      aria-label="Message composer"
-      onKeyDownCapture={(event) => {
-        if (
-          event.key === "Enter" &&
-          (event.metaKey || event.ctrlKey) &&
-          !event.nativeEvent.isComposing &&
-          event.nativeEvent.keyCode !== 229 &&
-          !editor.isComposing()
-        ) {
-          // Handle the shortcut before Lexical inserts a paragraph.
-          event.preventDefault();
-          event.stopPropagation();
-          void send();
-        }
-      }}
-    >
+    <section className="composer" aria-label="Message composer">
       <div className="composer-editor-wrap" hidden={mode !== "rich"}>
         <RichTextPlugin
           contentEditable={
             <ContentEditable
               className="composer-editor"
+              onKeyDownCapture={handleShortcut}
               aria-label="Message"
               aria-multiline="true"
               aria-placeholder="Write a message…"
@@ -316,6 +327,7 @@ function ComposerEditor({
       {mode === "raw" && (
         <textarea
           className="composer-raw"
+          onKeyDownCapture={handleShortcut}
           rows={1}
           aria-label="Message Markdown source"
           placeholder="Write a message in Markdown…"
@@ -417,7 +429,11 @@ function ComposerEditor({
         <button
           className="composer-send"
           type="button"
-          aria-keyshortcuts="Control+Enter Meta+Enter"
+          aria-keyshortcuts={
+            enterToSend
+              ? "Enter Control+Enter Meta+Enter"
+              : "Control+Enter Meta+Enter"
+          }
           disabled={!canSend}
           onClick={() => void send()}
         >

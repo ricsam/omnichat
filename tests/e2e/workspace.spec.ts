@@ -314,3 +314,56 @@ test("appearance is a personal setting, survives reload and follows the system",
   await page.getByRole("button", { name: "Clear filter" }).first().click();
   await expect(search).toHaveValue("");
 });
+
+test("the send hint opens Keyboard and both editors honor the saved shortcut", async ({
+  page,
+}) => {
+  await login(page);
+  await page
+    .getByRole("button", { name: "Create channel", exact: true })
+    .click();
+  await page.getByLabel("Channel name").fill("keyboard");
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Create channel", exact: true })
+    .click();
+  await expect(
+    page.getByRole("heading", { name: "keyboard", exact: true }),
+  ).toBeVisible();
+  const rich = page.getByRole("textbox", { name: "Message", exact: true });
+  await rich.fill("A draft");
+  await rich.press("Enter");
+  await expect(page.getByTestId("message")).toHaveCount(0);
+  await rich.press("Control+Enter");
+  await expect(page.getByTestId("message")).toHaveCount(1);
+  await rich.fill("Still editing");
+  await page.getByRole("button", { name: "⌘ / Ctrl + Enter to send" }).click();
+  const keyboard = page.getByRole("group", { name: "Keyboard" });
+  await expect(
+    keyboard.getByRole("radio", { name: "⌘ / Ctrl + Enter" }),
+  ).toBeFocused();
+  await keyboard.getByText("Enter", { exact: true }).click();
+  await page.keyboard.press("Escape");
+  await expect(
+    page.getByRole("button", { name: "Enter to send", exact: true }),
+  ).toBeVisible();
+  await rich.press("Shift+Enter");
+  await expect(page.getByTestId("message")).toHaveCount(1);
+  await rich.press("Enter");
+  await expect(page.getByTestId("message").last()).toContainText(
+    "Still editing",
+  );
+  await page.reload();
+  await expect(
+    page.getByRole("button", { name: "Enter to send", exact: true }),
+  ).toBeVisible();
+  await page
+    .getByRole("button", { name: "Switch to Markdown mode" })
+    .press("Enter");
+  const raw = page.getByLabel("Message Markdown source");
+  await raw.fill("Raw line");
+  await raw.press("Shift+Enter");
+  await expect(raw).toHaveValue("Raw line\n");
+  await raw.press("Enter");
+  await expect(page.getByTestId("message").last()).toContainText("Raw line");
+});

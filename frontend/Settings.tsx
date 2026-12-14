@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   Check,
   ChevronDown,
@@ -21,16 +21,26 @@ const themes = [
 
 export default function Settings({
   user,
+  enterToSend,
+  onEnterToSend,
+  focusKeyboard,
   onClose,
   onLogout,
   onUser,
 }: {
   user: User;
+  enterToSend: boolean;
+  onEnterToSend: (value: boolean) => void;
+  focusKeyboard: boolean;
   onClose: () => void;
   onLogout: () => void;
   onUser: (user: User) => void;
 }) {
   const appearance = useAppearance();
+  const shortcut = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (focusKeyboard) shortcut.current?.focus();
+  }, [focusKeyboard]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   async function changePortrait(portrait: number | null) {
@@ -76,6 +86,28 @@ export default function Settings({
         </div>
         <p className="muted">
           Applies to this browser. System follows your device.
+        </p>
+      </fieldset>
+      <fieldset className="settings-group">
+        <legend>Keyboard</legend>
+        <div className="appearance-options">
+          {[false, true].map((plain) => (
+            <label key={String(plain)}>
+              <input
+                ref={plain === enterToSend ? shortcut : null}
+                className="sr-only"
+                type="radio"
+                name="send-shortcut"
+                checked={plain === enterToSend}
+                onChange={() => onEnterToSend(plain)}
+              />
+              {plain ? "Enter" : "⌘ / Ctrl + Enter"}
+            </label>
+          ))}
+        </div>
+        <p className="muted">
+          Press {enterToSend ? "Enter" : "⌘ / Ctrl + Enter"} to send. Use{" "}
+          {enterToSend ? "Shift + Enter" : "Enter"} for a new line.
         </p>
       </fieldset>
       <fieldset className="settings-group" disabled={busy}>

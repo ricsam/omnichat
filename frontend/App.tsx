@@ -19,6 +19,7 @@ import { api, ApiError, errorMessage, json } from "./api";
 import { Brand, ErrorNotice, useMedia } from "./ui";
 import Login from "./Login";
 import Settings from "./Settings";
+import { usePreference } from "./usePreference";
 import Navigation, { displayName, type NavDialog } from "./Navigation";
 import { Details, MembersDialog } from "./Details";
 import ChatHeader from "./ChatHeader";
@@ -117,7 +118,14 @@ function Workspace({
     [users],
   );
   const user = people.get(initialUser.id) ?? initialUser;
-  const [dialog, setDialog] = useState<NavDialog | "members" | null>(null);
+  const [dialog, setDialog] = useState<
+    NavDialog | "members" | "keyboard" | null
+  >(null);
+  const [enterToSend, setEnterToSend] = usePreference(
+    user.id,
+    "enterToSend",
+    false,
+  );
   const [mobileOpen, setMobileOpen] = useState(false);
   const [call, setCall] = useState<{ id: string; title: string } | null>(null);
   const [connected, setConnected] = useState(false);
@@ -463,6 +471,7 @@ function Workspace({
                       key={selection.id}
                       conversationId={selection.id}
                       onSend={send}
+                      enterToSend={enterToSend}
                       maxUploadBytes={config.maxUploadBytes}
                     />
                     <div className="composer-footnote">
@@ -476,7 +485,14 @@ function Workspace({
                           ? "Private conversation"
                           : "Visible to channel members"}
                       </span>
-                      <span>⌘ / Ctrl + Enter to send</span>
+                      <button
+                        type="button"
+                        title="Change keyboard settings"
+                        aria-haspopup="dialog"
+                        onClick={() => setDialog("keyboard")}
+                      >
+                        {enterToSend ? "Enter" : "⌘ / Ctrl + Enter"} to send
+                      </button>
                     </div>
                   </div>
                 ) : (
@@ -542,8 +558,11 @@ function Workspace({
           }}
         />
       )}
-      {dialog === "account" && (
+      {(dialog === "account" || dialog === "keyboard") && (
         <Settings
+          focusKeyboard={dialog === "keyboard"}
+          enterToSend={enterToSend}
+          onEnterToSend={setEnterToSend}
           user={user}
           onClose={() => setDialog(null)}
           onLogout={onLogout}

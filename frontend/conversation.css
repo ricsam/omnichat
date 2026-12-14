@@ -283,8 +283,15 @@
   margin: 12px 5px 0;
   gap: 7px;
 }
-.composer-footnote span:last-child {
+.composer-footnote button {
   margin-left: auto;
+  border-radius: 4px;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+.composer-footnote button:hover {
+  color: var(--oc-link);
+  text-decoration-style: solid;
 }
 .workspace-empty,
 .channel-welcome,
