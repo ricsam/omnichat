@@ -2,14 +2,14 @@
 
 Run [Omnichat](https://github.com/ricsam/omnichat) on Kubernetes with one application pod, a ClusterIP Service and optional Ingress. SQLite and uploaded files share one persistent volume at `/data`. The Deployment uses `Recreate`: upgrades interrupt service briefly. Do not add a second writer or an autoscaler.
 
-**Version 0.3.0** uses the public Linux AMD64 image `ghcr.io/ricsam/omnichat-server:0.3.0`. No registry credentials are required. If you use another architecture, build from the matching source and override `image.repository` and `image.tag`. Image digest: `sha256:984c3b881bec05461ed4a8f0381cf9b94ad43e0637cdf585879a95ce059a9f58`.
+**Version 0.4.0** uses the public Linux AMD64 image `ghcr.io/ricsam/omnichat-server:0.4.0`. No registry credentials are required. If you use another architecture, build from the matching source and override `image.repository` and `image.tag`. Image digest: `sha256:804f3223424895e6215e0e06b2aec07417209a0b0f1e65a683cce9dcb3188cb5`.
 
 Add the [Helm repository](https://ricsam.github.io/omnichat/) and fetch the versioned chart:
 
 ```sh
 helm repo add omnichat https://ricsam.github.io/omnichat/
 helm repo update omnichat
-helm pull omnichat/omnichat --version 0.3.0
+helm pull omnichat/omnichat --version 0.4.0
 ```
 
 ## Before installing
@@ -49,7 +49,7 @@ ingress:
 Run next to the downloaded package or set `chart=./charts/omnichat` from the source root. The first three Helm commands inspect local files only. Review the rendered resources before installing.
 
 ```sh
-chart=./omnichat-0.3.0.tgz
+chart=./omnichat-0.4.0.tgz
 helm show values "$chart"
 helm lint "$chart" -f my-values.yaml
 helm template team "$chart" -n chat -f my-values.yaml
@@ -61,6 +61,8 @@ Check `https://chat.example.com/api/health` on your host and sign in at `app.url
 **After first sign-in**, change `existingSecret: omnichat-bootstrap` to `existingSecret: ""` under `secrets.bootstrap` in your values file. Apply the upgrade below with the same chart and image. Retire the bootstrap Secret only after the new pod is ready and no longer references it. Keep the application Secret.
 
 ## Upgrades and recovery
+
+**Upgrading from 0.3.0:** Version 0.4.0 rings phones for new huddles in direct messages, and the iOS and Android apps of this release join huddles with audio and show threads and huddle state. On first start the server migrates SQLite to schema version 6, which records whether a push registration rings and keeps an iPhone's VoIP token encrypted like its other device token. Existing registrations don't ring until the app registers again. Back up `/data` first; to roll back, restore the backup. No new Secrets or values are required: rings use the existing APNs and FCM credentials, and iOS rings are VoIP pushes to `<bundle ID>.voip` signed with the same key. LiveKit's `wss://` address must be reachable from phones as well as browsers. See [huddle rings](https://github.com/ricsam/omnichat/blob/main/docs/push.md#huddle-rings).
 
 **Upgrading from 0.2.x:** Version 0.3.0 keeps thread replies in their thread unless the sender also sends them to the conversation, ends a huddle once everyone has left, saves the huddle chat in the notice's thread and rings the other members of a direct message huddle. On first start the server migrates SQLite to schema version 5. Replies sent before the upgrade stay in the conversation history, and earlier huddle notices become ended huddles of unknown length. Back up `/data` first: do not roll back to 0.2.x on the migrated database, restore the backup instead. No new Secrets or values are required. With huddles enabled, the server asks LiveKit RoomService who is in a live huddle when people join or leave and every 15 seconds, with the `ListRooms` and `ListParticipants` access that huddle notices already need. If RoomService is unreachable, a huddle stays open until it is reachable again. The iOS and Android apps keep working, but they show huddle notices without their live or ended state and cannot show replies kept in a thread.
 

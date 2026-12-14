@@ -64,7 +64,7 @@ In push builds (`OMNICHAT_PUSH`) on servers that advertise `push.rings`, a new h
 
 - **0.2.x:** huddle notices appear as their plain text; **Start huddle** in the conversation menu still joins the conversation's huddle with audio, without its chat. Threads open and refresh, but these servers keep every reply in the conversation and reject thread-only replies. The first thread reply sent without **Also send…** is refused; the app keeps the draft, says "This server shows every thread reply in the conversation. Send again to post it there." and for the rest of the session sends thread replies to the conversation without the option.
 - **0.3.0:** huddle state and chat, native audio, and thread-only replies. Its notifications don't name a reply's thread, so a thread-only reply's notification opens the conversation at the thread's root, and it sends a single huddle notification instead of ringing.
-- **Later servers** (those advertising `push.rings` in `/api/config`): huddles in direct messages ring push-enabled phones, and notifications for thread-only replies open their thread at the reply.
+- **0.4.0 and later** (advertising `push.rings` in `/api/config`): huddles in direct messages ring push-enabled phones, and notifications for thread-only replies open their thread at the reply.
 
 ## Scope
 

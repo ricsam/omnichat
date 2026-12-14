@@ -1,0 +1,4 @@
+# Known false positives for `gitleaks git`: the synthetic LiveKit token used by
+# the Android tests, {"alg":"HS256"}.{"sub":"x"} with the signature "signature".
+e74389320871b1f51fa500c480f1ebf0c50523bc:mobile/android/app/src/test/java/io/github/ricsam/omnichat/ApiTest.kt:generic-api-key:331
+e74389320871b1f51fa500c480f1ebf0c50523bc:mobile/android/app/src/test/java/io/github/ricsam/omnichat/CallTest.kt:generic-api-key:104

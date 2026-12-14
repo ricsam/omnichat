@@ -17,14 +17,14 @@ The [Helm repository](https://ricsam.github.io/omnichat/) and [Linux AMD64 image
 ```sh
 helm repo add omnichat https://ricsam.github.io/omnichat/
 helm repo update omnichat
-helm show readme omnichat/omnichat --version 0.3.0
+helm show readme omnichat/omnichat --version 0.4.0
 ```
 
 Follow the [chart guide](charts/omnichat/README.md) to create the `chat` namespace and external Secrets, configure HTTPS and select storage in `my-values.yaml`. On an empty database you need bootstrap credentials. Keep secret values outside Helm. Then preview and install:
 
 ```sh
-helm template team omnichat/omnichat --version 0.3.0 -n chat -f my-values.yaml
-helm upgrade --install team omnichat/omnichat --version 0.3.0 \
+helm template team omnichat/omnichat --version 0.4.0 -n chat -f my-values.yaml
+helm upgrade --install team omnichat/omnichat --version 0.4.0 \
   -n chat -f my-values.yaml --wait
 ```
 
@@ -56,7 +56,7 @@ Build the [SwiftUI iOS app](mobile/ios/README.md) or the [Kotlin Android app](mo
 
 Use server 0.2.0 or later for local login. To use single sign-on, deploy server 0.2.1 or later advertising `mobileOidc` and enable your [OpenID Connect provider](#oidc-setup). Pick the provider on the app’s sign-in screen and authenticate in the system browser. The browser and apps use the same provider configuration, callback and account. The 0.1.0 artifacts predate the native clients. Chat works without configuring push. To opt in to remote notifications, the operator must configure [APNs or Firebase Cloud Messaging](docs/push.md) for the corresponding app build. **Do not distribute app-provider signing credentials to unrelated servers.** Selecting an arbitrary compatible server enables chat, but does not grant that server push rights for someone else’s app. There is no central push relay.
 
-The apps show threads in their own view, with replies kept in the thread unless you also send them to the conversation, and show whether a huddle is in progress or ended. They join huddles with audio: through CallKit on iOS and as a phone call with an ongoing notification on Android. Video and screen sharing open in the browser, and joining on the phone moves you out of a huddle you were in on another device. With push enabled, a new huddle in a direct message rings the phone (CallKit on iOS, a full-screen incoming call on Android) until you answer or decline it, on the phone or in a browser, or 30 seconds pass. Threads and huddle state need server 0.3.0 or later and rings a server that advertises `push.rings`; on older servers the apps keep the features those servers have.
+The apps show threads in their own view, with replies kept in the thread unless you also send them to the conversation, and show whether a huddle is in progress or ended. They join huddles with audio: through CallKit on iOS and as a phone call with an ongoing notification on Android. Video and screen sharing open in the browser, and joining on the phone moves you out of a huddle you were in on another device. With push enabled, a new huddle in a direct message rings the phone (CallKit on iOS, a full-screen incoming call on Android) until you answer or decline it, on the phone or in a browser, or 30 seconds pass. Threads and huddle state need server 0.3.0 or later, and rings server 0.4.0 or later; on older servers the apps keep the features those servers have.
 
 ## Run locally
 

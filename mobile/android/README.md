@@ -43,7 +43,7 @@ The app declares the microphone, notification, audio settings, `phoneCall` and `
 
 - **Omnichat 0.2.x:** threads open and work; every reply also appears in the conversation. Such a server doesn't know thread-only replies and refuses the first reply meant to stay in its thread (replies also sent to the conversation carry no thread-only field and go through): the app keeps the draft, says that the server shows every thread reply in the conversation, hides the choice for this sign-in and sends the next attempt as a plain reply. Huddle notices show as plain text.
 - **Omnichat 0.3.0:** thread-only replies and huddle state. Push registrations don't ask to ring, so an FCM build gets a "Huddle started" alert for every huddle.
-- **Newer servers advertising `push.rings`:** the push registration of an FCM build adds `rings: true`, so new huddles in direct messages ring the phone (below). The app re-registers once when a server starts advertising rings.
+- **Omnichat 0.4.0 and later** (advertising `push.rings`): the push registration of an FCM build adds `rings: true`, so new huddles in direct messages ring the phone (below). The app re-registers once when a server starts advertising rings.
 - Native huddle audio needs a server with calls enabled (`callsEnabled`, any version with LiveKit configured). Huddles on servers before 0.3.0 work, but their notices show no state.
 
 ## Single sign-on (OIDC)
