@@ -49,10 +49,14 @@ struct InboxView: View {
                     Button("New conversation", systemImage: "square.and.pencil") { space.panel = .compose }
                 }
             }
-            .navigationDestination(for: RoomRoute.self) { route in
-                RoomView(space: space, route: route).id(route)
+            .navigationDestination(for: Route.self) { route in
+                switch route {
+                case .room(let room): RoomView(space: space, route: room).id(room)
+                case .thread(let thread): ThreadView(space: space, route: thread).id(thread)
+                }
             }
         }
+        .safeAreaInset(edge: .top, spacing: 0) { CallBar(space: space) }
         .task(id: phase) {
             guard phase == .active else { return }
             var tick = 0
@@ -69,6 +73,7 @@ struct InboxView: View {
                     case .settings: AccountView(space: space, account: account)
                     case .compose: NewConversation(space: space)
                     case .search, .saved, .pins: MessageBrowser(space: space, panel: panel)
+                    case .huddle: CallView(space: space)
                     }
                 }
                 .navigationTitle(panel.rawValue)

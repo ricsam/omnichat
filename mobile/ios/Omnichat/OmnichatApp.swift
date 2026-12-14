@@ -7,6 +7,7 @@ struct OmnichatApp: App {
     var body: some Scene {
         WindowGroup {
             RootView(account: delegate.account)
+                .environment(delegate.calls)
                 .tint(.iris)
                 .task { await delegate.account.restore() }
         }

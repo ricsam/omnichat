@@ -42,7 +42,9 @@ struct AccountView: View {
                         Button("Enable push on this device", systemImage: "bell.badge") {
                             Task { await account.register(space, requestPermission: true) }
                         }
-                        Text("Sends this device’s APNs token to \(space.api.session.origin) for this account.")
+                        Text(space.config.push?.rings == true
+                             ? "Sends this device’s APNs and PushKit tokens to \(space.api.session.origin) for this account. Huddles in direct messages ring this phone."
+                             : "Sends this device’s APNs token to \(space.api.session.origin) for this account.")
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                     #else

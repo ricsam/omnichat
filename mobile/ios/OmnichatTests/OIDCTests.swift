@@ -144,4 +144,17 @@ final class OIDCTests: XCTestCase {
         _ = try await attempt.complete(reply, on: connection)
         await reject(reply, for: attempt, on: connection)
     }
+
+    /// The server names its 400s ("Invalid request fields", "Invalid or expired mobile sign-in").
+    /// Every one of them still ends this sign-in with the same error.
+    func testEveryRejectedExchangeIsOneSignInError() async throws {
+        let connection = transport(try Server(StubServer.origin))
+        let token = String(repeating: "a", count: 43)
+        for (state, verifier) in [("short", token), (token, String(repeating: "b", count: 43))] {
+            do {
+                _ = try await connection.exchange(code: token, verifier: verifier, state: state)
+                XCTFail("Unexpected exchange")
+            } catch { XCTAssertEqual(error as? OIDCError, .exchange) }
+        }
+    }
 }
