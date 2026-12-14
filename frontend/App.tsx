@@ -417,6 +417,7 @@ function Workspace({
         user={user}
         connected={connected}
         online={online}
+        typing={activity.typing}
         paused={!!dndUntil}
         people={people}
         conversations={conversations}

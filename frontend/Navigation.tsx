@@ -18,6 +18,7 @@ import {
 import type { Conversation, User } from "../shared/types";
 import { Avatar, Brand, Dialog } from "./ui";
 import { readDraft, DRAFT_EVENT } from "./composer-draft";
+import { dmTypingLabel } from "./useActivity";
 
 export type People = ReadonlyMap<string, User>;
 export const recipients = (c: Conversation, self: string) =>
@@ -62,6 +63,7 @@ export default function Navigation({
   user,
   connected,
   online,
+  typing,
   paused,
   people,
   conversations,
@@ -77,6 +79,7 @@ export default function Navigation({
   user: User;
   connected: boolean;
   online: ReadonlySet<string>;
+  typing: ReadonlyMap<string, number>;
   paused: boolean;
   people: People;
   conversations: Conversation[];
@@ -247,15 +250,24 @@ export default function Navigation({
                   const active =
                     !channel &&
                     recipients(c, user.id).some((id) => online.has(id));
+                  const dmTyping = channel
+                    ? ""
+                    : dmTypingLabel(typing, c, people, user.id);
+                  const descriptions = [
+                    c.unreadCount
+                      ? `${c.unreadCount} unread, ${c.mentionCount} mentions`
+                      : "",
+                    dmTyping,
+                  ].filter(Boolean);
                   return (
                     <Link
                       to={conversationUrl(c)}
                       key={c.id}
-                      title={name}
+                      title={dmTyping ? `${name} — ${dmTyping}` : name}
                       aria-label={c.joined ? name : `${name} Join`}
                       aria-description={
-                        c.unreadCount
-                          ? `${c.unreadCount} unread, ${c.mentionCount} mentions`
+                        descriptions.length
+                          ? descriptions.join(", ")
                           : undefined
                       }
                       data-unread={c.unreadCount > 0}
@@ -303,6 +315,18 @@ export default function Navigation({
                               <FilePenLine size={14} aria-label="Draft" />
                             )}
                           {c.muted && <BellOff size={14} aria-label="Muted" />}
+                          {dmTyping && (
+                            <span
+                              className="nav-typing"
+                              role="img"
+                              title={dmTyping}
+                              aria-label={dmTyping}
+                            >
+                              <i aria-hidden="true" />
+                              <i aria-hidden="true" />
+                              <i aria-hidden="true" />
+                            </span>
+                          )}
                           {c.mentionCount > 0 && (
                             <b className="mention-count">@{c.mentionCount}</b>
                           )}
