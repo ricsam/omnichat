@@ -26,6 +26,12 @@ Browser tests exercise local login, administrator-created teammates, channels, r
 
 The media test uses Chromium synthetic camera/microphone/screen sources. All three accounts publish audio/video; each receives both peers' RTP and decodes video frames. Microphone/camera mute/unmute is checked at the SFU; screen sharing is checked by publication plus remote decoding; both leave controls reduce actual room membership. It also checks that the huddle chat is saved with the huddle, that a huddle ends once its last participant leaves, and that a direct message huddle rings, can be declined and can be answered. No tokens or credentials are printed. Its exact temporary resources are manifested and removed.
 
+## Native huddles, rings and threads
+
+The server's ring pushes are tested offline with fake LiveKit and push providers (`bun test tests/backend/huddles.test.ts tests/backend/push.test.ts`): which devices ring, when each stops (join, decline, end, deletion), mute and Do Not Disturb, channel huddles, the APNs VoIP, background and alert requests, and thread roots in payloads. `bun run test:media` passes unchanged.
+
+The Android app passes 52 JVM tests, lint without errors, debug and unsigned release builds, and the FCM build's tests, lint and debug build (`ghcr.io/cirruslabs/android-sdk:35` with Temurin JDK 17). The iOS app builds unsigned for the Simulator, with `OMNICHAT_PUSH`, and unsigned for devices in Release, and passes 57 XCTests on an iOS 26.3 Simulator (Xcode 26.3; one Keychain test skips in fully unsigned runs). These use fakes for CallKit, LiveKit and the server, so they do not exercise real audio, CallKit, full-screen calls, PushKit or FCM delivery, the lock screen or background audio. Test those on physical devices with a provisioned build and a server with LiveKit and push configured.
+
 ## Still requires deployment acceptance
 
 - Actual external identity provider login and its admission/MFA policy.

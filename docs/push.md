@@ -41,6 +41,8 @@ A new huddle in a direct message or group DM rings the other members' phones tha
 - **Decline** posts `POST /api/messages/:id/huddle/decline`, which also stops the member's other phones and browser tabs.
 - **Answer** uses the same calls as the browser: `POST /api/conversations/:id/call` for a LiveKit token, then `call/connected` once connected and `call/left` on leaving. LiveKit must therefore be reachable from phones, not just browsers.
 
+The apps ring only while the huddle is live, the person hasn't joined or declined it, it is in a direct message they belong to and it started less than a minute ago by the phone's clock, so a phone whose clock is more than a minute ahead never rings. The caller's name shows on the lock screen, as for phone calls. A ring that arrives while the phone is already in a huddle shows as call waiting on iOS and as an ordinary "Huddle started" alert on Android.
+
 On iOS a locked phone must be able to answer or decline, so the app keeps its session in the Keychain with "after first unlock" accessibility, as calling apps do. Apple's App Review requires CallKit to be unavailable in China mainland: exclude that storefront when you distribute the app there.
 
 ## Privacy and lifecycle
