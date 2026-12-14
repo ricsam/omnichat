@@ -143,7 +143,7 @@ test("GIFs require opt-in and accept only IDs, never remote URLs or forged notic
   }
 });
 
-test("a DM gets one verified huddle start per LiveKit room, not per token or connection", async () => {
+test("a DM gets one verified huddle notice per huddle, not per token or connection", async () => {
   let sid = "RM_1";
   let roomName = "";
   let participants: string[] = [];

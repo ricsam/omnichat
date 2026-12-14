@@ -1,0 +1,522 @@
+/* Huddle dialog: the join screen, then the call with its chat. */
+.huddle::backdrop {
+  background: var(--oc-scrim);
+  backdrop-filter: blur(4px);
+}
+.huddle {
+  --tool-size: 32px;
+  width: 496px;
+  max-width: calc(100% - 32px);
+  max-height: calc(100dvh - 32px);
+  margin: auto;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 25px 28px 28px;
+  border: 1px solid var(--oc-line);
+  border-radius: var(--oc-radius-dialog);
+  color: var(--oc-ink);
+  background: var(--oc-surface);
+  box-shadow:
+    0 22px 100px #12112b36,
+    0 4px 16px #0a03291a;
+  font: inherit;
+  letter-spacing: inherit;
+  line-height: 1.45;
+}
+.huddle-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 21px;
+}
+.huddle-header h2 {
+  min-width: 0;
+  margin: 0;
+  font-size: 21px;
+  font-weight: 690;
+  letter-spacing: -0.025em;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.huddle-header h2 span {
+  color: var(--oc-link);
+}
+.huddle-close,
+.huddle-device-choices button,
+.huddle-join {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 0;
+  border-radius: 8px;
+  color: var(--oc-secondary);
+  letter-spacing: inherit;
+  white-space: nowrap;
+}
+.huddle-close {
+  flex: none;
+  min-width: var(--tool-size);
+  min-height: var(--tool-size);
+  margin-left: auto;
+  margin-right: -7px;
+}
+.huddle-header svg,
+.huddle-prejoin svg {
+  flex: none;
+  stroke-width: 1.8;
+}
+.huddle-close:hover,
+.huddle-device-choices button:where(:enabled:hover) {
+  background: var(--oc-soft);
+  color: var(--oc-ink);
+}
+.huddle-error {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-radius: var(--oc-radius-control);
+  background: var(--oc-error-soft);
+  color: var(--oc-error);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+}
+.huddle-error button {
+  margin-inline-start: 8px;
+  color: inherit;
+  font-weight: 620;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+/* Join screen */
+.huddle-preview {
+  position: relative;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  gap: 13px;
+  min-height: 233px;
+  padding: 16px;
+  isolation: isolate;
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--oc-selected);
+}
+.huddle-preview .avatar {
+  border: 3px solid var(--oc-canvas);
+  box-shadow: 0 2px 0 var(--oc-canvas);
+}
+.huddle-preview b {
+  font-weight: 680;
+  overflow-wrap: anywhere;
+  text-align: center;
+}
+.huddle-orbit,
+.huddle-orbit::before,
+.huddle-orbit::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  top: calc(50% - 16px);
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 182px;
+  aspect-ratio: 1;
+  border: 1px solid color-mix(in srgb, var(--oc-link) 14%, transparent);
+  border-radius: 50%;
+}
+.huddle-orbit::before,
+.huddle-orbit::after {
+  top: 50%;
+  width: 260px;
+}
+.huddle-orbit::after {
+  width: 340px;
+}
+.huddle-device-choices {
+  display: flex;
+  gap: 12px;
+  margin: 18px 0;
+}
+.huddle-device-choices button {
+  flex: 1;
+  min-height: 46px;
+  border: 1px solid var(--oc-line);
+  border-radius: var(--oc-radius-control);
+  box-shadow: 0 1px 3px #16132808;
+  color: var(--oc-ink);
+  font-size: 14px;
+  font-weight: 580;
+}
+.huddle-device-choices button[aria-pressed="true"] {
+  border-color: var(--oc-action);
+  background: var(--oc-selected);
+  color: var(--oc-link);
+}
+.huddle-privacy {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 0 0 24px;
+  color: var(--oc-secondary);
+  font-size: 14px;
+}
+.huddle-privacy svg {
+  margin-top: 2px;
+}
+.huddle-join {
+  width: 100%;
+  min-height: 47px;
+  padding: 0 16px;
+  gap: 9px;
+  border-radius: var(--oc-radius-control);
+  color: var(--oc-on-action);
+  background: var(--oc-action);
+  font-size: 15px;
+  font-weight: 620;
+}
+.huddle-join:enabled:hover {
+  background: var(--oc-hover);
+  color: var(--oc-on-action);
+}
+.huddle-join:disabled {
+  background: var(--oc-soft);
+  color: var(--oc-secondary);
+  opacity: 1;
+}
+
+/* In the call: a dark stage with one row of controls, and the chat beside it. */
+.huddle.huddle-connected {
+  width: min(1180px, calc(100vw - 32px));
+  max-width: none;
+  height: min(780px, calc(100dvh - 32px));
+  padding: 14px 16px 16px;
+  overflow: hidden;
+}
+.huddle-connected[open] {
+  display: flex;
+  flex-direction: column;
+}
+.huddle-connected .huddle-header {
+  flex: none;
+  gap: 10px;
+  margin: 0 2px 12px 6px;
+}
+.huddle-connected .huddle-header h2 {
+  overflow: hidden;
+  font-size: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.huddle-live {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #2fb36d;
+  box-shadow: 0 0 0 4px color-mix(in srgb, #2fb36d 20%, transparent);
+}
+.huddle-summary {
+  flex: none;
+  margin-left: auto;
+  color: var(--oc-secondary);
+  font: var(--oc-font-label);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.huddle-summary + .huddle-close {
+  margin-left: 4px;
+}
+.huddle-body {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  gap: 12px;
+  min-height: 0;
+}
+.huddle-chat-open .huddle-body {
+  grid-template-columns: minmax(0, 1fr) clamp(300px, 34%, 400px);
+}
+.huddle .huddle-room {
+  --lk-font-family: var(--oc-sans);
+  --lk-bg: var(--oc-midnight);
+  --lk-bg2: color-mix(in srgb, var(--oc-midnight), var(--oc-lilac) 12%);
+  --lk-bg3: color-mix(in srgb, var(--oc-midnight), var(--oc-lilac) 22%);
+  --lk-accent-bg: var(--oc-iris);
+  --lk-border-radius: 12px;
+  --lk-grid-gap: 10px;
+  display: flex;
+  flex-direction: column;
+  grid-area: 1 / 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border-radius: 16px;
+  background: var(--lk-bg);
+  container-type: inline-size;
+}
+.huddle-stage {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+.huddle-stage > :is(.lk-grid-layout, .lk-focus-layout) {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+.huddle-call-status {
+  z-index: 3;
+  grid-area: 1 / 1;
+  align-self: start;
+  justify-self: center;
+  max-width: calc(100% - 32px);
+  margin: 14px 0 0;
+  padding: 7px 14px;
+  overflow: hidden;
+  border-radius: var(--oc-radius-circle);
+  color: #f4f3ff;
+  background: rgb(15 14 32 / 0.74);
+  backdrop-filter: blur(6px);
+  font: var(--oc-font-label);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* Tiles show the person's avatar while their camera is off. */
+.huddle-tile {
+  container-type: size;
+  background: var(--lk-bg2);
+}
+.huddle-tile .lk-participant-placeholder {
+  background: var(--lk-bg2);
+}
+.huddle-tile-avatar .avatar {
+  width: min(96px, 42cqmin) !important;
+  height: min(96px, 42cqmin) !important;
+  font-size: min(35px, 15cqmin) !important;
+  box-shadow: 0 0 0 4px rgb(255 255 255 / 0.07);
+  transition: box-shadow 0.2s;
+}
+.huddle-tile[data-lk-speaking="true"] .huddle-tile-avatar .avatar {
+  box-shadow: 0 0 0 4px var(--oc-lilac);
+}
+.huddle-tile .lk-participant-metadata-item {
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 8px;
+  background: rgb(15 14 32 / 0.62);
+  font-size: 13px;
+  font-weight: 560;
+}
+
+.huddle-controls {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 12px 14px 14px;
+  border-top: 1px solid rgb(255 255 255 / 0.08);
+}
+.huddle-control {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 44px;
+  min-width: 44px;
+  margin: 0;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 12px;
+  color: #f4f3ff;
+  background: rgb(255 255 255 / 0.08);
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  transition: background 0.12s;
+}
+.huddle-control span[aria-hidden],
+.huddle-control svg {
+  display: flex;
+  flex: none;
+}
+.huddle-control:not(:disabled):hover {
+  background: rgb(255 255 255 / 0.15);
+}
+.huddle-control[aria-pressed="true"] {
+  background: rgb(255 255 255 / 0.2);
+}
+/* A device that is off reads as off at a glance. */
+.huddle-control[data-lk-enabled="false"] {
+  color: #ffb1bd;
+}
+.huddle-control[data-lk-source="screen_share"][data-lk-enabled="true"] {
+  color: #fff;
+  background: var(--oc-iris);
+}
+.huddle-control-group {
+  display: inline-flex;
+}
+.huddle-control-group > .huddle-control {
+  padding-right: 12px;
+  border-radius: 12px 0 0 12px;
+}
+.huddle-device-menu {
+  position: relative;
+  display: flex;
+}
+.huddle-control.huddle-control-menu {
+  min-width: 36px;
+  margin-left: 1px;
+  padding: 0 10px;
+  border-radius: 0 12px 12px 0;
+}
+.huddle-control.huddle-control-menu[aria-pressed="true"] svg {
+  transform: rotate(180deg);
+}
+.huddle-device-menu .lk-device-menu {
+  z-index: 10;
+}
+.huddle-control-badge {
+  position: absolute;
+  top: -5px;
+  right: -5px;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 5px;
+  border-radius: 10px;
+  color: var(--oc-midnight);
+  background: var(--oc-apricot);
+  font-size: 11px;
+  font-weight: 750;
+  line-height: 19px;
+}
+.huddle-control.huddle-leave {
+  color: #fff;
+  background: #d93f4f;
+}
+.huddle-control.huddle-leave:hover {
+  background: #c23243;
+}
+.huddle-start-media {
+  flex-basis: 100%;
+}
+@container (max-width: 720px) {
+  .huddle-control-label {
+    display: none;
+  }
+  .huddle-control {
+    padding: 0 13px;
+  }
+  .huddle-control-group > .huddle-control {
+    padding-right: 10px;
+  }
+}
+
+.huddle-chat {
+  --thread-gutter: 16px;
+  display: flex;
+  flex-direction: column;
+  grid-area: 1 / 2;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  border: var(--border);
+  border-radius: 16px;
+  background: var(--oc-canvas);
+}
+.huddle-chat-heading {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 8px 8px var(--thread-gutter);
+  border-bottom: var(--border);
+  color: var(--oc-link);
+}
+.huddle-chat-heading h3 {
+  color: var(--oc-ink);
+  font: var(--oc-font-h3);
+}
+.huddle-chat-heading .icon-button {
+  margin-left: auto;
+}
+.huddle-chat .loading-messages {
+  padding: 16px var(--thread-gutter);
+  color: var(--oc-secondary);
+  font-size: 14px;
+}
+.huddle-chat .thread-log {
+  padding-top: 2px;
+}
+.huddle-chat .message-row {
+  gap: 11px;
+  margin-top: 15px;
+}
+.huddle-chat .thread-composer.composer-wrap {
+  padding: 10px 12px 12px;
+}
+
+@media (max-width: 800px) {
+  .huddle {
+    --tool-size: var(--oc-touch);
+    padding: 18px;
+  }
+  .huddle::backdrop {
+    backdrop-filter: blur(3px);
+  }
+  .huddle-device-choices {
+    gap: 6px;
+  }
+  .huddle-device-choices button {
+    gap: 4px;
+    font-size: 12px;
+  }
+  .huddle-error button {
+    min-width: var(--oc-touch);
+    min-height: var(--oc-touch);
+  }
+  .huddle.huddle-connected {
+    width: calc(100vw - 12px);
+    height: calc(100dvh - 12px);
+    max-height: calc(100dvh - 12px);
+    padding: 8px;
+  }
+  /* The chat covers the call on small screens. */
+  .huddle-chat-open .huddle-body {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .huddle-chat {
+    z-index: 4;
+    grid-area: 1 / 1;
+  }
+  .huddle-controls {
+    gap: 6px;
+    padding: 8px;
+  }
+}
+@media (max-width: 480px) {
+  .huddle-summary {
+    display: none;
+  }
+}
+@media (max-width: 370px) {
+  .huddle:not(.huddle-connected) {
+    padding: 14px;
+  }
+  .huddle-preview {
+    min-height: 180px;
+  }
+  .huddle-device-choices {
+    flex-direction: column;
+  }
+}

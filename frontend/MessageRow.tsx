@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { Link, useLocation } from "react-router";
 import {
-  Headphones,
   Pencil,
   Reply,
   Trash2,
@@ -21,6 +20,7 @@ import { api, json, errorMessage } from "./api";
 import { Avatar } from "./ui";
 import { FileCard } from "./Attachments";
 import { messagePath } from "./routing";
+import HuddleNotice from "./HuddleNotice";
 const time = (date: string) =>
   new Date(date).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 export default function MessageRow({
@@ -244,15 +244,13 @@ export default function MessageRow({
           </div>
         )}
         {message.huddle ? (
-          <div className="huddle-notice">
-            <Headphones size={18} />
-            {message.markdown}
-            {openHuddle && (
-              <button className="secondary small" onClick={openHuddle}>
-                Open huddle
-              </button>
-            )}
-          </div>
+          <HuddleNotice
+            message={message}
+            people={people}
+            user={user}
+            onJoin={openHuddle}
+            onChat={onThread}
+          />
         ) : editing ? (
           <div className="message-edit">
             <textarea
@@ -324,7 +322,7 @@ export default function MessageRow({
             ))}
           </div>
         )}
-        {onThread && message.replyCount > 0 && (
+        {onThread && message.replyCount > 0 && !message.huddle && (
           <button className="thread-link" onClick={onThread}>
             <MessagesSquare size={15} />
             {message.replyCount}{" "}

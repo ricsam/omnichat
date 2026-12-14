@@ -41,6 +41,18 @@ export interface ReplyPreview {
   authorName: string;
   excerpt: string;
 }
+export interface HuddleState {
+  startedAt: string;
+  // Null while anyone is connected. Huddles from before Omnichat tracked
+  // their end have endedAt equal to startedAt: their length is unknown.
+  endedAt: string | null;
+  // Everyone who joined, in the order they first joined.
+  participantIds: string[];
+  // Who is connected now; empty once the huddle has ended.
+  activeIds: string[];
+  // Members who chose not to answer and have not joined.
+  declinedIds: string[];
+}
 export interface Message {
   id: string;
   conversationId: string;
@@ -57,7 +69,9 @@ export interface Message {
   // Absent for normal messages, null when the original was deleted.
   replyTo?: ReplyPreview | null;
   giphyId?: string;
+  // Huddle notices keep the boolean for older clients and add their state.
   huddle?: boolean;
+  huddleState?: HuddleState;
   createdAt: string;
   editedAt: string | null;
 }

@@ -15,6 +15,7 @@ import { inboxSchema, inboxFor, mentionIds } from "./inbox";
 import { isPinned, librarySchema } from "./library";
 import { threadInfo, threadSchema, threadVisibilitySchema } from "./threads";
 import { pushSchema } from "./push";
+import { huddleSchema, huddleState } from "./huddles";
 
 export interface UserRow {
   id: string;
@@ -223,6 +224,10 @@ export class Store {
         this.db.exec(threadVisibilitySchema);
         this.db.exec("PRAGMA user_version=4");
       }
+      if (version < 5) {
+        this.db.exec(huddleSchema);
+        this.db.exec("PRAGMA user_version=5");
+      }
     })();
   }
   close() {
@@ -339,9 +344,7 @@ export class Store {
   }
   isHuddle(messageId: string) {
     return Boolean(
-      this.db
-        .query("SELECT 1 FROM huddle_starts WHERE message_id=?")
-        .get(messageId),
+      this.db.query("SELECT 1 FROM huddles WHERE message_id=?").get(messageId),
     );
   }
   private content(m: MessageRow) {
@@ -367,6 +370,7 @@ export class Store {
       mentionIds: mentionIds(this, m.id),
       pinned: isPinned(this, m.id),
       ...threadInfo(this, m.id),
+      huddleState: huddleState(this, m.id),
       replyTo: !reply
         ? undefined
         : parent?.conversation_id === m.conversation_id

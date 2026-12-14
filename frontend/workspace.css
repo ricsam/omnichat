@@ -365,6 +365,26 @@ button.workspace-name:hover svg {
 .huddle-button svg {
   stroke-width: 2;
 }
+/* A huddle is in progress here: the button joins it. */
+.huddle-button.live {
+  position: relative;
+  color: var(--oc-on-action);
+  background: var(--oc-action);
+}
+.huddle-button.live:not(:disabled):hover {
+  background: var(--oc-hover);
+}
+.huddle-button.live::after {
+  content: "";
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--oc-canvas);
+  border-radius: 50%;
+  background: #2fb36d;
+}
 .chat-header .icon-button {
   width: 36px;
   height: 36px;

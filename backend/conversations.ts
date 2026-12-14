@@ -1,10 +1,5 @@
 import type { Hono } from "hono";
 import { z } from "zod";
-import {
-  AccessToken,
-  ParticipantInfo_State,
-  RoomServiceClient,
-} from "livekit-server-sdk";
 import { chmodSync } from "node:fs";
 import { indexMentions, publishMessage } from "./inbox";
 import {
@@ -580,85 +575,5 @@ export function registerConversations(
         ...fileHeaders,
       },
     });
-  });
-  app.post("/api/conversations/:id/call", async (c) => {
-    const conversation = member(c, c.req.param("id"));
-    if (!config.livekit) return fail(503, "Calls are not configured");
-    rateLimit(c, limiter, `calls:${c.get("user").id}`, 20, 60_000);
-    const room = `omnichat-${conversation.id}`;
-    const token = new AccessToken(
-      config.livekit.apiKey,
-      config.livekit.apiSecret,
-      { identity: c.get("user").id, name: c.get("user").name, ttl: 300 },
-    );
-    token.addGrant({
-      roomJoin: true,
-      room,
-      canPublish: true,
-      canSubscribe: true,
-      canPublishData: true,
-      canUpdateOwnMetadata: false,
-    });
-    const jwt = await token.toJwt();
-    member(c, conversation.id);
-    return c.json({ token: jwt, url: config.livekit.url, room });
-  });
-
-  // Issuing a token does not mean someone joined. Only announce a room after
-  // LiveKit confirms a participant, and use its instance SID (not the stable
-  // conversation room name) to deduplicate concurrent joins and reconnects.
-  app.post("/api/conversations/:id/call/connected", async (c) => {
-    const conversation = member(c, c.req.param("id"));
-    const livekit = config.livekit;
-    if (!livekit) return fail(503, "Calls are not configured");
-    rateLimit(c, limiter, `connected:${c.get("user").id}`, 60, 60_000);
-    const roomName = `omnichat-${conversation.id}`;
-    const client = new RoomServiceClient(
-      livekit.internalUrl || livekit.url.replace(/^ws/, "http"),
-      livekit.apiKey,
-      livekit.apiSecret,
-      { requestTimeout: 4 },
-    );
-    const [rooms, participants] = await Promise.all([
-      client.listRooms([roomName]),
-      client.listParticipants(roomName),
-    ]).catch(() => fail(503, "Unable to verify the huddle with LiveKit"));
-    member(c, conversation.id);
-    const room = rooms.find((r) => r.name === roomName);
-    const active = participants.filter(
-      (p) => p.state === ParticipantInfo_State.ACTIVE,
-    );
-    if (!room?.sid || !active.some((p) => p.identity === c.get("user").id))
-      return fail(409, "Huddle is not connected yet");
-    const starter = active
-      .sort((a, b) => Number(a.joinedAtMs - b.joinedAtMs))
-      .find(
-        (p) =>
-          store.isMember(conversation.id, p.identity) &&
-          !store.getUser(p.identity)?.disabled,
-      )!;
-    const messageId = store.db.transaction(() => {
-      if (
-        store.db
-          .query("SELECT 1 FROM huddle_starts WHERE room_sid=?")
-          .get(room.sid)
-      )
-        return;
-      const messageId = id();
-      store.db
-        .query(
-          "INSERT INTO messages(id,conversation_id,author_id,markdown,created_at) VALUES(?,?,?,'Started a huddle',?)",
-        )
-        .run(messageId, conversation.id, starter.identity, nowIso());
-      store.db
-        .query("INSERT INTO huddle_starts(room_sid,message_id) VALUES(?,?)")
-        .run(room.sid, messageId);
-      return messageId;
-    })();
-    if (messageId) {
-      const message = store.message(store.getMessage(messageId)!);
-      publishMessage(store, hub, message);
-    }
-    return c.json({ ok: true });
   });
 }

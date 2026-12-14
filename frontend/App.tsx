@@ -3,6 +3,7 @@ import {
   Suspense,
   useState,
   useEffect,
+  useEffectEvent,
   useRef,
   useCallback,
   useMemo,
@@ -35,6 +36,9 @@ import Library from "./Library";
 import Thread from "./Thread";
 import Composer from "./Composer";
 import Admin from "./Admin";
+import IncomingHuddles, { type IncomingCall } from "./IncomingHuddle";
+import { RING_MS, ringsFor } from "./huddle-state";
+import type { MessageEvent } from "./message-state";
 const Huddle = lazy(() => import("./Huddle"));
 
 const day = (date: string) =>
@@ -143,6 +147,73 @@ function Workspace({
   const [connected, setConnected] = useState(false);
   const selectedRef = useRef(selectedId);
   selectedRef.current = selectedId;
+  // Direct message huddles that ring for this person, and the one they just
+  // answered, which connects as soon as its huddle opens.
+  const [incoming, setIncoming] = useState<IncomingCall[]>([]);
+  const [answered, setAnswered] = useState<{ id: string; at: number }>();
+  const resting = !!dndUntil && Date.parse(dndUntil) > Date.now();
+  const ringing = useEffectEvent((event: MessageEvent) => {
+    if (event.type === "message.deleted") {
+      setIncoming((list) =>
+        list.filter((call) => call.message.id !== event.messageId),
+      );
+      return false;
+    }
+    if (event.type === "message.reactions" || !event.message.huddle)
+      return false;
+    const { message } = event;
+    const rings =
+      !resting &&
+      ringsFor(
+        message,
+        conversations.find((c) => c.id === message.conversationId),
+        user.id,
+      );
+    if (event.type === "message.created") {
+      if (rings)
+        setIncoming((list) => [
+          ...list.filter((call) => call.message.id !== message.id),
+          { message, until: Date.now() + RING_MS },
+        ]);
+      return rings;
+    }
+    // Stop when they join, decline or the huddle ends, also in other tabs.
+    setIncoming((list) =>
+      list.flatMap((call) =>
+        call.message.id !== message.id
+          ? [call]
+          : rings
+            ? [{ ...call, message }]
+            : [],
+      ),
+    );
+    return false;
+  });
+  useEffect(() => {
+    if (!incoming.length) return;
+    const next = Math.min(...incoming.map((call) => call.until));
+    const timer = setTimeout(
+      () =>
+        setIncoming((list) => list.filter((call) => call.until > Date.now())),
+      Math.max(0, next - Date.now()) + 50,
+    );
+    return () => clearTimeout(timer);
+  }, [incoming]);
+  useEffect(() => {
+    if (resting) setIncoming([]);
+  }, [resting]);
+  const soundFor = useEffectEvent((event: MessageEvent) => {
+    // A ringing huddle plays its own repeating ring instead of the chime.
+    if (ringing(event) || event.type !== "message.created") return;
+    // The open huddle's chat counts new messages on its Chat button instead.
+    if (
+      dialog === "huddle" &&
+      event.message.threadOnly &&
+      event.message.conversationId === selectedId
+    )
+      return;
+    notify(event.message, event.alertIds);
+  });
 
   const title = selection
     ? displayName(selection, people, user.id)
@@ -229,8 +300,7 @@ function Workspace({
         void loadConversations().catch(() => {});
       else if (data.type === "inbox.changed") refreshInbox();
       else if ("message" in data || "messageId" in data) {
-        if (data.type === "message.created")
-          notify(data.message, data.alertIds);
+        soundFor(data);
         if (data.type !== "message.reactions") refreshInbox();
         receive(data);
       }
@@ -264,6 +334,29 @@ function Workspace({
   }
   function openHuddle() {
     route.open("huddle");
+  }
+  // Opening a huddle answers it, wherever it was opened from.
+  useEffect(() => {
+    if (dialog === "huddle" && selectedId)
+      setIncoming((list) =>
+        list.filter((call) => call.message.conversationId !== selectedId),
+      );
+  }, [dialog, selectedId]);
+  function answer(call: IncomingCall) {
+    const room = conversations.find(
+      (c) => c.id === call.message.conversationId,
+    );
+    setIncoming((list) => list.filter((c) => c.message.id !== call.message.id));
+    if (!room) return;
+    setAnswered({ id: room.id, at: Date.now() });
+    setMobileOpen(false);
+    route.openHuddle(room);
+  }
+  function decline(call: IncomingCall) {
+    setIncoming((list) => list.filter((c) => c.message.id !== call.message.id));
+    void api(`/messages/${call.message.id}/huddle/decline`, json("POST")).catch(
+      () => {},
+    );
   }
   async function send(
     markdown: string,
@@ -346,6 +439,9 @@ function Workspace({
           openMembers={() => route.open("members")}
           callsEnabled={config.callsEnabled}
           joinCall={openHuddle}
+          liveHuddle={visibleMessages.some(
+            (message) => message.huddleState?.endedAt === null,
+          )}
           detailsOpen={panelOpen}
           toggleDetails={() => route.setDetails(!panelOpen)}
         />
@@ -748,12 +844,39 @@ function Workspace({
             <Huddle
               user={user}
               conversationId={selection.id}
+              kind={selection.kind}
               title={selection.kind === "channel" ? `#${title}` : title}
+              people={scopedPeople}
+              chat={{
+                room: selection,
+                config,
+                enterToSend,
+                subscribe: timeline.subscribe,
+                savedIds,
+                onSave: activity.toggleSave,
+                onPin: togglePin,
+                onTyping,
+              }}
+              autoJoin={
+                answered?.id === selection.id &&
+                Date.now() - answered.at < 15_000
+              }
+              onAutoJoined={() => setAnswered(undefined)}
               onLeave={route.close}
             />
           </Suspense>
         </div>
       )}
+      <IncomingHuddles
+        calls={incoming}
+        conversations={conversations}
+        people={people}
+        user={user}
+        silent={!sounds.huddles[0] || dialog === "huddle"}
+        ring={() => sounds.play("huddles")}
+        onJoin={answer}
+        onDecline={decline}
+      />
     </div>
   );
 }

@@ -81,7 +81,6 @@
   pointer-events: auto;
 }
 .message-reactions,
-.huddle-notice,
 .reply-preview {
   display: flex;
   align-items: center;
@@ -110,11 +109,6 @@
 .message-note {
   color: var(--oc-secondary);
   font: var(--oc-font-meta);
-}
-.huddle-notice {
-  gap: 9px;
-  color: var(--oc-link);
-  font-weight: 580;
 }
 .message-reactions button {
   display: inline-flex;

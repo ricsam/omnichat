@@ -183,16 +183,20 @@ try {
     email: "alice@example.test",
     password,
   });
+  const ids = [
+    (await (await contexts[0].request.get(`${origin}/api/me`)).json()).user.id,
+  ];
   for (const [index, name] of [
     [1, "Bob"],
     [2, "Carol"],
   ]) {
-    await api(contexts[0], "/api/admin/users", {
+    const { user } = await api(contexts[0], "/api/admin/users", {
       email: `${name.toLowerCase()}@example.test`,
       name: `${name} Media`,
       password,
       role: "member",
     });
+    ids.push(user.id);
     await api(contexts[index], "/api/auth/login", {
       email: `${name.toLowerCase()}@example.test`,
       password,
@@ -208,11 +212,11 @@ try {
     `/api/conversations/${conversation.id}/call`,
     {},
   );
-  const history = async () =>
+  const history = async (id = conversation.id) =>
     (
       await (
         await contexts[0].request.get(
-          `${origin}/api/conversations/${conversation.id}/messages`,
+          `${origin}/api/conversations/${id}/messages`,
         )
       ).json()
     ).messages;
@@ -222,24 +226,30 @@ try {
     key,
     secret,
   );
+  // Open a conversation and unlock Web Audio with a click, as a person would.
+  async function open(page, path = "/") {
+    await page.goto(origin + path);
+    await page.getByText("Connected", { exact: true }).waitFor();
+    await page.getByRole("textbox", { name: "Message", exact: true }).click();
+  }
   for (const context of contexts) {
     const page = await context.newPage();
     pages.push(page);
     page.on("pageerror", (e) => errors.push(e.message));
-    await page.goto(origin);
-    await page.getByText("Connected", { exact: true }).waitFor();
-    await page.getByRole("textbox", { name: "Message", exact: true }).click();
+    await open(page);
   }
   for (const page of pages) {
     if (page !== pages[0]) {
-      await expect(page.locator(".huddle-notice")).toBeVisible();
+      await expect(page.locator(".huddle-card.live")).toBeVisible();
+      // Channel huddles chime once; only direct messages ring.
       expect(await page.evaluate(() => window.__tones)).toEqual([
         523, 659, 784, 1047,
       ]);
+      await expect(page.locator(".incoming-huddle")).toHaveCount(0);
     }
     await page
       .getByRole("button", {
-        name: page === pages[0] ? "Huddle" : "Open huddle",
+        name: page === pages[0] ? "Huddle" : "Join",
         exact: true,
       })
       .click();
@@ -254,12 +264,13 @@ try {
       .click();
     await page.getByRole("button", { name: "Camera off", exact: true }).click();
     await page
+      .getByRole("dialog")
       .getByRole("button", { name: "Join huddle", exact: true })
       .click();
-    await expect(page.locator(".lk-control-bar")).toBeVisible({
+    await expect(page.locator(".huddle-controls")).toBeVisible({
       timeout: 30000,
     });
-    await expect(page.locator(".huddle-notice")).toHaveCount(1, {
+    await expect(page.locator(".huddle-card")).toHaveCount(1, {
       timeout: 10000,
     });
   }
@@ -366,7 +377,12 @@ try {
   const screenButton = pages[0].getByRole("button", { name: /share screen/i });
   console.log(
     "CALL CONTROLS:",
-    await pages[0].locator(".lk-control-bar button").allTextContents(),
+    await pages[0]
+      .getByRole("toolbar", { name: "Huddle controls" })
+      .getByRole("button")
+      .evaluateAll((buttons) =>
+        buttons.filter((b) => b.ariaLabel).map((b) => b.ariaLabel),
+      ),
   );
   await expect(screenButton).toHaveCount(1);
   {
@@ -393,6 +409,25 @@ try {
       .toBeGreaterThanOrEqual(3);
     evidence.screenShare = "published and remote decoded";
   }
+  // The huddle chat is saved as the thread of the huddle's notice.
+  const controls = (page) => page.locator(".huddle-controls");
+  await controls(pages[0])
+    .getByRole("button", { name: "Chat", exact: true })
+    .click();
+  const chat = pages[0]
+    .locator(".huddle-chat")
+    .getByRole("textbox", { name: "Message", exact: true });
+  await chat.fill("Notes from the huddle");
+  await chat.press("Control+Enter");
+  await expect(
+    controls(pages[1]).getByRole("button", {
+      name: "Chat, 1 new",
+      exact: true,
+    }),
+  ).toBeVisible({ timeout: 10000 });
+  await expect
+    .poll(async () => (await history()).map((m) => m.replyCount))
+    .toEqual([1]);
   await pages[2]
     .getByRole("button", { name: "Leave huddle", exact: true })
     .click();
@@ -410,17 +445,93 @@ try {
       leaveReducedParticipantsTo: 2,
     }),
   );
-  await pages[1].getByRole("button", { name: "Leave", exact: true }).click();
+  await controls(pages[1])
+    .getByRole("button", { name: "Leave", exact: true })
+    .click();
   await expect
     .poll(async () => (await service.listParticipants(room)).length, {
       timeout: 15000,
     })
     .toBe(1);
-  await expect(
-    pages[1].getByRole("button", { name: "Join huddle", exact: true }),
-  ).toBeVisible();
+  // Leaving closes the call; the huddle goes on while anyone is in it.
+  await expect(pages[1].locator(".huddle-controls")).toHaveCount(0);
+  await expect(pages[1].locator(".huddle-card")).toHaveClass(/live/);
+  await controls(pages[0])
+    .getByRole("button", { name: "Leave", exact: true })
+    .click();
+  await expect(pages[1].locator(".huddle-card")).not.toHaveClass(/live/, {
+    timeout: 15000,
+  });
+  const [ended] = await history();
+  expect(ended.huddleState.activeIds).toEqual([]);
+  expect([...ended.huddleState.participantIds].sort()).toEqual([...ids].sort());
+  await pages[1]
+    .locator(".huddle-card")
+    .getByRole("button", { name: "1 message", exact: true })
+    .click();
+  await expect(pages[1].getByRole("dialog", { name: "Thread" })).toContainText(
+    "Notes from the huddle",
+  );
   console.log(
-    "LiveKit built-in Leave disconnected and restored prejoin screen.",
+    "Leave closed each call, the huddle ended with the last person, and its chat stayed readable.",
+  );
+
+  // A direct message huddle rings until the other person answers or declines.
+  const { conversation: dm } = await api(contexts[0], "/api/dms", {
+    userIds: [ids[1]],
+  });
+  for (const page of pages.slice(0, 2)) await open(page, `/dm/${dm.id}`);
+  const startHuddle = async () => {
+    await pages[0].getByRole("button", { name: "Huddle", exact: true }).click();
+    await pages[0]
+      .getByRole("dialog")
+      .getByRole("button", { name: "Join huddle", exact: true })
+      .click();
+    await expect(controls(pages[0])).toBeVisible({ timeout: 30000 });
+  };
+  await pages[1].evaluate(() => (window.__tones.length = 0));
+  await startHuddle();
+  const incoming = pages[1].locator(".incoming-huddle");
+  await expect(incoming).toContainText("Alice Media");
+  await expect(pages[0].locator(".huddle-call-status")).toHaveText(
+    "Calling Bob Media…",
+  );
+  await expect
+    .poll(() => pages[1].evaluate(() => window.__tones.length), {
+      timeout: 10000,
+    })
+    .toBeGreaterThanOrEqual(8);
+  await incoming.getByRole("button", { name: "Decline", exact: true }).click();
+  await expect(incoming).toHaveCount(0);
+  await expect(pages[0].locator(".huddle-call-status")).toHaveText(
+    "Bob Media declined",
+  );
+  // Calling again once that huddle has ended rings again, and Join answers.
+  await controls(pages[0])
+    .getByRole("button", { name: "Leave", exact: true })
+    .click();
+  await expect
+    .poll(async () => (await history(dm.id)).at(-1)?.huddleState?.endedAt, {
+      timeout: 15000,
+    })
+    .toBeTruthy();
+  await startHuddle();
+  await incoming.getByRole("button", { name: "Join", exact: true }).click();
+  await expect(controls(pages[1])).toBeVisible({ timeout: 30000 });
+  await expect(pages[0].locator(".huddle-call-status")).toHaveCount(0, {
+    timeout: 15000,
+  });
+  await expect
+    .poll(
+      async () => (await service.listParticipants(`omnichat-${dm.id}`)).length,
+      { timeout: 15000 },
+    )
+    .toBe(2);
+  const calls = await history(dm.id);
+  expect(calls.map((m) => m.huddleState.declinedIds)).toEqual([[ids[1]], []]);
+  if (errors.length) throw new Error(`Browser errors: ${errors.join("; ")}`);
+  console.log(
+    "A direct message huddle rang, could be declined, and rang again until answered.",
   );
 } catch (error) {
   if (containerStarted)
