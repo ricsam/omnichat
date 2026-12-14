@@ -371,6 +371,20 @@ summary::-webkit-details-marker {
   margin-top: 10px;
   font-size: 13px;
 }
+.sound-setting {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.sound-setting label {
+  margin: 0;
+  font-weight: 500;
+}
+.sound-setting .text-button {
+  min-height: 34px;
+  font-size: 13px;
+}
 .appearance-options {
   display: flex;
   gap: 4px;

@@ -13,6 +13,7 @@ export interface Config {
   name: string;
   maxUploadBytes: number;
   allowInsecureOidc: boolean;
+  giphyApiKey?: string;
   bootstrap?: { email: string; password: string; name: string };
   livekit?: {
     url: string;
@@ -121,6 +122,7 @@ export function loadConfig(
       "MAX_UPLOAD_BYTES",
     ),
     allowInsecureOidc: !production && env.ALLOW_INSECURE_OIDC === "true",
+    giphyApiKey: env.GIPHY_API_KEY?.trim() || undefined,
     bootstrap:
       env.BOOTSTRAP_ADMIN_EMAIL && env.BOOTSTRAP_ADMIN_PASSWORD
         ? {

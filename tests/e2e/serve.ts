@@ -28,6 +28,7 @@ const child = Bun.spawn(["bun", "backend/index.ts"], {
     BOOTSTRAP_ADMIN_PASSWORD: "test-admin-password-omnichat",
     BOOTSTRAP_ADMIN_NAME: "Alex Morgan",
     WORKSPACE_NAME: "The Common Room",
+    GIPHY_API_KEY: "test-only-giphy-key",
     LIVEKIT_URL: process.env.E2E_LIVEKIT_URL || "",
     LIVEKIT_API_KEY: process.env.E2E_LIVEKIT_API_KEY || "",
     LIVEKIT_API_SECRET: process.env.E2E_LIVEKIT_API_SECRET || "",

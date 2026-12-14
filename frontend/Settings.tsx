@@ -7,7 +7,9 @@ import {
   Monitor,
   Moon,
   Sun,
+  Volume2,
 } from "lucide-react";
+import type { useNotificationSounds } from "./sounds";
 import type { User } from "../shared/types";
 import { api, errorMessage, json } from "./api";
 import { Avatar, ErrorNotice, Modal } from "./ui";
@@ -24,6 +26,7 @@ export default function Settings({
   enterToSend,
   onEnterToSend,
   focusKeyboard,
+  sounds,
   onClose,
   onLogout,
   onUser,
@@ -32,6 +35,7 @@ export default function Settings({
   enterToSend: boolean;
   onEnterToSend: (value: boolean) => void;
   focusKeyboard: boolean;
+  sounds: ReturnType<typeof useNotificationSounds>["settings"];
   onClose: () => void;
   onLogout: () => void;
   onUser: (user: User) => void;
@@ -108,6 +112,37 @@ export default function Settings({
         <p className="muted">
           Press {enterToSend ? "Enter" : "⌘ / Ctrl + Enter"} to send. Use{" "}
           {enterToSend ? "Shift + Enter" : "Enter"} for a new line.
+        </p>
+      </fieldset>
+      <fieldset className="settings-group">
+        <legend>Notification sounds</legend>
+        {(["messages", "huddles"] as const).map((kind) => {
+          const [enabled, change] = sounds[kind];
+          const label = kind === "messages" ? "New messages" : "Huddle starts";
+          return (
+            <div key={kind} className="sound-setting">
+              <label className="checkbox-label">
+                <input
+                  type="checkbox"
+                  checked={enabled}
+                  onChange={(e) => change(e.target.checked)}
+                />
+                {label}
+              </label>
+              <button
+                type="button"
+                className="text-button"
+                aria-label={`Preview ${label.toLowerCase()} sound`}
+                onClick={() => sounds.play(kind)}
+              >
+                <Volume2 size={16} /> Preview
+              </button>
+            </div>
+          );
+        })}
+        <p className="muted">
+          For other people’s activity in this browser. Interact with the page
+          first to enable audio.
         </p>
       </fieldset>
       <fieldset className="settings-group" disabled={busy}>

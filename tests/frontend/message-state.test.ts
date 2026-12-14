@@ -13,6 +13,7 @@ const message = (
   markdown,
   conversationId,
   attachments: [],
+  reactions: [],
   createdAt: new Date(0).toISOString(),
   editedAt: null,
   author: {
@@ -40,6 +41,43 @@ describe("message snapshot/live reconciliation", () => {
         message: message("old"),
       }),
     ).toEqual([message("one")]);
+  });
+  test("replies reflect edits and deletes even when the parent is on a different page", () => {
+    const reply = {
+      ...message("reply"),
+      replyTo: { id: "earlier", authorName: "User", excerpt: "hello" },
+    };
+    const edited = applyMessageEvent([reply], {
+      type: "message.updated",
+      message: message("earlier", "changed"),
+    });
+    expect(edited).toHaveLength(1);
+    expect(edited[0].replyTo?.excerpt).toBe("changed");
+    const reactions = [{ emoji: "🔥", userIds: ["me"] }];
+    const snapshot = reconcileMessages(
+      edited,
+      [
+        {
+          type: "message.reactions",
+          messageId: "reply",
+          conversationId: "channel",
+          reactions,
+        },
+        {
+          type: "message.deleted",
+          messageId: "earlier",
+          conversationId: "channel",
+        },
+        {
+          type: "message.reactions",
+          messageId: "reply",
+          conversationId: "elsewhere",
+          reactions: [],
+        },
+      ],
+      "channel",
+    );
+    expect(snapshot).toEqual([{ ...reply, replyTo: null, reactions }]);
   });
   test("in-flight snapshots cannot resurrect deletes or overwrite live edits/creates", () => {
     const events = [

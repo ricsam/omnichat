@@ -73,7 +73,7 @@ helm upgrade team "$chart" -n chat -f my-values.yaml --reset-values --wait
 
 A Helm rollback does not undo database migrations. Restore a compatible image, volume and application Secret together. The chart marks a generated claim `helm.sh/resource-policy: keep` so it survives uninstall. Retention is not a backup. Set `persistence.existingClaim` to reuse a retained or restored claim; no PVC will be created. The default claim uses `ReadWriteOnce`; `ReadWriteOncePod` is also supported on compatible CSI storage. `persistence.storageClass: null` uses the cluster default; `""` requests no storage class.
 
-## Routing and optional huddles
+## Routing and optional integrations
 
 - Configure DNS, HTTPS redirection and a trusted certificate. Preserve the browser's `Origin` header and stream `/api/events` without buffering or short timeouts. Allow request bodies larger than `app.maxUploadBytes` (25 MiB by default) for multipart overhead.
 - `ingress.tlsAtEdge: true` omits the Ingress TLS section **only** for a trusted HTTPS terminator with a protected internal hop. With `ingress.enabled: false`, route your own HTTPS proxy to the ClusterIP Service (`team-omnichat:80` in this example). The public URL must still use HTTPS.
@@ -85,6 +85,8 @@ livekit:
   url: wss://calls.example.com
   existingSecret: omnichat-livekit
 ```
+
+GIFs are disabled by default. With a build that supports GIPHY, provision a separate Secret (for example `omnichat-giphy`) containing a [GIPHY Web API key](https://developers.giphy.com/docs/api/) under `GIPHY_API_KEY`. Set `secrets.giphy.existingSecret` to its name and optionally `secrets.giphy.key` to a custom key name. Signed-in users can read this browser key. Their browsers send searches and GIF lookups directly to GIPHY and load images from its media hosts. Leave `secrets.giphy.existingSecret` empty to disable these requests.
 
 ConfigMap changes restart the pod. For externally updated Secret contents, increment `secretRevision` and upgrade. This is not a way to rotate `APP_SECRET` safely.
 

@@ -89,12 +89,17 @@ export async function createApp(config: Config, existingStore?: Store) {
       name: config.name,
       maxUploadBytes: config.maxUploadBytes,
       callsEnabled: Boolean(config.livekit),
+      giphyEnabled: Boolean(config.giphyApiKey),
       providers: store
         .providers()
         .filter((p) => p.enabled && p.test_succeeded)
         .map((p) => ({ id: p.id, label: p.label })),
     }),
   );
+  app.get("/api/giphy/config", (c) => {
+    if (!config.giphyApiKey) return fail(503, "GIPHY is not configured");
+    return c.json({ apiKey: config.giphyApiKey });
+  });
   app.post("/api/auth/login", async (c) => {
     rateLimit(
       c,
@@ -198,6 +203,17 @@ export async function createApp(config: Config, existingStore?: Store) {
   app.all("/api/*", (c) => c.json({ error: "API route not found" }, 404));
   app.all("/api", (c) => c.json({ error: "API route not found" }, 404));
 
+  const connectSources = ["'self'"];
+  const imageSources = ["'self'", "data:", "blob:"];
+  if (config.livekit) {
+    const origin = new URL(config.livekit.url).origin;
+    connectSources.push(origin, origin.replace(/^ws/, "http"));
+  }
+  if (config.giphyApiKey) {
+    connectSources.push("https://api.giphy.com");
+    for (const suffix of ["", "0", "1", "2", "3", "4"])
+      imageSources.push(`https://media${suffix}.giphy.com`);
+  }
   app.get("*", async (c) => {
     let pathname: string;
     try {
@@ -240,12 +256,9 @@ export async function createApp(config: Config, existingStore?: Store) {
       file = await safeFile(resolve(root, "index.html"));
     }
     if (!file) return c.text("Frontend is not built. Run bun run build.", 404);
-    const livekitOrigin = config.livekit
-      ? new URL(config.livekit.url).origin
-      : "";
     c.header(
       "Content-Security-Policy",
-      `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self' data:; connect-src 'self' ${livekitOrigin} ${livekitOrigin.replace(/^ws/, "http")}; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`,
+      `default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src ${imageSources.join(" ")}; media-src 'self' blob:; font-src 'self' data:; connect-src ${connectSources.join(" ")}; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`,
     );
     c.header(
       "Cache-Control",

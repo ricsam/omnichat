@@ -101,6 +101,14 @@
             "key": { "$ref": "#/definitions/secretKey" }
           }
         },
+        "giphy": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "existingSecret": { "$ref": "#/definitions/optionalName" },
+            "key": { "$ref": "#/definitions/secretKey" }
+          }
+        },
         "bootstrap": {
           "type": "object",
           "additionalProperties": false,

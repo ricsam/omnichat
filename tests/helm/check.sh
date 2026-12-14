@@ -54,7 +54,11 @@ expect "image: \"ghcr.io/ricsam/omnichat-server:$app_version\"" \
   'runAsNonRoot: true' 'readOnlyRootFilesystem: true' 'automountServiceAccountToken: false' \
   'path: /api/health' 'MAX_UPLOAD_BYTES: "26214400"' 'secretKeyRef:' 'key: "APP_SECRET"' \
   'kind: Ingress' 'secretName: "omnichat-tls"'
-exclude 'kind: Secret' 'storageClassName:' 'BOOTSTRAP_ADMIN_' 'LIVEKIT_'
+exclude 'kind: Secret' 'storageClassName:' 'BOOTSTRAP_ADMIN_' 'LIVEKIT_' 'GIPHY_API_KEY'
+
+render --set secrets.giphy.existingSecret=omnichat-giphy
+expect 'name: GIPHY_API_KEY' 'name: "omnichat-giphy"' 'key: "GIPHY_API_KEY"'
+exclude 'kind: Secret'
 
 # The README's first-install and optional LiveKit snippets form a single values file.
 example=$("$HELM_BIN" show readme "$package" | awk '/^```yaml$/ {yaml=1; next} /^```/ {yaml=0} yaml')

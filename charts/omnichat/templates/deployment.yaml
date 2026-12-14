@@ -83,6 +83,15 @@ spec:
             {{- end }}
             {{- end }}
             {{- end }}
+            {{- with .Values.secrets.giphy }}
+            {{- if .existingSecret }}
+            - name: GIPHY_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .existingSecret | quote }}
+                  key: {{ required "secrets.giphy.key is required" .key | quote }}
+            {{- end }}
+            {{- end }}
             {{- if .Values.livekit.enabled }}
             - name: LIVEKIT_API_KEY
               valueFrom:

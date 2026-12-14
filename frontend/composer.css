@@ -116,6 +116,47 @@
   text-decoration: underline;
 }
 
+.composer-reply,
+.pending-gif {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--oc-secondary);
+}
+.composer-reply {
+  margin-top: 12px;
+  border-left: 3px solid var(--oc-action);
+  background: var(--oc-soft);
+  border-radius: 6px;
+  padding: 6px 6px 6px 10px;
+  font-size: 13px;
+}
+.composer-reply > div {
+  min-width: 0;
+  flex: 1;
+}
+.composer-reply :is(strong, span) {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.composer-reply strong {
+  color: var(--oc-link);
+}
+.pending-gif {
+  align-items: flex-start;
+  margin-bottom: 10px;
+}
+.gif-button span {
+  border: 1.5px solid currentColor;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 14px;
+  border-radius: 4px;
+  padding: 0 2px;
+}
+
 /* Formatting and message actions */
 .composer-toolbar,
 .composer-format-tools,
@@ -442,16 +483,11 @@
   min-height: 0;
 }
 
-/* Fit the full rich toolbar on narrow desktops. */
-@media (min-width: 801px) and (max-width: 900px) {
-  .composer {
-    --tool-size: 28px;
-  }
-  .composer-toolbar {
-    gap: 3px;
-  }
+/* The details pane can make even a desktop chat quite narrow. */
+.composer-wrap {
+  container-type: inline-size;
 }
-@media (max-width: 800px) {
+@container (max-width: 630px) {
   .composer .composer-format-toggle {
     display: inline-flex;
   }
@@ -462,6 +498,8 @@
   .composer-format-toggle[aria-expanded="false"] + .composer-format-tools {
     display: none;
   }
+}
+@media (max-width: 800px) {
   .composer,
   .huddle {
     --tool-size: var(--oc-touch);
@@ -527,8 +565,8 @@
     padding-inline: 8px;
   }
 }
-@media (max-width: 370px) {
-  .composer-mode svg,
+@container (max-width: 430px) {
+  .composer-mode span,
   .composer-format-tools .composer-divider {
     display: none;
   }
@@ -543,6 +581,14 @@
     padding-inline: 8px;
     gap: 4px;
   }
+}
+@container (max-width: 345px) {
+  .composer-send span,
+  .composer-toolbar > .composer-divider {
+    display: none;
+  }
+}
+@media (max-width: 370px) {
   .huddle:not(.huddle-connected) {
     padding: 14px;
   }

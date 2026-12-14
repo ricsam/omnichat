@@ -91,6 +91,10 @@ test("upgrading a pre-portrait store preserves accounts and leaves old uploads d
     const { db } = f.runtime.store;
     // Reproduce the original unversioned schema with an existing user and upload.
     db.exec(`
+      DROP TABLE huddle_starts;
+      DROP TABLE reactions;
+      DROP TABLE message_replies;
+      ALTER TABLE messages DROP COLUMN giphy_id;
       ALTER TABLE users DROP COLUMN portrait;
       ALTER TABLE attachments DROP COLUMN preview_width;
       ALTER TABLE attachments DROP COLUMN preview_height;

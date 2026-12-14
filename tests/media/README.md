@@ -13,6 +13,7 @@ The script starts a uniquely named `livekit/livekit-server:v1.9.9` Docker contai
 
 Three distinct real accounts join through the built app's Huddle UI. No token/media endpoint is mocked. Synthetic Chromium devices produce real WebRTC media through LiveKit. Checks cover:
 
+- No chat notice for token issuance. One notice after three joins; both recipients play the huddle chime and open the huddle from the notice.
 - Microphone/camera initially off in the prejoin screen.
 - Three room members each publish audio and video.
 - Every member receives audio/video from **both** others, with positive RTP byte counts and decoded video frames from `RTCPeerConnection.getStats()`.

@@ -15,11 +15,13 @@ import type {
   RealtimeEvent,
   User,
 } from "../shared/types";
+import { replyPreview } from "../shared/replies";
 import { api, ApiError, errorMessage, json } from "./api";
 import { Brand, ErrorNotice, useMedia } from "./ui";
 import Login from "./Login";
 import Settings from "./Settings";
 import { usePreference } from "./usePreference";
+import { useNotificationSounds } from "./sounds";
 import Navigation, { displayName, type NavDialog } from "./Navigation";
 import { Details, MembersDialog } from "./Details";
 import ChatHeader from "./ChatHeader";
@@ -27,6 +29,7 @@ import MessageRow from "./MessageRow";
 import CreateConversation from "./CreateConversation";
 import {
   applyMessageEvent,
+  eventConversation,
   reconcileMessages,
   type MessageEvent,
 } from "./message-state";
@@ -109,6 +112,7 @@ function Workspace({
   const [users, setUsers] = useState<User[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Message[]>([]);
+  const [replyId, setReplyId] = useState<string>();
   const [loading, setLoading] = useState(true);
   const [hasMore, setHasMore] = useState(false);
   const [olderBusy, setOlderBusy] = useState(false);
@@ -118,6 +122,7 @@ function Workspace({
     [users],
   );
   const user = people.get(initialUser.id) ?? initialUser;
+  const { notify, settings: sounds } = useNotificationSounds(user.id);
   const [dialog, setDialog] = useState<
     NavDialog | "members" | "keyboard" | null
   >(null);
@@ -142,6 +147,13 @@ function Workspace({
   joinedRef.current = Boolean(selection?.joined);
   const messageGeneration = useRef(0);
   const inFlightEvents = useRef<MessageEvent[] | null>(null);
+  const olderEvents = useRef<MessageEvent[] | null>(null);
+  const receive = useCallback((data: MessageEvent) => {
+    if (eventConversation(data) !== selectedRef.current) return;
+    inFlightEvents.current?.push(data);
+    if (data.type !== "message.created") olderEvents.current?.push(data);
+    setMessages((list) => applyMessageEvent(list, data));
+  }, []);
   const loadConversations = useCallback(async () => {
     const [a, b] = await Promise.all([
       api<{ conversations: Conversation[] }>("/conversations"),
@@ -192,6 +204,7 @@ function Workspace({
   }, [loadConversations]);
   useEffect(() => {
     setMessages([]);
+    setReplyId(undefined);
     setHasMore(false);
     setSheet(false);
     setError("");
@@ -211,13 +224,8 @@ function Workspace({
       } else if (data.type === "conversations.changed")
         void loadConversations().catch(() => {});
       else {
-        inFlightEvents.current?.push(data);
-        const id =
-          data.type === "message.deleted"
-            ? data.conversationId
-            : data.message.conversationId;
-        if (id === selectedRef.current)
-          setMessages((list) => applyMessageEvent(list, data));
+        if (data.type === "message.created") notify(data.message);
+        receive(data);
       }
     };
     events.onerror = () => {
@@ -227,7 +235,7 @@ function Workspace({
       });
     };
     return () => events.close();
-  }, [loadConversations, loadMessages, onLogout]);
+  }, [loadConversations, loadMessages, onLogout, receive]);
   useEffect(() => {
     if (shouldScroll.current)
       bottom.current?.scrollIntoView({ behavior: "instant" });
@@ -246,14 +254,26 @@ function Workspace({
     setSelectedId(id);
     setMobileOpen(false);
   }
-  async function send(markdown: string, attachmentIds: string[]) {
+  function openHuddle() {
+    if (selection)
+      setCall({
+        id: selection.id,
+        title: selection.kind === "channel" ? `#${title}` : title,
+      });
+  }
+  async function send(
+    markdown: string,
+    attachmentIds: string[],
+    giphyId?: string,
+  ) {
     const id = selectedId;
     if (!id) return;
     const result = await api<{ message: Message }>(
       `/conversations/${id}/messages`,
-      json("POST", { markdown, attachmentIds }),
+      json("POST", { markdown, attachmentIds, replyToId: replyId, giphyId }),
     );
     if (selectedRef.current === id) {
+      setReplyId((current) => (current === replyId ? undefined : current));
       shouldScroll.current = true;
       setMessages((list) =>
         list.some((m) => m.id === result.message.id)
@@ -266,15 +286,22 @@ function Workspace({
     if (!selectedId || !messages[0]) return;
     setOlderBusy(true);
     const id = selectedId;
+    const generation = messageGeneration.current;
+    const pending: MessageEvent[] = [];
+    olderEvents.current = pending;
     const oldHeight = scrollRef.current?.scrollHeight || 0;
     try {
       const result = await api<{ messages: Message[]; hasMore: boolean }>(
         `/conversations/${id}/messages?before=${messages[0].id}`,
       );
-      if (selectedRef.current === id) {
+      if (
+        selectedRef.current === id &&
+        generation === messageGeneration.current
+      ) {
         shouldScroll.current = false;
+        const page = reconcileMessages(result.messages, pending, id);
         setMessages((list) => [
-          ...result.messages.filter((m) => !list.some((x) => x.id === m.id)),
+          ...page.filter((m) => !list.some((x) => x.id === m.id)),
           ...list,
         ]);
         setHasMore(result.hasMore);
@@ -287,12 +314,16 @@ function Workspace({
     } catch (e) {
       setError(errorMessage(e));
     } finally {
+      olderEvents.current = null;
       setOlderBusy(false);
     }
   }
   const visibleMessages = selection?.joined
     ? messages.filter((message) => message.conversationId === selectedId)
     : [];
+  const original = replyId
+    ? visibleMessages.find((m) => m.id === replyId)
+    : undefined;
   const panelOpen = Boolean(
     selection?.joined && (wide ? panels[selection.kind] : sheet),
   );
@@ -330,13 +361,7 @@ function Workspace({
           self={user.id}
           openMembers={() => setDialog("members")}
           callsEnabled={config.callsEnabled}
-          joinCall={() => {
-            if (selection)
-              setCall({
-                id: selection.id,
-                title: selection.kind === "channel" ? `#${title}` : title,
-              });
-          }}
+          joinCall={openHuddle}
           detailsOpen={panelOpen}
           toggleDetails={() => updatePanel(!panelOpen)}
         />
@@ -444,21 +469,35 @@ function Workspace({
                         </div>
                       )}
                       <MessageRow
-                        author={people.get(message.author.id)}
+                        people={people}
                         message={message}
+                        giphyEnabled={config.giphyEnabled}
+                        openHuddle={
+                          config.callsEnabled ? openHuddle : undefined
+                        }
+                        onReply={() => setReplyId(message.id)}
+                        onReacted={(reactions) => {
+                          // An SSE echo or a newer reaction can beat this response.
+                          setMessages((list) =>
+                            list.map((m) =>
+                              m.id === message.id &&
+                              m.reactions === message.reactions
+                                ? { ...m, reactions }
+                                : m,
+                            ),
+                          );
+                        }}
                         user={user}
                         onError={setError}
                         onUpdated={(updated) =>
-                          setMessages((list) =>
-                            list.map((m) =>
-                              m.id === updated.id ? updated : m,
-                            ),
-                          )
+                          receive({ type: "message.updated", message: updated })
                         }
                         onDeleted={() =>
-                          setMessages((list) =>
-                            list.filter((m) => m.id !== message.id),
-                          )
+                          receive({
+                            type: "message.deleted",
+                            messageId: message.id,
+                            conversationId: message.conversationId,
+                          })
                         }
                       />
                     </div>
@@ -472,6 +511,15 @@ function Workspace({
                       conversationId={selection.id}
                       onSend={send}
                       enterToSend={enterToSend}
+                      giphyEnabled={config.giphyEnabled}
+                      replyTo={
+                        replyId
+                          ? original
+                            ? replyPreview(original)
+                            : null
+                          : undefined
+                      }
+                      cancelReply={() => setReplyId(undefined)}
                       maxUploadBytes={config.maxUploadBytes}
                     />
                     <div className="composer-footnote">
@@ -560,6 +608,7 @@ function Workspace({
       )}
       {(dialog === "account" || dialog === "keyboard") && (
         <Settings
+          sounds={sounds}
           focusKeyboard={dialog === "keyboard"}
           enterToSend={enterToSend}
           onEnterToSend={setEnterToSend}

@@ -5,10 +5,12 @@ import type {
   Attachment,
   Conversation,
   Message,
+  Reaction,
   OidcProvider,
   User,
 } from "../shared/types";
 import type { Config } from "./config";
+import { replyPreview } from "../shared/replies";
 
 export interface UserRow {
   id: string;
@@ -46,6 +48,7 @@ export interface MessageRow {
   conversation_id: string;
   author_id: string;
   markdown: string;
+  giphy_id: string | null;
   created_at: string;
   edited_at: string | null;
   seq: number;
@@ -180,6 +183,25 @@ export class Store {
           ALTER TABLE attachments ADD COLUMN preview_height INTEGER;
           PRAGMA user_version=1;
         `);
+      if (version < 2)
+        this.db.exec(`
+          ALTER TABLE messages ADD COLUMN giphy_id TEXT;
+          CREATE TABLE message_replies (
+            message_id TEXT PRIMARY KEY REFERENCES messages(id) ON DELETE CASCADE,
+            parent_id TEXT REFERENCES messages(id) ON DELETE SET NULL
+          );
+          CREATE INDEX replies_parent ON message_replies(parent_id);
+          CREATE TABLE reactions (
+            message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+            emoji TEXT NOT NULL, user_id TEXT NOT NULL REFERENCES users(id),
+            PRIMARY KEY(message_id, emoji, user_id)
+          );
+          CREATE TABLE huddle_starts (
+            room_sid TEXT PRIMARY KEY,
+            message_id TEXT UNIQUE REFERENCES messages(id) ON DELETE SET NULL
+          );
+          PRAGMA user_version=2;
+        `);
     })();
   }
   close() {
@@ -279,12 +301,52 @@ export class Store {
       .query<AttachmentRow, [string]>("SELECT * FROM attachments WHERE id=?")
       .get(attachmentId);
   }
-  message(m: MessageRow): Message {
+  reactions(messageId: string): Reaction[] {
+    const groups = new Map<string, string[]>();
+    const rows = this.db
+      .query<{ emoji: string; user_id: string }, [string]>(
+        "SELECT emoji,user_id FROM reactions WHERE message_id=? ORDER BY rowid",
+      )
+      .all(messageId);
+    for (const { emoji, user_id } of rows) {
+      const users = groups.get(emoji);
+      if (users) users.push(user_id);
+      else groups.set(emoji, [user_id]);
+    }
+    return Array.from(groups, ([emoji, userIds]) => ({ emoji, userIds }));
+  }
+  isHuddle(messageId: string) {
+    return Boolean(
+      this.db
+        .query("SELECT 1 FROM huddle_starts WHERE message_id=?")
+        .get(messageId),
+    );
+  }
+  private content(m: MessageRow) {
     return {
       id: m.id,
-      conversationId: m.conversation_id,
       author: publicUser(this.getUser(m.author_id)!),
       markdown: m.markdown,
+      giphyId: m.giphy_id ?? undefined,
+      huddle: this.isHuddle(m.id) || undefined,
+    };
+  }
+  message(m: MessageRow): Message {
+    const reply = this.db
+      .query<{ parent_id: string | null }, [string]>(
+        "SELECT parent_id FROM message_replies WHERE message_id=?",
+      )
+      .get(m.id);
+    const parent = reply?.parent_id ? this.getMessage(reply.parent_id) : null;
+    return {
+      ...this.content(m),
+      conversationId: m.conversation_id,
+      reactions: this.reactions(m.id),
+      replyTo: !reply
+        ? undefined
+        : parent?.conversation_id === m.conversation_id
+          ? replyPreview(this.content(parent))
+          : null,
       attachments: this.db
         .query<AttachmentRow, [string]>(
           "SELECT * FROM attachments WHERE message_id=? ORDER BY created_at,id",

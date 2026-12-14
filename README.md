@@ -35,10 +35,12 @@ Remove the bootstrap Secret reference after first sign-in and upgrade again. Per
 - Public and private channels, direct and group messages, persistent history, and live updates.
 - Markdown messages with a Lexical visual editor, formatting shortcuts, and raw Markdown mode. Source that cannot round-trip safely stays in raw mode. Click the send shortcut or open **Settings → Keyboard** to switch from ⌘ / Ctrl + Enter to Enter for this account in this browser. Shift + Enter always inserts a new line.
 - Member-only file downloads, authenticated raster previews and a recent-files list drawn from the open conversation’s loaded history.
-- Message editing/deletion and older-message pagination.
+- Inline replies with a preview of the original, searchable emoji and shared reaction counts. Edit or delete messages and load earlier history.
+- Optional [GIPHY search and inline GIFs](docs/deployment.md#optional-gifs-via-giphy). Off by default. Set `GIPHY_API_KEY` to a dedicated browser key to enable direct third-party requests.
 - Local administrator bootstrap, user creation, role changes, suspension, and password resets.
 - Runtime-configurable OpenID Connect: encrypted client secrets, discovery validation before activation, authorization-code + PKCE + nonce/state, and explicit opt-in provisioning. Local admin login remains available.
-- Browser voice/video/group huddles and screen sharing through a **separately deployed, self-hosted LiveKit SFU**. Mic/camera are off until deliberately enabled; screen sharing uses the browser picker.
+- Browser voice/video/group huddles and screen sharing through a **separately deployed, self-hosted LiveKit SFU**. Mic/camera are off until deliberately enabled; screen sharing uses the browser picker. Each new huddle posts one notice in its channel or DM after LiveKit confirms a connection.
+- Separate incoming message and huddle chimes in **Settings → Notification sounds**. Sounds need an open tab and may require a click or keypress first.
 - Responsive desktop/mobile web UI. Open **Settings → Appearance** for Light, Dark or System. This preference stays in the browser. Choose a workspace-visible portrait or keep your initials.
 - Non-root container and Helm chart with persistent storage, TLS ingress, existing Secret references, and probes.
 
@@ -98,6 +100,6 @@ Browser tests create a fresh isolated database and test-only accounts, exercise 
 
 ## Release boundaries
 
-Not yet included: threads/reactions, unread counts or notifications, full-text search, channel lifecycle/member management after creation, invites/email delivery, S3 storage, quotas/antivirus, audit UI, retention policies, multi-workspace tenancy, or high availability. The search box filters conversations, not message history. Huddles are join-on-demand rather than Slack's active-call roster/ringing model. Existing media sessions are not automatically terminated by account suspension (see security notes).
+Not yet included: separate thread views, unread counts, push notifications, full-text search, channel lifecycle/member management after creation, invites/email delivery, S3 storage, quotas/antivirus, audit UI, retention policies, multi-workspace tenancy, or high availability. The search box filters conversations, not message history. Huddles are join-on-demand rather than Slack's active-call roster/ringing model. Existing media sessions are not automatically terminated by account suspension (see security notes).
 
-No hosted service, telemetry, cloud account, or commercial LiveKit subscription is required. Omnichat is licensed under the [GNU Affero General Public License v3.0 only](LICENSE). Keep notices when redistributing, and provide corresponding source to users of modified network versions. Bundled fonts have [SIL Open Font Licenses](public/fonts/); see also the [Lucide notices](public/Lucide-LICENSE.txt).
+No hosted service, telemetry, cloud account, or commercial LiveKit subscription is required. Omnichat is licensed under the [GNU Affero General Public License v3.0 only](LICENSE). Keep notices when redistributing, and provide corresponding source to users of modified network versions. Bundled fonts have [SIL Open Font Licenses](public/fonts/); see also the [Lucide notices](public/Lucide-LICENSE.txt) and [Unicode emoji data license](public/unicode-emoji-json-LICENSE.txt). GIPHY attribution marks are provided by [GIPHY](https://developers.giphy.com/docs/api/).

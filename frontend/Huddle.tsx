@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import type { User } from "../shared/types";
 import { Avatar } from "./ui";
+import { api, ApiError } from "./api";
 
 interface HuddleProps {
   conversationId: string;
@@ -91,6 +92,26 @@ function HuddleSession({ conversationId, title, user, onLeave }: HuddleProps) {
     }
   }
 
+  async function announce() {
+    const abort = controller.current!;
+    // The control plane can take a moment to see a newly connected browser.
+    for (const delay of [0, 500, 1500]) {
+      if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+      if (!alive.current || abort.signal.aborted) return;
+      try {
+        await api(`/conversations/${conversationId}/call/connected`, {
+          method: "POST",
+          signal: abort.signal,
+        });
+        return;
+      } catch (e) {
+        if (e instanceof ApiError && ![409, 503].includes(e.status)) break;
+      }
+    }
+    if (alive.current && !abort.signal.aborted)
+      setError("Connected, but the huddle couldn't be announced in chat.");
+  }
+
   function leave() {
     alive.current = false;
     controller.current?.abort();
@@ -145,7 +166,9 @@ function HuddleSession({ conversationId, title, user, onLeave }: HuddleProps) {
           video={camera}
           data-lk-theme="default"
           className="huddle-room"
+          onConnected={() => void announce()}
           onDisconnected={() => {
+            controller.current?.abort();
             if (alive.current) {
               setConnection(null);
               setError(

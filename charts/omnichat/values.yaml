@@ -29,6 +29,10 @@ secrets:
     emailKey: BOOTSTRAP_ADMIN_EMAIL
     passwordKey: BOOTSTRAP_ADMIN_PASSWORD
     nameKey: ""
+  # Optional Web API key. Signed-in browsers use it to contact GIPHY directly.
+  giphy:
+    existingSecret: ""
+    key: GIPHY_API_KEY
 
 # Connect to a separate LiveKit server. The URL must be reachable by browsers.
 livekit:

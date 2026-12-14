@@ -34,6 +34,8 @@ import {
   $getRoot,
   $getSelection,
   $isRangeSelection,
+  $setSelection,
+  type RangeSelection,
   createEditor,
   FORMAT_TEXT_COMMAND,
   CLEAR_HISTORY_COMMAND,
@@ -48,16 +50,27 @@ import {
   Link2,
   Quote,
   Paperclip,
+  Reply,
   X,
   SendHorizontal,
   SquareM,
   Type,
   LoaderCircle,
 } from "lucide-react";
-import type { Attachment } from "../shared/types";
+import type { Attachment, ReplyPreview } from "../shared/types";
+import EmojiButton from "./EmojiButton";
+import { GiphyPicker, GiphyImage } from "./Giphy";
+import { createPortal } from "react-dom";
 
 interface ComposerProps {
-  onSend: (markdown: string, attachmentIds: string[]) => Promise<void>;
+  onSend: (
+    markdown: string,
+    attachmentIds: string[],
+    giphyId?: string,
+  ) => Promise<void>;
+  giphyEnabled: boolean;
+  replyTo?: ReplyPreview | null;
+  cancelReply: () => void;
   conversationId: string;
   enterToSend: boolean;
   disabled?: boolean;
@@ -111,6 +124,9 @@ function ComposerEditor({
   onSend,
   conversationId,
   enterToSend,
+  giphyEnabled,
+  replyTo,
+  cancelReply,
   disabled = false,
   maxUploadBytes,
 }: ComposerProps) {
@@ -119,6 +135,10 @@ function ComposerEditor({
   const [markdown, setMarkdown] = useState("");
   const [raw, setRaw] = useState("");
   const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [gifPicker, setGifPicker] = useState(false);
+  const [gif, setGif] = useState<string>();
+  const rawInput = useRef<HTMLTextAreaElement>(null);
+  const insertionPoint = useRef<RangeSelection | null>(null);
   const [error, setError] = useState<{ message: string; retry?: boolean }>();
   const [sending, setSending] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -129,7 +149,10 @@ function ComposerEditor({
   const locked = disabled || sending || uploading;
   const canSend =
     !locked &&
-    (!!(mode === "raw" ? raw : markdown).trim() || attachments.length > 0);
+    replyTo !== null &&
+    (!!(mode === "raw" ? raw : markdown).trim() ||
+      attachments.length > 0 ||
+      !!gif);
 
   useEffect(() => {
     alive.current = true;
@@ -141,6 +164,43 @@ function ComposerEditor({
   useEffect(() => {
     editor.setEditable(!locked && mode === "rich");
   }, [editor, locked, mode]);
+  useEffect(() => {
+    if (!replyTo) return;
+    if (mode === "raw") rawInput.current?.focus();
+    else editor.focus();
+  }, [replyTo?.id, mode, editor]);
+
+  function rememberSelection() {
+    editor.getEditorState().read(() => {
+      const selection = $getSelection();
+      insertionPoint.current = $isRangeSelection(selection)
+        ? selection.clone()
+        : null;
+    });
+  }
+  function insertEmoji(emoji: string) {
+    // Wait for the picker to restore focus before restoring the caret.
+    requestAnimationFrame(() => {
+      if (!alive.current || busy.current) return;
+      if (mode === "raw") {
+        const field = rawInput.current!;
+        field.focus();
+        field.setRangeText(
+          emoji,
+          field.selectionStart,
+          field.selectionEnd,
+          "end",
+        );
+        setRaw(field.value);
+      } else {
+        editor.update(() => {
+          const selection = insertionPoint.current ?? $getRoot().selectEnd();
+          $setSelection(selection);
+          selection.insertText(emoji);
+        });
+      }
+    });
+  }
   const readMarkdown = () =>
     editor.getEditorState().read(() => $convertToMarkdownString(TRANSFORMERS));
 
@@ -194,9 +254,9 @@ function ComposerEditor({
   }
 
   async function send() {
-    if (disabled || busy.current) return;
+    if (disabled || busy.current || replyTo === null) return;
     const text = mode === "raw" ? raw : readMarkdown();
-    if (!text.trim() && attachments.length === 0) return;
+    if (!text.trim() && attachments.length === 0 && !gif) return;
     busy.current = true;
     setSending(true);
     setError(undefined);
@@ -204,6 +264,7 @@ function ComposerEditor({
       await onSend(
         text,
         attachments.map((file) => file.id),
+        gif,
       );
       if (!alive.current) return;
       editor.update(() => $getRoot().clear(), { discrete: true });
@@ -211,6 +272,7 @@ function ComposerEditor({
       setRaw("");
       setMarkdown("");
       setAttachments([]);
+      setGif(undefined);
     } catch (error) {
       if (alive.current) setError({ message: message(error), retry: true });
     } finally {
@@ -307,6 +369,29 @@ function ComposerEditor({
 
   return (
     <section className="composer" aria-label="Message composer">
+      {replyTo !== undefined && (
+        <div className="composer-reply">
+          <Reply size={16} />
+          {replyTo ? (
+            <div>
+              <strong>Replying to {replyTo.authorName}</strong>
+              <span>{replyTo.excerpt}</span>
+            </div>
+          ) : (
+            <div role="alert">
+              Original unavailable. Cancel reply to send separately.
+            </div>
+          )}
+          <button
+            type="button"
+            aria-label="Cancel reply"
+            disabled={sending}
+            onClick={cancelReply}
+          >
+            <X size={17} />
+          </button>
+        </div>
+      )}
       <div className="composer-editor-wrap" hidden={mode !== "rich"}>
         <RichTextPlugin
           contentEditable={
@@ -326,6 +411,7 @@ function ComposerEditor({
       </div>
       {mode === "raw" && (
         <textarea
+          ref={rawInput}
           className="composer-raw"
           onKeyDownCapture={handleShortcut}
           rows={1}
@@ -346,6 +432,24 @@ function ComposerEditor({
           state.read(() => setMarkdown($convertToMarkdownString(TRANSFORMERS)))
         }
       />
+      {gifPicker &&
+        createPortal(
+          <GiphyPicker onPick={setGif} onClose={() => setGifPicker(false)} />,
+          document.body,
+        )}
+      {gif && (
+        <div className="pending-gif">
+          <GiphyImage id={gif} />
+          <button
+            type="button"
+            aria-label="Remove GIF"
+            disabled={locked}
+            onClick={() => setGif(undefined)}
+          >
+            <X size={16} />
+          </button>
+        </div>
+      )}
       {attachments.length > 0 && (
         <ul className="composer-attachments" aria-label="Pending attachments">
           {attachments.map((file) => (
@@ -406,6 +510,24 @@ function ComposerEditor({
         >
           <Paperclip size={19} />
         </button>
+        <EmojiButton
+          disabled={locked}
+          onOpen={rememberSelection}
+          onPick={insertEmoji}
+        />
+        {giphyEnabled && (
+          <button
+            type="button"
+            className="gif-button"
+            disabled={locked}
+            title="Choose a GIF"
+            aria-label="Choose a GIF"
+            aria-haspopup="dialog"
+            onClick={() => setGifPicker(true)}
+          >
+            <span>GIF</span>
+          </button>
+        )}
         <span className="composer-divider" />
         {mode === "rich" ? (
           <FormattingTools disabled={locked} onLink={addLink} />
@@ -424,10 +546,11 @@ function ComposerEditor({
           }
         >
           {mode === "rich" ? <SquareM size={17} /> : <Type size={16} />}
-          {mode === "rich" ? "Markdown" : "Visual editor"}
+          <span>{mode === "rich" ? "Markdown" : "Visual editor"}</span>
         </button>
         <button
           className="composer-send"
+          aria-label={sending ? "Sending…" : "Send"}
           type="button"
           aria-keyshortcuts={
             enterToSend

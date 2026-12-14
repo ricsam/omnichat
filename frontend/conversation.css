@@ -80,6 +80,61 @@
   opacity: 1;
   pointer-events: auto;
 }
+.message-reactions,
+.huddle-notice,
+.reply-preview {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+.reply-preview {
+  flex-wrap: nowrap;
+  max-width: 62ch;
+  background: var(--oc-soft);
+  border-left: 3px solid var(--oc-action);
+  border-radius: 6px;
+  padding: 5px 9px;
+  color: var(--oc-secondary);
+  font-size: 13px;
+}
+.reply-preview span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.reply-preview strong {
+  margin-right: 4px;
+}
+.huddle-notice {
+  gap: 9px;
+  color: var(--oc-link);
+  font-weight: 580;
+}
+.message-reactions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  font-size: 13px;
+  font-weight: 630;
+  min-height: 30px;
+  border-radius: 20px;
+  border: 1px solid transparent;
+  background: var(--oc-soft);
+}
+.message-reactions button span {
+  font-size: 16px;
+}
+.message-reactions button[aria-pressed="true"] {
+  color: var(--oc-link);
+  border-color: var(--oc-action);
+  background: var(--oc-selected);
+}
+.message-reactions button:hover {
+  border-color: var(--oc-control);
+}
 .message-edit textarea {
   min-height: 88px;
   margin: 9px 0 6px;
@@ -364,17 +419,28 @@
 .older-messages:hover {
   text-decoration: underline;
 }
-@media (hover: none) {
+@media (hover: none), (max-width: 800px) {
+  .message-heading {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 5px;
+  }
   .message-actions {
-    top: -10px;
+    position: static;
+    margin-block: -7px;
     opacity: 1;
     pointer-events: auto;
     box-shadow: none;
     border: 0;
     background: transparent;
   }
+  .message-actions .icon-button {
+    width: 36px;
+    height: 36px;
+  }
   .message-meta {
-    padding-right: 84px;
+    min-width: 0;
     flex-wrap: wrap;
     column-gap: 5px;
     row-gap: 0;

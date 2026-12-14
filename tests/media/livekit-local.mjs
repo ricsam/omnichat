@@ -155,6 +155,12 @@ try {
     contexts.push(context);
     await context.addInitScript(() => {
       window.__mediaConnections = [];
+      window.__tones = [];
+      const start = OscillatorNode.prototype.start;
+      OscillatorNode.prototype.start = function (time) {
+        window.__tones.push(this.frequency.value);
+        start.call(this, time);
+      };
       const Original = window.RTCPeerConnection;
       window.RTCPeerConnection = class extends Original {
         constructor(...args) {
@@ -202,6 +208,15 @@ try {
     `/api/conversations/${conversation.id}/call`,
     {},
   );
+  const history = async () =>
+    (
+      await (
+        await contexts[0].request.get(
+          `${origin}/api/conversations/${conversation.id}/messages`,
+        )
+      ).json()
+    ).messages;
+  expect(await history()).toEqual([]); // a token request alone is not a huddle
   const service = new RoomServiceClient(
     `http://127.0.0.1:${ports.signal}`,
     key,
@@ -212,7 +227,22 @@ try {
     pages.push(page);
     page.on("pageerror", (e) => errors.push(e.message));
     await page.goto(origin);
-    await page.getByRole("button", { name: "Huddle", exact: true }).click();
+    await page.getByText("Connected", { exact: true }).waitFor();
+    await page.getByRole("textbox", { name: "Message", exact: true }).click();
+  }
+  for (const page of pages) {
+    if (page !== pages[0]) {
+      await expect(page.locator(".huddle-notice")).toBeVisible();
+      expect(await page.evaluate(() => window.__tones)).toEqual([
+        523, 659, 784, 1047,
+      ]);
+    }
+    await page
+      .getByRole("button", {
+        name: page === pages[0] ? "Huddle" : "Open huddle",
+        exact: true,
+      })
+      .click();
     await expect(
       page.getByRole("button", { name: "Microphone off", exact: true }),
     ).toHaveAttribute("aria-pressed", "false");
@@ -229,6 +259,9 @@ try {
     await expect(page.locator(".lk-control-bar")).toBeVisible({
       timeout: 30000,
     });
+    await expect(page.locator(".huddle-notice")).toHaveCount(1, {
+      timeout: 10000,
+    });
   }
   await expect
     .poll(
@@ -239,6 +272,13 @@ try {
       { timeout: 30000 },
     )
     .toBe(3);
+  const notices = await history();
+  expect(notices).toHaveLength(1);
+  expect(notices[0].huddle).toBe(true);
+  expect(notices[0].author.email).toBe("alice@example.test");
+  console.log(
+    "One huddle notice after three real LiveKit joins, with a single chime for each recipient.",
+  );
   async function stats(page) {
     return page.evaluate(async () => {
       const result = [];

@@ -1,6 +1,10 @@
 import type { Hono } from "hono";
 import { z } from "zod";
-import { AccessToken } from "livekit-server-sdk";
+import {
+  AccessToken,
+  ParticipantInfo_State,
+  RoomServiceClient,
+} from "livekit-server-sdk";
 import { chmodSync } from "node:fs";
 import { makePreview } from "./previews";
 import { type Config } from "./config";
@@ -24,6 +28,13 @@ import {
 } from "./security";
 import { idSchema, json, markdownSchema, nameSchema } from "./validation";
 import { type RealtimeHub } from "./events";
+
+// Bun's Unicode string property covers one full emoji, including ZWJ sequences,
+// flags and skin tone modifiers. It excludes arbitrary text and multiple emoji.
+const emojiSchema = z
+  .string()
+  .max(32)
+  .regex(new RegExp("^\\p{RGI_Emoji}$", "v"));
 
 export function registerConversations(
   app: Hono<AppEnv>,
@@ -208,15 +219,31 @@ export function registerConversations(
         .object({
           markdown: markdownSchema,
           attachmentIds: z.array(idSchema).max(10).optional(),
+          replyToId: idSchema.optional(),
+          giphyId: z
+            .string()
+            .regex(/^[A-Za-z0-9]{1,64}$/)
+            .optional(),
         })
         .strict(),
     );
-    if (!input.markdown.trim() && !input.attachmentIds?.length)
-      return fail(400, "Message must contain text or attachments");
+    if (input.giphyId && !config.giphyApiKey)
+      return fail(400, "GIPHY is not configured");
+    if (
+      !input.markdown.trim() &&
+      !input.attachmentIds?.length &&
+      !input.giphyId
+    )
+      return fail(400, "Message must contain text, a GIF or attachments");
     const attachmentIds = [...new Set(input.attachmentIds ?? [])];
     const messageId = id();
     store.db.transaction(() => {
       member(c, conversation.id);
+      if (
+        input.replyToId &&
+        store.getMessage(input.replyToId)?.conversation_id !== conversation.id
+      )
+        return fail(400, "Original message is unavailable");
       for (const attachmentId of attachmentIds) {
         const attachment = store.getAttachment(attachmentId);
         if (
@@ -229,7 +256,7 @@ export function registerConversations(
       }
       store.db
         .query(
-          "INSERT INTO messages(id,conversation_id,author_id,markdown,created_at) VALUES(?,?,?,?,?)",
+          "INSERT INTO messages(id,conversation_id,author_id,markdown,created_at,giphy_id) VALUES(?,?,?,?,?,?)",
         )
         .run(
           messageId,
@@ -237,7 +264,14 @@ export function registerConversations(
           c.get("user").id,
           input.markdown,
           nowIso(),
+          input.giphyId ?? null,
         );
+      if (input.replyToId)
+        store.db
+          .query(
+            "INSERT INTO message_replies(message_id,parent_id) VALUES(?,?)",
+          )
+          .run(messageId, input.replyToId);
       for (const attachmentId of attachmentIds)
         store.db
           .query("UPDATE attachments SET message_id=? WHERE id=?")
@@ -246,6 +280,43 @@ export function registerConversations(
     const message = store.message(store.getMessage(messageId)!);
     hub.emit({ type: "message.created", message }, conversation.id);
     return c.json({ message }, 201);
+  });
+  app.on(["PUT", "DELETE"], "/api/messages/:id/reactions", async (c) => {
+    const userId = c.get("user").id;
+    rateLimit(c, limiter, `reactions:${userId}`, 120, 60_000);
+    const { emoji } = await json(c, z.object({ emoji: emojiSchema }).strict());
+    const message = store.getMessage(c.req.param("id"));
+    if (!message) return fail(404, "Message not found");
+    member(c, message.conversation_id);
+    const add = c.req.method === "PUT";
+    if (add) {
+      const existing = store.db
+        .query<{ emoji: string }, [string, string]>(
+          "SELECT emoji FROM reactions WHERE message_id=? AND user_id=?",
+        )
+        .all(message.id, userId);
+      if (existing.length >= 20 && !existing.some((row) => row.emoji === emoji))
+        return fail(400, "You can add up to 20 reactions per message");
+    }
+    const { changes } = store.db
+      .query(
+        add
+          ? "INSERT OR IGNORE INTO reactions(message_id,emoji,user_id) VALUES(?,?,?)"
+          : "DELETE FROM reactions WHERE message_id=? AND emoji=? AND user_id=?",
+      )
+      .run(message.id, emoji, userId);
+    const reactions = store.reactions(message.id);
+    if (changes)
+      hub.emit(
+        {
+          type: "message.reactions",
+          conversationId: message.conversation_id,
+          messageId: message.id,
+          reactions,
+        },
+        message.conversation_id,
+      );
+    return c.json({ reactions });
   });
   app.patch("/api/messages/:id", async (c) => {
     const input = await json(
@@ -257,8 +328,14 @@ export function registerConversations(
     member(c, message.conversation_id);
     if (message.author_id !== c.get("user").id)
       return fail(403, "Only the author may edit this message");
-    if (!input.markdown.trim() && !store.message(message).attachments.length)
-      return fail(400, "Message must contain text or attachments");
+    if (store.isHuddle(message.id))
+      return fail(403, "Huddle notices cannot be edited");
+    if (
+      !input.markdown.trim() &&
+      !message.giphy_id &&
+      !store.message(message).attachments.length
+    )
+      return fail(400, "Message must contain text, a GIF or attachments");
     store.db
       .query("UPDATE messages SET markdown=?,edited_at=? WHERE id=?")
       .run(input.markdown, nowIso(), message.id);
@@ -464,5 +541,63 @@ export function registerConversations(
     const jwt = await token.toJwt();
     member(c, conversation.id);
     return c.json({ token: jwt, url: config.livekit.url, room });
+  });
+
+  // Issuing a token does not mean someone joined. Only announce a room after
+  // LiveKit confirms a participant, and use its instance SID (not the stable
+  // conversation room name) to deduplicate concurrent joins and reconnects.
+  app.post("/api/conversations/:id/call/connected", async (c) => {
+    const conversation = member(c, c.req.param("id"));
+    const livekit = config.livekit;
+    if (!livekit) return fail(503, "Calls are not configured");
+    rateLimit(c, limiter, `connected:${c.get("user").id}`, 60, 60_000);
+    const roomName = `omnichat-${conversation.id}`;
+    const client = new RoomServiceClient(
+      livekit.internalUrl || livekit.url.replace(/^ws/, "http"),
+      livekit.apiKey,
+      livekit.apiSecret,
+      { requestTimeout: 4 },
+    );
+    const [rooms, participants] = await Promise.all([
+      client.listRooms([roomName]),
+      client.listParticipants(roomName),
+    ]).catch(() => fail(503, "Unable to verify the huddle with LiveKit"));
+    member(c, conversation.id);
+    const room = rooms.find((r) => r.name === roomName);
+    const active = participants.filter(
+      (p) => p.state === ParticipantInfo_State.ACTIVE,
+    );
+    if (!room?.sid || !active.some((p) => p.identity === c.get("user").id))
+      return fail(409, "Huddle is not connected yet");
+    const starter = active
+      .sort((a, b) => Number(a.joinedAtMs - b.joinedAtMs))
+      .find(
+        (p) =>
+          store.isMember(conversation.id, p.identity) &&
+          !store.getUser(p.identity)?.disabled,
+      )!;
+    const messageId = store.db.transaction(() => {
+      if (
+        store.db
+          .query("SELECT 1 FROM huddle_starts WHERE room_sid=?")
+          .get(room.sid)
+      )
+        return;
+      const messageId = id();
+      store.db
+        .query(
+          "INSERT INTO messages(id,conversation_id,author_id,markdown,created_at) VALUES(?,?,?,'Started a huddle',?)",
+        )
+        .run(messageId, conversation.id, starter.identity, nowIso());
+      store.db
+        .query("INSERT INTO huddle_starts(room_sid,message_id) VALUES(?,?)")
+        .run(room.sid, messageId);
+      return messageId;
+    })();
+    if (messageId) {
+      const message = store.message(store.getMessage(messageId)!);
+      hub.emit({ type: "message.created", message }, conversation.id);
+    }
+    return c.json({ ok: true });
   });
 }

@@ -319,17 +319,7 @@ test("the send hint opens Keyboard and both editors honor the saved shortcut", a
   page,
 }) => {
   await login(page);
-  await page
-    .getByRole("button", { name: "Create channel", exact: true })
-    .click();
-  await page.getByLabel("Channel name").fill("keyboard");
-  await page
-    .getByRole("dialog")
-    .getByRole("button", { name: "Create channel", exact: true })
-    .click();
-  await expect(
-    page.getByRole("heading", { name: "keyboard", exact: true }),
-  ).toBeVisible();
+  await createChannel(page, "keyboard");
   const rich = page.getByRole("textbox", { name: "Message", exact: true });
   await rich.fill("A draft");
   await rich.press("Enter");
@@ -366,4 +356,225 @@ test("the send hint opens Keyboard and both editors honor the saved shortcut", a
   await expect(raw).toHaveValue("Raw line\n");
   await raw.press("Enter");
   await expect(page.getByTestId("message").last()).toContainText("Raw line");
+});
+
+async function createChannel(page: Page, name: string) {
+  await page
+    .getByRole("button", { name: "Create channel", exact: true })
+    .click();
+  await page.getByLabel("Channel name").fill(name);
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Create channel", exact: true })
+    .click();
+  await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
+}
+
+test("emoji at the caret, live reactions, replies, and incoming-only chimes", async ({
+  page,
+  browser,
+}, info) => {
+  await page.addInitScript(() => {
+    const start = OscillatorNode.prototype.start;
+    OscillatorNode.prototype.start = function (time) {
+      performance.mark(`tone:${this.frequency.value}`);
+      start.call(this, time);
+    };
+  });
+  const tones = () =>
+    page.evaluate(() =>
+      performance
+        .getEntriesByType("mark")
+        .filter((entry) => entry.name.startsWith("tone:"))
+        .map((e) => e.name),
+    );
+  await login(page);
+  await createChannel(page, "launch");
+  const rich = page.getByRole("textbox", { name: "Message", exact: true });
+  await rich.click();
+  await page.keyboard.type("Ship  today?");
+  await rich.press("Home");
+  for (let i = 0; i < 5; i++) await rich.press("ArrowRight");
+  await page.getByRole("button", { name: "Insert emoji" }).click();
+  await page.getByRole("searchbox", { name: "Search emoji" }).fill("rocket");
+  await page.getByRole("button", { name: "🚀 rocket", exact: true }).click();
+  await expect(rich).toHaveText("Ship 🚀 today?");
+  await rich.press("Meta+Enter");
+  const parent = page.getByTestId("message").first();
+  await expect(parent).toContainText("Ship 🚀 today?");
+  const guest = {
+    email: "taylor@example.test",
+    password: "test-only-member-password",
+  };
+  const created = await page.request.post("/api/admin/users", {
+    headers: { Origin: new URL(page.url()).origin },
+    data: { ...guest, name: "Taylor Park", role: "member" },
+  });
+  expect(created.status()).toBe(201);
+  const other = await browser.newPage();
+  await login(other, guest);
+  await other.getByRole("button", { name: "launch Join", exact: true }).click();
+  await other
+    .getByRole("button", { name: "Join channel", exact: true })
+    .click();
+  const original = other.getByTestId("message").first();
+  await original.hover();
+  await original.getByRole("button", { name: "Add reaction" }).click();
+  await other
+    .getByRole("dialog")
+    .getByRole("button", { name: /👍 thumbs up/ })
+    .click();
+  await expect(
+    parent.getByRole("button", { name: /👍 1: Taylor/ }),
+  ).toHaveAttribute("aria-pressed", "false");
+  await parent.getByRole("button", { name: /👍 1/ }).click();
+  await expect(original.getByRole("button", { name: /👍 2/ })).toHaveAttribute(
+    "aria-pressed",
+    "true",
+  );
+  await original.getByRole("button", { name: /👍 2/ }).click();
+  await expect(parent.getByRole("button", { name: /👍 1: You/ })).toBeVisible();
+  expect(await tones()).toEqual([]);
+  await original.hover();
+  await original.getByRole("button", { name: "Reply", exact: true }).click();
+  await expect(other.getByText("Replying to Alex Morgan")).toBeVisible();
+  await other.getByRole("button", { name: "Switch to Markdown mode" }).click();
+  const raw = other.getByLabel("Message Markdown source");
+  await raw.fill("Yes !");
+  await raw.press("ArrowLeft");
+  await other.getByRole("button", { name: "Insert emoji" }).click();
+  await other
+    .getByRole("dialog")
+    .getByRole("button", { name: /🎉 party popper/ })
+    .click();
+  await expect(raw).toHaveValue("Yes 🎉!");
+  await raw.press("Control+Enter");
+  const reply = page.getByTestId("message").last();
+  await expect(reply).toContainText("Yes 🎉!");
+  await expect(reply.locator(".reply-preview")).toContainText("Ship 🚀 today?");
+  await expect.poll(tones).toEqual(["tone:660", "tone:880"]);
+  await reply.hover();
+  await reply.getByRole("button", { name: "Reply", exact: true }).click();
+  await expect(rich).toBeFocused();
+  await page.screenshot({ path: info.outputPath("replies.png") });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(
+    parent.getByRole("button", { name: "Add reaction" }),
+  ).toBeVisible();
+  const stamp = await parent.locator("time").boundingBox();
+  const actions = await parent.locator(".message-actions").boundingBox();
+  expect(stamp!.x + stamp!.width).toBeLessThanOrEqual(actions!.x);
+  await page.screenshot({ path: info.outputPath("replies-mobile.png") });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.getByRole("button", { name: "Cancel reply" }).click();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await page.getByRole("checkbox", { name: "New messages" }).uncheck();
+  await page
+    .getByRole("button", { name: "Preview huddle starts sound" })
+    .click();
+  await expect
+    .poll(tones)
+    .toEqual([
+      "tone:660",
+      "tone:880",
+      "tone:523",
+      "tone:659",
+      "tone:784",
+      "tone:1047",
+    ]);
+  await page.screenshot({ path: info.outputPath("settings.png") });
+  await page.reload();
+  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await expect(
+    page.getByRole("checkbox", { name: "New messages" }),
+  ).not.toBeChecked();
+  await expect(
+    page.getByRole("checkbox", { name: "Huddle starts" }),
+  ).toBeChecked();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "launch", exact: true }).click();
+  await expect(reply).toContainText("Yes 🎉!");
+  await raw.fill("Ready");
+  await raw.press("Control+Enter");
+  await expect(reply).toContainText("Ready");
+  expect(await tones()).toEqual([]);
+  await parent.hover();
+  page.once("dialog", (dialog) => void dialog.accept());
+  await parent.getByRole("button", { name: "Delete message" }).click();
+  await expect(other.getByText("Original message deleted")).toBeVisible();
+  await other.close();
+});
+
+test("the optional GIPHY picker searches, previews, removes and sends only a GIF id", async ({
+  page,
+}, info) => {
+  const media = "https://media1.giphy.com/media/wave123/giphy.gif?cid=abc";
+  const gif = {
+    id: "wave123",
+    title: "Wave GIF",
+    username: "artist",
+    rating: "g",
+    images: { fixed_height: { url: media }, downsized: { url: media } },
+  };
+  const headers = { "Access-Control-Allow-Origin": "*" };
+  const queries: string[] = [];
+  await page.route("https://api.giphy.com/v1/gifs/**", (route) => {
+    const url = new URL(route.request().url());
+    expect(url.searchParams.get("rating")).toBe("g");
+    const q = url.searchParams.get("q");
+    if (q) queries.push(q);
+    return route.fulfill({
+      headers,
+      json: { data: url.pathname.endsWith("/wave123") ? gif : q ? [gif] : [] },
+    });
+  });
+  await page.route("https://media1.giphy.com/**", (route) =>
+    route.fulfill({
+      headers,
+      contentType: "image/gif",
+      body: Buffer.from(
+        "R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==",
+        "base64",
+      ),
+    }),
+  );
+  await login(page);
+  await createChannel(page, "gifs");
+  await page.setViewportSize({ width: 390, height: 844 });
+  const choose = page.getByRole("button", { name: "Choose a GIF" });
+  const pick = async () => {
+    await choose.click();
+    const dialog = page.getByRole("dialog", { name: "Choose a GIF" });
+    await expect(dialog.getByAltText("Powered by GIPHY")).toBeVisible();
+    await expect(dialog.getByText("No GIFs found.")).toBeVisible();
+    await dialog.getByRole("searchbox").fill("wave & smile");
+    await dialog.getByRole("button", { name: "Choose Wave GIF" }).click();
+    await expect(page.getByAltText("Wave GIF")).toHaveAttribute("src", media);
+  };
+  await pick();
+  await page.getByRole("button", { name: "Remove GIF" }).click();
+  const send = page.getByRole("button", { name: "Send", exact: true });
+  await expect(send).toBeDisabled();
+  await pick();
+  const sent = page.waitForRequest(
+    (req) => req.url().endsWith("/messages") && req.method() === "POST",
+  );
+  await send.click();
+  expect((await sent).postDataJSON()).toEqual({
+    markdown: "",
+    attachmentIds: [],
+    giphyId: gif.id,
+  });
+  const posted = page.getByTestId("message").getByAltText("Wave GIF");
+  await expect(posted).toHaveAttribute("src", media);
+  await expect
+    .poll(() => posted.evaluate((node: HTMLImageElement) => node.naturalWidth))
+    .toBe(1);
+  expect(queries).toEqual(["wave & smile", "wave & smile"]);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= window.innerWidth,
+    ),
+  ).toBe(true);
+  await page.screenshot({ path: info.outputPath("mobile.png") });
 });

@@ -1,0 +1,101 @@
+.giphy-search {
+  position: relative;
+}
+.giphy-search svg {
+  position: absolute;
+  top: 50%;
+  left: 13px;
+  transform: translateY(-50%);
+  color: var(--oc-secondary);
+  pointer-events: none;
+}
+.giphy-search input {
+  padding-left: 40px;
+}
+.giphy-heading,
+.giphy-image figcaption {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px;
+}
+.giphy-heading {
+  margin: 18px 0 10px;
+}
+.giphy-mark {
+  width: 146px;
+  max-width: 100%;
+  height: auto;
+}
+[data-theme="dark"] .giphy-mark {
+  content: url("/identity/powered-by-giphy-dark.png");
+}
+.giphy-results {
+  height: clamp(130px, 100dvh - 260px, 390px);
+  margin: 0 -4px;
+  padding: 4px;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.giphy-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px 10px;
+  align-items: start;
+}
+.giphy-grid button {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  border-radius: var(--oc-radius-control);
+  text-align: left;
+}
+.giphy-grid button:hover {
+  outline: 2px solid var(--oc-focus);
+  outline-offset: 2px;
+}
+.giphy-media {
+  display: block;
+  border-radius: var(--oc-radius-control);
+  max-width: 100%;
+  background: var(--oc-soft);
+  object-fit: contain;
+}
+.giphy-grid .giphy-media {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+}
+.giphy-credit {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--oc-secondary);
+  font: var(--oc-font-meta);
+}
+.giphy-image {
+  --gif-height: min(220px, 42dvh);
+  margin-top: 8px;
+  width: fit-content;
+  max-width: min(100%, 360px);
+}
+/* Keep the conversation anchored while GIF metadata and media arrive. */
+.giphy-image[aria-busy="true"] {
+  min-height: calc(var(--gif-height) + 36px);
+}
+.giphy-image .giphy-media {
+  height: var(--gif-height);
+}
+.giphy-image figcaption {
+  margin-top: 6px;
+}
+.composer .giphy-image {
+  --gif-height: 96px;
+  margin: 0;
+  max-width: min(100%, 185px);
+}
+@media (max-width: 480px) {
+  .giphy-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

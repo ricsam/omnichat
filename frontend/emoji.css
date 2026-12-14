@@ -1,0 +1,38 @@
+.emoji-picker h3 {
+  margin: 15px 0 8px;
+  color: var(--oc-secondary);
+  font: var(--oc-font-label);
+}
+.emoji-categories {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  border-bottom: var(--border);
+  padding: 8px 0;
+  color: var(--oc-secondary);
+}
+.emoji-picker button {
+  display: grid;
+  place-items: center;
+  height: 40px;
+  border-radius: 9px;
+}
+.emoji-picker button:hover {
+  background: var(--oc-soft);
+}
+.emoji-picker button[aria-pressed="true"] {
+  color: var(--oc-link);
+  background: var(--oc-selected);
+}
+.emoji-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(40px, 1fr));
+  align-content: start;
+  height: min(212px, 35dvh);
+  overflow: auto;
+  font-size: 24px;
+  padding: 4px;
+  overscroll-behavior: contain;
+}
+.emoji-grid p {
+  grid-column: 1 / -1;
+}

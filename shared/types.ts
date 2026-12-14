@@ -28,12 +28,26 @@ export interface Attachment {
   previewWidth?: number;
   previewHeight?: number;
 }
+export interface Reaction {
+  emoji: string;
+  userIds: string[];
+}
+export interface ReplyPreview {
+  id: string;
+  authorName: string;
+  excerpt: string;
+}
 export interface Message {
   id: string;
   conversationId: string;
   author: User;
   markdown: string;
   attachments: Attachment[];
+  reactions: Reaction[];
+  // Absent for normal messages, null when the original was deleted.
+  replyTo?: ReplyPreview | null;
+  giphyId?: string;
+  huddle?: boolean;
   createdAt: string;
   editedAt: string | null;
 }
@@ -52,10 +66,17 @@ export interface PublicConfig {
   name: string;
   providers: { id: string; label: string }[];
   callsEnabled: boolean;
+  giphyEnabled: boolean;
   maxUploadBytes: number;
 }
 export type RealtimeEvent =
   | { type: "message.created" | "message.updated"; message: Message }
   | { type: "message.deleted"; conversationId: string; messageId: string }
+  | {
+      type: "message.reactions";
+      conversationId: string;
+      messageId: string;
+      reactions: Reaction[];
+    }
   | { type: "conversations.changed" }
   | { type: "ready" };
