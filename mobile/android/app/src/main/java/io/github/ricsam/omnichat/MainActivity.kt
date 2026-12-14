@@ -126,7 +126,8 @@ private fun Omnichat(model: WorkspaceModel) {
                 }
                 model.poll(first)
                 first = false
-                delay(if (model.busy) 250 else 5_000)
+                // An open thread refreshes a little more often, like the web client's live view.
+                delay(if (model.busy) 250 else if (model.panel == Panel.THREAD) 4_000 else 5_000)
             }
         }
     }
@@ -158,6 +159,9 @@ private fun Omnichat(model: WorkspaceModel) {
                         user == null -> SignIn(model)
                         model.panel == Panel.ACCOUNT -> Account(model, user)
                         model.panel == Panel.ROOM -> key(model.room?.id) { Chat(model, checkNotNull(model.room), user) }
+                        model.panel == Panel.THREAD -> key(model.thread?.rootId) {
+                            ThreadScreen(model, checkNotNull(model.room), user)
+                        }
                         else -> Directory(model, user, model.panel == Panel.PEOPLE)
                     }
                 }

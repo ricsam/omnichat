@@ -206,4 +206,122 @@ class ApiTest {
         assertTrue(runCatching { signedIn.send(room, "Hi", "//elsewhere.test") }.isFailure)
         assertEquals(1, server.requestCount)
     }
+
+    private val root = "64e0c596-a3f1-4f5c-b9d2-8b2f6f60ddfb"
+    private fun item(id: String, conversation: String = room, extra: String = "") =
+        """{"id":"$id","conversationId":"$conversation","author":$person,"markdown":"Hi!","createdAt":"2026-04-04T20:45:00Z"$extra}"""
+
+    @Test fun threadPagesUseUuidCursorsAndStayInTheConversation() = runBlocking<Unit> {
+        val reply = item(msg, extra = ""","threadRootId":"$root","threadOnly":true,"replyTo":null""")
+        server.enqueue(MockResponse().setBody("""{"root":${item(root, extra = ",\"replyCount\":1")},"messages":[$reply],"hasMore":false}"""))
+        val page = signedIn.thread(room, root)
+        val first = take()
+        assertEquals("GET", first.method)
+        assertEquals(cookie, first.getHeader("Cookie"))
+        assertEquals("/api/messages/$root/thread?limit=50", first.path)
+        assertEquals(root, page.root.id)
+        assertEquals(1, page.root.replyCount)
+        assertTrue(page.messages.single().threadOnly)
+        assertEquals(root, page.messages.single().threadRootId)
+        server.enqueue(MockResponse().setBody("""{"root":${item(root)},"messages":[],"hasMore":false}"""))
+        signedIn.thread(room, root, msg, 100)
+        assertEquals("/api/messages/$root/thread?limit=100&after=$msg", take().path)
+        // Replies from another conversation, or repeated ones, are refused.
+        server.enqueue(MockResponse().setBody("""{"root":${item(root)},"messages":[${item(msg, user)}],"hasMore":false}"""))
+        assertTrue(runCatching { signedIn.thread(room, root) }.isFailure)
+        take()
+        server.enqueue(MockResponse().setBody("""{"root":${item(root, user)},"messages":[],"hasMore":false}"""))
+        assertTrue(runCatching { signedIn.thread(room, root) }.isFailure)
+        take()
+        server.enqueue(MockResponse().setBody("""{"root":${item(root)},"messages":[${item(msg)},${item(msg)}],"hasMore":false}"""))
+        assertTrue(runCatching { signedIn.thread(room, root) }.isFailure)
+        take()
+        // Nothing is requested for invalid IDs or limits.
+        assertTrue(runCatching { signedIn.thread(room, "../../auth/login") }.isFailure)
+        assertTrue(runCatching { signedIn.thread(room, root, "$msg?x=1") }.isFailure)
+        assertTrue(runCatching { signedIn.thread("elsewhere", root) }.isFailure)
+        assertTrue(runCatching { signedIn.thread(room, root, limit = 0) }.isFailure)
+        assertTrue(runCatching { signedIn.thread(room, root, limit = 101) }.isFailure)
+        assertEquals(5, server.requestCount)
+        server.enqueue(MockResponse().setResponseCode(400).setBody("""{"error":"Invalid thread cursor"}"""))
+        assertTrue(invalidCursor(runCatching { signedIn.thread(room, root, msg) }.exceptionOrNull()!!))
+        take()
+    }
+
+    @Test fun threadRepliesSendThreadOnlyOnlyWhenSet() = runBlocking {
+        for (only in listOf(true, false)) {
+            server.enqueue(MockResponse().setResponseCode(201).setBody("""{"message":$post}"""))
+            signedIn.send(room, "Hi!", root, only)
+            assertEquals("""{"markdown":"Hi!","replyToId":"$root","threadOnly":$only}""", take().body.readUtf8())
+        }
+        server.enqueue(MockResponse().setResponseCode(201).setBody("""{"message":$post}"""))
+        signedIn.send(room, "Hi!", root, null)
+        assertEquals("""{"markdown":"Hi!","replyToId":"$root"}""", take().body.readUtf8())
+        // A server before 0.3.0 refuses the unknown field.
+        server.enqueue(MockResponse().setResponseCode(400).setBody("""{"error":"Invalid request fields"}"""))
+        val old = runCatching { signedIn.send(room, "Hi!", root, true) }.exceptionOrNull() as HttpFailure
+        assertEquals(400, old.status)
+        assertEquals(INVALID_FIELDS, old.error)
+        assertTrue(predatesThreadOnly(old, sentThreadOnly = true))
+        take()
+        // Only a reply can stay in its thread: nothing is sent without a target.
+        assertTrue(runCatching { signedIn.send(room, "Hi!", null, true) }.isFailure)
+        assertEquals(4, server.requestCount)
+    }
+
+    @Test fun errorReasonsAreBoundedJsonStrings() = runBlocking {
+        val cases = listOf(
+            """{"error":"Thread not found"}""" to "Thread not found",
+            """{"error":"${"x".repeat(500)}"}""" to "x".repeat(200),
+            // Larger than the bound: never parsed from a truncated body.
+            """{"error":"${"y".repeat(5000)}"}""" to null,
+            "<html>Bad gateway</html>" to null,
+            """{"error":{"nested":true}}""" to null,
+            """{"error":42}""" to null,
+            """["error"]""" to null,
+            "" to null,
+        )
+        for ((body, expected) in cases) {
+            server.enqueue(MockResponse().setResponseCode(404).setBody(body))
+            val failure = runCatching { signedIn.me() }.exceptionOrNull() as HttpFailure
+            assertEquals(404, failure.status)
+            assertEquals(body.take(40), expected, failure.error)
+            assertEquals("HTTP 404", failure.message)
+            take()
+        }
+    }
+
+    @Test fun declineAndRingRegistrationBodies() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"message":$post}"""))
+        assertEquals(msg, signedIn.decline(msg).id)
+        val decline = take()
+        assertEquals("POST", decline.method)
+        assertEquals(cookie, decline.getHeader("Cookie"))
+        assertEquals("/api/messages/$msg/huddle/decline", decline.path)
+        // An answer about another message is refused.
+        server.enqueue(MockResponse().setBody("""{"message":${post.replace(msg, root)}}"""))
+        assertTrue(runCatching { signedIn.decline(msg) }.isFailure)
+        take()
+        assertTrue(runCatching { signedIn.decline("../conversations") }.isFailure)
+        assertEquals(2, server.requestCount)
+
+        // Rings only when asked, which the app does only for servers advertising push.rings.
+        // Revocation never carries the field: an older server would refuse the whole body.
+        for ((enable, rings, body) in listOf(
+            Triple(true, true, """{"platform":"android","token":"device","rings":true}"""),
+            Triple(true, false, """{"platform":"android","token":"device"}"""),
+            Triple(false, true, """{"platform":"android","token":"device"}"""),
+        )) {
+            server.enqueue(MockResponse().setBody("""{"ok":true}"""))
+            signedIn.register("device", enable, rings)
+            val request = take()
+            assertEquals(if (enable) "PUT" else "DELETE", request.method)
+            assertEquals("/api/push/device", request.path)
+            assertEquals(body, request.body.readUtf8())
+        }
+        server.enqueue(MockResponse().setBody("""{"name":"Team","callsEnabled":true,"push":{"ios":false,"android":true,"rings":true}}"""))
+        val config = public.workspace()
+        assertTrue(config.callsEnabled && config.rings(pushAvailable = true))
+        assertNull(take().getHeader("Cookie"))
+    }
 }

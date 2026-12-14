@@ -42,6 +42,9 @@ class MessagingService : FirebaseMessagingService() {
 
     override fun onMessageReceived(message: RemoteMessage) {
         val target = PushTarget.parse(message.data::get) ?: return
+        // Until the app presents rings itself, a ring shows like any huddle alert, and the stop
+        // that follows when someone answers, declines or the huddle ends shows nothing.
+        if (target.silent) return
         val manager = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
@@ -55,12 +58,14 @@ class MessagingService : FirebaseMessagingService() {
                 .putExtra("userId", target.userId)
                 .putExtra("conversationId", target.conversationId)
                 .putExtra("messageId", target.messageId)
+                .putExtra("kind", target.kind)
+            target.threadRootId?.let { route.putExtra("threadRootId", it) }
             val tap = PendingIntent.getActivity(this, 0, route,
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             val notification = Notification.Builder(this, CHANNEL_ID)
                 .setSmallIcon(R.drawable.mark)
                 .setContentTitle("Omnichat")
-                .setContentText("New message")
+                .setContentText(target.text)
                 .setVisibility(Notification.VISIBILITY_PRIVATE)
                 .setContentIntent(tap)
                 .setAutoCancel(true)
