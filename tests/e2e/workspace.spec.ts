@@ -30,6 +30,7 @@ test("real browser collaboration, Markdown, files, administration and mobile", a
   await page.screenshot({ path: info.outputPath("login.png"), fullPage: true });
   await login(page);
   await page.getByRole("button", { name: "Workspace administration" }).click();
+  await expect(page).toHaveURL(/\/admin\/people$/);
   await page.getByRole("button", { name: "Add person" }).click();
   await page.getByLabel("Full name").fill("Jamie Chen");
   await page.getByLabel("Email", { exact: true }).fill(member.email);
@@ -191,7 +192,28 @@ test("real browser collaboration, Markdown, files, administration and mobile", a
     .getByRole("textbox", { name: "Message", exact: true })
     .fill("A private hello, just between us.");
   await page.getByRole("button", { name: "Send", exact: true }).click();
-  await other.getByRole("button", { name: "Alex Morgan", exact: true }).click();
+  await other.getByRole("link", { name: "Alex Morgan", exact: true }).click();
+  await expect(
+    other.getByText("A private hello, just between us."),
+  ).toBeVisible();
+  await expect(other).toHaveURL(/\/dm\/[0-9a-f-]{36}$/);
+  const dmURL = other.url();
+  await other.reload();
+  await expect(
+    other.getByText("A private hello, just between us."),
+  ).toBeVisible();
+  await other.getByRole("link", { name: "general", exact: true }).click();
+  await expect(other).toHaveURL(/\/channels\/[0-9a-f-]{36}$/);
+  const generalURL = other.url();
+  await other.reload();
+  await expect(
+    other.getByRole("heading", { name: "general", exact: true }),
+  ).toBeVisible();
+  await other.goBack();
+  await expect(other).toHaveURL(dmURL);
+  await other.goForward();
+  await expect(other).toHaveURL(generalURL);
+  await other.goBack();
   await expect(
     other.getByText("A private hello, just between us."),
   ).toBeVisible();
@@ -223,6 +245,8 @@ test("real browser collaboration, Markdown, files, administration and mobile", a
   await page
     .getByRole("button", { name: "Authentication", exact: true })
     .click();
+  await expect(page).toHaveURL(/\/admin\/authentication$/);
+  await page.reload();
   await page.getByRole("button", { name: "Add provider" }).click();
   await page.getByLabel("Display name").fill("Company SSO");
   await page.getByLabel("Issuer URL").fill("https://identity.example.test");
@@ -247,7 +271,7 @@ test("real browser collaboration, Markdown, files, administration and mobile", a
   await page.getByRole("button", { name: "Close dialog" }).click();
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("button", { name: "Open navigation" }).click();
-  await page.getByRole("button", { name: "general", exact: true }).click();
+  await page.getByRole("link", { name: "general", exact: true }).click();
   await expect(
     page.getByRole("heading", { name: "general", exact: true }),
   ).toBeVisible();
@@ -283,6 +307,10 @@ test("appearance is a personal setting, survives reload and follows the system",
     modal.getByRole("button", { name: "Portrait 4" }),
   ).toHaveAttribute("aria-pressed", "true");
   await page.reload();
+  await expect(page).toHaveURL(/\/settings$/);
+  await expect(modal).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(modal).toBeHidden();
   await expect(root).toHaveAttribute("data-theme", "light");
   await expect(settings.locator("img")).toHaveAttribute(
     "src",
@@ -329,6 +357,7 @@ test("the send hint opens Keyboard and both editors honor the saved shortcut", a
   await rich.fill("Still editing");
   await page.getByRole("button", { name: "⌘ / Ctrl + Enter to send" }).click();
   const keyboard = page.getByRole("group", { name: "Keyboard" });
+  await expect(page).toHaveURL(/\/settings\/keyboard$/);
   await expect(
     keyboard.getByRole("radio", { name: "⌘ / Ctrl + Enter" }),
   ).toBeFocused();
@@ -413,7 +442,7 @@ test("emoji at the caret, live reactions, replies, and incoming-only chimes", as
   expect(created.status()).toBe(201);
   const other = await browser.newPage();
   await login(other, guest);
-  await other.getByRole("button", { name: "launch Join", exact: true }).click();
+  await other.getByRole("link", { name: "launch Join", exact: true }).click();
   await other
     .getByRole("button", { name: "Join channel", exact: true })
     .click();
@@ -484,7 +513,7 @@ test("emoji at the caret, live reactions, replies, and incoming-only chimes", as
     ]);
   await page.screenshot({ path: info.outputPath("settings.png") });
   await page.reload();
-  await page.getByRole("button", { name: "Settings", exact: true }).click();
+  await expect(page.getByRole("dialog", { name: "Settings" })).toBeVisible();
   await expect(
     page.getByRole("checkbox", { name: "New messages" }),
   ).not.toBeChecked();
@@ -492,7 +521,7 @@ test("emoji at the caret, live reactions, replies, and incoming-only chimes", as
     page.getByRole("checkbox", { name: "Huddle starts" }),
   ).toBeChecked();
   await page.keyboard.press("Escape");
-  await page.getByRole("button", { name: "launch", exact: true }).click();
+  await page.getByRole("link", { name: "launch", exact: true }).click();
   await expect(reply).toContainText("Yes 🎉!");
   await raw.fill("Ready");
   await raw.press("Control+Enter");
@@ -577,4 +606,253 @@ test("the optional GIPHY picker searches, previews, removes and sends only a GIF
     ),
   ).toBe(true);
   await page.screenshot({ path: info.outputPath("mobile.png") });
+});
+
+test("workspace activity, drafts, threads, private saves and shared pins", async ({
+  page,
+  browser,
+}, info) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await login(page);
+  const guest = {
+    email: "frankie@example.test",
+    password: "test-only-guest-password",
+  };
+  expect(
+    (
+      await page.request.post("/api/admin/users", {
+        headers: { Origin: new URL(page.url()).origin },
+        data: { ...guest, name: "Frankie Rivers", role: "member" },
+      })
+    ).status(),
+  ).toBe(201);
+  await createChannel(page, "team-notes");
+  const other = await browser.newPage();
+  other.on("pageerror", (e) => errors.push(e.message));
+  await login(other, guest);
+  await other
+    .getByRole("link", { name: "team-notes Join", exact: true })
+    .click();
+  await other
+    .getByRole("button", { name: "Join channel", exact: true })
+    .click();
+  const editor = (p: Page) =>
+    p.getByRole("textbox", { name: "Message", exact: true });
+  const nav = (p: Page, name: string) =>
+    p.getByRole("button", { name, exact: true });
+  await expect(page.getByLabel("Frankie Rivers is online")).toBeVisible();
+  await editor(other).fill("A roadmap for the spring");
+  await expect(page.getByText("Frankie Rivers is typing…")).toBeVisible();
+  await editor(other).press("Control+Enter");
+  const original = page.getByTestId("message").first();
+  await expect(original).toContainText("roadmap");
+  await expect(page.getByText("Frankie Rivers is typing…")).toBeHidden();
+  await original.hover();
+  await original.getByRole("button", { name: "Pin message" }).click();
+  await expect(
+    other.getByTestId("message").first().getByLabel("Pinned", { exact: true }),
+  ).toBeAttached();
+  await original.getByRole("button", { name: "Save message" }).click();
+  await expect(original.getByLabel("Saved", { exact: true })).toBeAttached();
+  await nav(other, "Saved messages").click();
+  await expect(other.getByRole("dialog")).not.toContainText("roadmap");
+  await other.keyboard.press("Escape");
+  await nav(other, "Pinned messages").click();
+  await other
+    .getByRole("dialog")
+    .getByRole("button", { name: /roadmap/ })
+    .click();
+  await expect(other.getByRole("dialog")).toBeHidden();
+  await editor(page).fill("An unfinished note");
+  await createChannel(page, "personal-notes");
+  const team = page.getByRole("link", { name: "team-notes", exact: true });
+  await expect(team.getByLabel("Draft")).toBeAttached();
+  await expect(editor(page)).toHaveText("");
+  await nav(other, "Mention someone").click();
+  await other.getByRole("option", { name: /Alex Morgan/ }).click();
+  await expect(editor(other)).toContainText("Alex Morgan");
+  await editor(other).press("Control+Enter");
+  await expect(team.locator(".mention-count")).toHaveText("@1");
+  await expect(team.locator(".unread-count")).toHaveText("1");
+  await page.screenshot({ path: info.outputPath("inbox.png") });
+  await team.click();
+  await expect(editor(page)).toHaveText("An unfinished note");
+  await expect(page.locator(".mentioned .mention-label")).toHaveText(
+    "Alex Morgan",
+  );
+  await expect(team.locator(".unread-count")).toHaveCount(0);
+  await page.reload();
+  await expect(team).toHaveAttribute("aria-current", "page");
+  await expect(editor(page)).toHaveText("An unfinished note");
+  await editor(page).press("Control+Enter");
+  await expect(page.getByTestId("message").last()).toContainText(
+    "An unfinished note",
+  );
+  await original.hover();
+  await original.getByRole("button", { name: "Open thread" }).click();
+  const thread = page.getByRole("dialog", { name: "Thread", exact: true });
+  const response = thread.getByRole("textbox", {
+    name: "Message",
+    exact: true,
+  });
+  await response.fill("Schedule a walkthrough");
+  await response.press("Control+Enter");
+  await expect(thread.getByRole("log")).toContainText("Schedule a walkthrough");
+  await expect(thread.getByRole("log")).not.toContainText("An unfinished note");
+  await expect(page).toHaveURL(/\/threads\/[0-9a-f-]{36}$/);
+  await page.reload();
+  await expect(thread.getByRole("log")).toContainText("Schedule a walkthrough");
+  await expect(nav(other, "1 reply")).toBeVisible();
+  await page.screenshot({ path: info.outputPath("thread.png") });
+  await nav(page, "Close thread").click();
+  await nav(page, "Mute channel").click();
+  await expect(nav(page, "Unmute channel")).toBeVisible();
+  await nav(page, "Settings").click();
+  await page.getByLabel("Do not disturb", { exact: false }).selectOption("60");
+  await expect(page.getByLabel("Do not disturb", { exact: false })).toHaveValue(
+    "active",
+  );
+  await page.keyboard.press("Escape");
+  await page.getByRole("link", { name: "personal-notes", exact: true }).click();
+  await expect(team.getByLabel("Draft")).toHaveCount(0);
+  await nav(page, "Search messages").click();
+  await page.getByRole("searchbox", { name: "Search messages" }).fill("walkth");
+  const result = page
+    .getByRole("dialog")
+    .getByRole("button", { name: /walkthrough/ });
+  await expect(result).toBeVisible();
+  await page.screenshot({ path: info.outputPath("history-search.png") });
+  await result.click();
+  await expect(page.locator(".message-target")).toContainText("walkthrough");
+  await expect(page).toHaveURL(/\/messages\/[0-9a-f-]{36}$/);
+  await page.reload();
+  await expect(page.locator(".message-target")).toContainText("walkthrough");
+  await page.goBack();
+  await expect(result).toBeVisible();
+  await page.goForward();
+  await expect(page.locator(".message-target")).toContainText("walkthrough");
+  await nav(page, "Saved messages").click();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: /roadmap/ })
+    .click();
+  await expect(page.locator(".message-target")).toContainText("roadmap");
+  await other.close();
+  await expect(page.getByLabel("Frankie Rivers is offline")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("jump to first unread across a page boundary without acknowledging unseen messages", async ({
+  page,
+  browser,
+}) => {
+  await login(page);
+  const headers = { Origin: new URL(page.url()).origin };
+  const person = {
+    email: "eddie@example.test",
+    password: "test-only-guest-password",
+  };
+  const account = await page.request.post("/api/admin/users", {
+    headers,
+    data: { ...person, name: "Eddie Quinn", role: "member" },
+  });
+  const { user } = await account.json();
+  await createChannel(page, "other-updates");
+  const channel = await page.request.post("/api/conversations", {
+    headers,
+    data: { name: "briefings", memberIds: [user.id] },
+  });
+  const { conversation } = await channel.json();
+  const other = await browser.newContext();
+  const origin = headers.Origin;
+  expect(
+    (
+      await other.request.post(origin + "/api/auth/login", {
+        headers,
+        data: person,
+      })
+    ).ok(),
+  ).toBe(true);
+  for (let n = 1; n <= 53; n++) {
+    const response = await other.request.post(
+      `${origin}/api/conversations/${conversation.id}/messages`,
+      { headers, data: { markdown: `Briefing number ${n}.` } },
+    );
+    expect(response.status()).toBe(201);
+  }
+  await other.close();
+  const room = page.getByRole("link", { name: "briefings", exact: true });
+  await expect(room.locator(".unread-count")).toHaveText("53");
+  await room.click();
+  const first = page.getByText("Briefing number 1.", { exact: true });
+  await expect(first).toBeInViewport();
+  await expect(
+    page.getByText("Briefing number 53.", { exact: true }),
+  ).toHaveCount(0);
+  await page
+    .getByRole("button", { name: "Load newer messages" })
+    .scrollIntoViewIfNeeded();
+  await page.getByRole("button", { name: /Jump to first unread/ }).click();
+  await expect(first).toBeInViewport();
+  await expect(room.locator(".unread-count")).toHaveText("53");
+  await page.getByRole("button", { name: "Load newer messages" }).click();
+  await page
+    .getByText("Briefing number 53.", { exact: true })
+    .scrollIntoViewIfNeeded();
+  await expect(room.locator(".unread-count")).toHaveCount(0);
+});
+
+test("signed-out deep links resume after sign-in and do not bypass private membership", async ({
+  page,
+  browser,
+}) => {
+  await login(page);
+  const headers = { Origin: new URL(page.url()).origin };
+  const identity = {
+    email: "robin@example.test",
+    password: "test-only-guest-password",
+  };
+  const account = await page.request.post("/api/admin/users", {
+    headers,
+    data: { ...identity, name: "Robin Jones", role: "member" },
+  });
+  const { user } = await account.json();
+  const create = async (name: string, memberIds: string[]) => {
+    const response = await page.request.post("/api/conversations", {
+      headers,
+      data: { name, private: true, memberIds },
+    });
+    return (await response.json()).conversation.id;
+  };
+  const shared = await create("linked-room", [user.id]);
+  const restricted = await create("another-room", []);
+  const guest = await browser.newPage();
+  const href = `${headers.Origin}/channels/${shared}`;
+  await guest.goto(href);
+  await guest.getByLabel("Email address").fill(identity.email);
+  await guest.getByLabel("Password", { exact: true }).fill(identity.password);
+  await guest.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(
+    guest.getByRole("heading", { name: "linked-room", exact: true }),
+  ).toBeVisible();
+  await expect(
+    guest.getByRole("link", { name: "linked-room", exact: true }),
+  ).toHaveAttribute("href", `/channels/${shared}`);
+  for (const path of [
+    `/channels/${restricted}`,
+    `/dm/${shared}`,
+    "/admin/people",
+    "/does-not-exist",
+  ]) {
+    await guest.goto(headers.Origin + path);
+    await expect(guest.getByText("This view isn't available")).toBeVisible();
+    await expect(guest.getByText("another-room")).toHaveCount(0);
+    await expect(
+      guest.getByRole("textbox", { name: "Message", exact: true }),
+    ).toHaveCount(0);
+  }
+  await guest.getByRole("link", { name: "Back to workspace" }).click();
+  await expect(guest).toHaveURL(href);
+  await guest.close();
 });

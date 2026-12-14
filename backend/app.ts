@@ -23,6 +23,10 @@ import { registerOidc } from "./oidc";
 import { registerAdmin } from "./admin";
 import { registerConversations } from "./conversations";
 import { RealtimeHub } from "./events";
+import { registerInbox } from "./inbox";
+import { registerLibrary } from "./library";
+import { registerThreads } from "./threads";
+import { registerPush, pushCapabilities } from "./push";
 
 export async function createApp(config: Config, existingStore?: Store) {
   const store = existingStore ?? (await createStore(config));
@@ -89,6 +93,7 @@ export async function createApp(config: Config, existingStore?: Store) {
       name: config.name,
       maxUploadBytes: config.maxUploadBytes,
       callsEnabled: Boolean(config.livekit),
+      push: pushCapabilities(config),
       giphyEnabled: Boolean(config.giphyApiKey),
       providers: store
         .providers()
@@ -197,6 +202,10 @@ export async function createApp(config: Config, existingStore?: Store) {
   registerOidc(app, config, store, limiter);
   registerAdmin(app, config, store, hub, limiter);
   registerConversations(app, config, store, hub, limiter);
+  registerInbox(app, store, hub, limiter);
+  registerLibrary(app, store, hub, limiter);
+  registerThreads(app, store);
+  registerPush(app, config, store, limiter);
   app.get("/api/events", (c) =>
     hub.connect(c.get("session"), c.req.raw.signal),
   );

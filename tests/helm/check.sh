@@ -54,7 +54,19 @@ expect "image: \"ghcr.io/ricsam/omnichat-server:$app_version\"" \
   'runAsNonRoot: true' 'readOnlyRootFilesystem: true' 'automountServiceAccountToken: false' \
   'path: /api/health' 'MAX_UPLOAD_BYTES: "26214400"' 'secretKeyRef:' 'key: "APP_SECRET"' \
   'kind: Ingress' 'secretName: "omnichat-tls"'
-exclude 'kind: Secret' 'storageClassName:' 'BOOTSTRAP_ADMIN_' 'LIVEKIT_' 'GIPHY_API_KEY'
+exclude 'kind: Secret' 'storageClassName:' 'BOOTSTRAP_ADMIN_' 'LIVEKIT_' 'GIPHY_API_KEY' 'PUSH_'
+
+# Opt in independently. Reference only named keys, not every key in the Secret.
+render --set secrets.apns.existingSecret=omnichat-apns
+expect 'name: "omnichat-apns"' 'key: "PUSH_APNS_TEAM_ID"' 'key: "PUSH_APNS_KEY_ID"' \
+  'key: "PUSH_APNS_BUNDLE_ID"' 'key: "PUSH_APNS_ENVIRONMENT"' 'key: "PUSH_APNS_PRIVATE_KEY"'
+exclude 'kind: Secret' 'PUSH_FCM_' 'secretRef:'
+render --set secrets.fcm.existingSecret=omnichat-fcm
+expect 'name: "omnichat-fcm"' 'key: "PUSH_FCM_PACKAGE_NAME"' 'key: "PUSH_FCM_SERVICE_ACCOUNT_JSON"'
+exclude 'kind: Secret' 'PUSH_APNS_' 'secretRef:'
+render --set secrets.apns.existingSecret=omnichat-apns --set secrets.fcm.existingSecret=omnichat-fcm
+expect 'name: PUSH_APNS_PRIVATE_KEY' 'name: PUSH_FCM_SERVICE_ACCOUNT_JSON'
+exclude 'kind: Secret' 'secretRef:'
 
 render --set secrets.giphy.existingSecret=omnichat-giphy
 expect 'name: GIPHY_API_KEY' 'name: "omnichat-giphy"' 'key: "GIPHY_API_KEY"'
@@ -100,6 +112,10 @@ reject ingress.host --set ingress.host=other.example.com
 reject ingress.tlsSecretName --set ingress.tlsSecretName=
 reject secrets.app.existingSecret --set secrets.app.existingSecret=
 reject secrets.app.key --set secrets.app.key=bad/key
+reject secrets.apns.existingSecret --set secrets.apns.existingSecret=bad/name
+reject secrets.fcm.existingSecret --set secrets.fcm.existingSecret=bad/name
+reject secrets.apns --set secrets.apns.privateKey=inline
+reject secrets.fcm --set secrets.fcm.serviceAccount=inline
 reject secrets.bootstrap.passwordKey --set secrets.bootstrap.existingSecret=bootstrap --set secrets.bootstrap.passwordKey=
 reject livekit.url --set livekit.enabled=true --set livekit.url=ws://calls.example.com
 reject livekit.url --set livekit.enabled=true --set livekit.url=wss://user@calls.example.com

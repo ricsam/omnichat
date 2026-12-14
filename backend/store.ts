@@ -11,6 +11,10 @@ import type {
 } from "../shared/types";
 import type { Config } from "./config";
 import { replyPreview } from "../shared/replies";
+import { inboxSchema, inboxFor, mentionIds } from "./inbox";
+import { isPinned, librarySchema } from "./library";
+import { threadInfo, threadSchema } from "./threads";
+import { pushSchema } from "./push";
 
 export interface UserRow {
   id: string;
@@ -202,6 +206,13 @@ export class Store {
           );
           PRAGMA user_version=2;
         `);
+      if (version < 3) {
+        this.db.exec(inboxSchema);
+        this.db.exec(librarySchema);
+        this.db.exec(threadSchema);
+        this.db.exec(pushSchema);
+        this.db.exec("PRAGMA user_version=3");
+      }
     })();
   }
   close() {
@@ -280,6 +291,7 @@ export class Store {
       private: Boolean(row.private),
       memberIds,
       joined: memberIds.includes(userId),
+      ...inboxFor(this, row.id, userId),
       createdAt: row.created_at,
     };
   }
@@ -342,6 +354,9 @@ export class Store {
       ...this.content(m),
       conversationId: m.conversation_id,
       reactions: this.reactions(m.id),
+      mentionIds: mentionIds(this, m.id),
+      pinned: isPinned(this, m.id),
+      ...threadInfo(this, m.id),
       replyTo: !reply
         ? undefined
         : parent?.conversation_id === m.conversation_id

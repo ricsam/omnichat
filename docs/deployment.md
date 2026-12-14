@@ -65,6 +65,10 @@ Ingress must pass the browser's Origin and support long-lived SSE at `/api/event
 
 For an existing trusted HTTPS edge tunnel (such as Cloudflare Tunnel), `ingress.tlsAtEdge: true` omits Kubernetes ingress TLS configuration while retaining an HTTPS `app.url`. Use this only when browsers still reach trusted HTTPS and the internal HTTP leg is protected. The default is false and still requires `ingress.tlsSecretName`.
 
+## Browser routing
+
+Route **all paths** to the Omnichat service, not just `/` and `/api`. A fresh HTML request for `/channels/<id>`, `/dm/<id>`, nested `/messages/<id>` or `/threads/<id>`, or e.g. `/settings/keyboard` must serve the SPA shell. Bun already handles this fallback; keep `/api/*` and missing assets out of any custom HTML rewrite. Links contain IDs, not account credentials. Search queries appear in URLs: avoid logging query strings or retaining sensitive browser history on shared machines.
+
 ## Optional GIFs via GIPHY
 
 Leave `GIPHY_API_KEY` unset to disable the picker and all GIPHY connections, including previously posted GIFs. To enable it, create a dedicated **Web API** key in the [GIPHY developer dashboard](https://developers.giphy.com/dashboard/) and set `GIPHY_API_KEY` in the server environment before restarting. For Helm, put that key in an existing Secret and set `secrets.giphy.existingSecret` to its name. Do not put the value in Git. Signed-in users can see this browser key. Review GIPHY’s [integration terms and quota](https://developers.giphy.com/docs/api/) before enabling it. GIF searches, previews and viewing posted GIFs contact GIPHY from each browser, including on private conversations. No proxy or media cache is used.

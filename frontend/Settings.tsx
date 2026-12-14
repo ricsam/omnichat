@@ -26,6 +26,8 @@ export default function Settings({
   enterToSend,
   onEnterToSend,
   focusKeyboard,
+  dndUntil,
+  preferences,
   sounds,
   onClose,
   onLogout,
@@ -35,6 +37,8 @@ export default function Settings({
   enterToSend: boolean;
   onEnterToSend: (value: boolean) => void;
   focusKeyboard: boolean;
+  dndUntil: string | null;
+  preferences: (until: string | null) => Promise<void>;
   sounds: ReturnType<typeof useNotificationSounds>["settings"];
   onClose: () => void;
   onLogout: () => void;
@@ -115,7 +119,43 @@ export default function Settings({
         </p>
       </fieldset>
       <fieldset className="settings-group">
-        <legend>Notification sounds</legend>
+        <legend>Notifications</legend>
+        <label className="dnd-setting">
+          Do not disturb
+          <select
+            value={dndUntil ? "active" : "off"}
+            onChange={(e) => {
+              const value = e.target.value;
+              const until =
+                value === "off"
+                  ? null
+                  : new Date(Date.now() + Number(value) * 60_000).toISOString();
+              void preferences(until).catch((e) => setError(errorMessage(e)));
+            }}
+          >
+            <option value="off">
+              {dndUntil ? "Resume notifications" : "Off"}
+            </option>
+            {dndUntil && (
+              <option value="active" disabled>
+                Paused until{" "}
+                {new Date(dndUntil).toLocaleString([], {
+                  weekday: "short",
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })}
+              </option>
+            )}
+            <option value="30">For 30 minutes</option>
+            <option value="60">For 1 hour</option>
+            <option value="240">For 4 hours</option>
+            <option value="1440">For 24 hours</option>
+          </select>
+          <span className="field-help">
+            Pause sounds and mobile alerts on all devices.
+          </span>
+        </label>
+        <h3 className="sound-heading">Notification sounds</h3>
         {(["messages", "huddles"] as const).map((kind) => {
           const [enabled, change] = sounds[kind];
           const label = kind === "messages" ? "New messages" : "Huddle starts";

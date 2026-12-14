@@ -88,6 +88,13 @@ livekit:
 
 GIFs are disabled by default. With a build that supports GIPHY, provision a separate Secret (for example `omnichat-giphy`) containing a [GIPHY Web API key](https://developers.giphy.com/docs/api/) under `GIPHY_API_KEY`. Set `secrets.giphy.existingSecret` to its name and optionally `secrets.giphy.key` to a custom key name. Signed-in users can read this browser key. Their browsers send searches and GIF lookups directly to GIPHY and load images from its media hosts. Leave `secrets.giphy.existingSecret` empty to disable these requests.
 
+Native push is off by default. Use a server image with push support and your own matching mobile builds. To enable either provider, provision an external Secret with the **exact keys** below and set the corresponding reference in your values file. Leave the reference empty to disable it. Never put provider credentials in Helm values or mobile builds.
+
+- `secrets.apns.existingSecret`: `PUSH_APNS_TEAM_ID`, `PUSH_APNS_KEY_ID`, `PUSH_APNS_BUNDLE_ID`, `PUSH_APNS_ENVIRONMENT` (`sandbox` or `production`) and `PUSH_APNS_PRIVATE_KEY` (Apple `.p8` PEM).
+- `secrets.fcm.existingSecret`: `PUSH_FCM_PACKAGE_NAME` (Android application ID) and `PUSH_FCM_SERVICE_ACCOUNT_JSON` (Google service account JSON for the same Firebase project).
+
+Users must opt in on their devices. The pod sends metadata directly to Apple or Google; see the [push guide](https://github.com/ricsam/omnichat/blob/main/docs/push.md) for egress, privacy and signing requirements. Keep `APP_SECRET` stable; it also protects device tokens at rest.
+
 ConfigMap changes restart the pod. For externally updated Secret contents, increment `secretRevision` and upgrade. This is not a way to rotate `APP_SECRET` safely.
 
 See the [deployment guide](https://github.com/ricsam/omnichat/blob/main/docs/deployment.md) for networking and storage details. The chart and application are licensed under [AGPL-3.0-only](LICENSE).

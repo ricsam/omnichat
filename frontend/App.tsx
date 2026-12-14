@@ -22,17 +22,17 @@ import Login from "./Login";
 import Settings from "./Settings";
 import { usePreference } from "./usePreference";
 import { useNotificationSounds } from "./sounds";
-import Navigation, { displayName, type NavDialog } from "./Navigation";
+import { useWorkspaceRoute } from "./routing";
+import { Link } from "react-router";
+import Navigation, { displayName } from "./Navigation";
 import { Details, MembersDialog } from "./Details";
 import ChatHeader from "./ChatHeader";
 import MessageRow from "./MessageRow";
 import CreateConversation from "./CreateConversation";
-import {
-  applyMessageEvent,
-  eventConversation,
-  reconcileMessages,
-  type MessageEvent,
-} from "./message-state";
+import { useTimeline } from "./useTimeline";
+import { useActivity } from "./useActivity";
+import Library from "./Library";
+import Thread from "./Thread";
 import Composer from "./Composer";
 import Admin from "./Admin";
 const Huddle = lazy(() => import("./Huddle"));
@@ -106,125 +106,131 @@ function Workspace({
   const mobile = useMedia("(max-width: 800px)");
   const wide = useMedia("(min-width: 1220px)");
   const [sidebar, setSidebar] = useState(true);
-  const [panels, setPanels] = useState({ channel: true, dm: false });
-  const [sheet, setSheet] = useState(false);
+  const [loaded, setLoaded] = useState(false);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [users, setUsers] = useState<User[]>([]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [messages, setMessages] = useState<Message[]>([]);
+
   const [replyId, setReplyId] = useState<string>();
-  const [loading, setLoading] = useState(true);
-  const [hasMore, setHasMore] = useState(false);
-  const [olderBusy, setOlderBusy] = useState(false);
+
   const [error, setError] = useState("");
   const people = useMemo(
     () => new Map(users.map((person) => [person.id, person])),
     [users],
   );
   const user = people.get(initialUser.id) ?? initialUser;
-  const { notify, settings: sounds } = useNotificationSounds(user.id);
-  const [dialog, setDialog] = useState<
-    NavDialog | "members" | "keyboard" | null
-  >(null);
+  const activity = useActivity(user.id, setError);
+  const { handleActivity, online, savedIds, dndUntil } = activity;
+  const { notify, settings: sounds } = useNotificationSounds(
+    user.id,
+    conversations,
+    dndUntil,
+  );
+  const route = useWorkspaceRoute(
+    conversations,
+    loaded,
+    user,
+    config.callsEnabled,
+  );
+  const { selection, view: dialog } = route;
+  const selectedId = selection?.id ?? null;
   const [enterToSend, setEnterToSend] = usePreference(
     user.id,
     "enterToSend",
     false,
   );
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [call, setCall] = useState<{ id: string; title: string } | null>(null);
+
   const [connected, setConnected] = useState(false);
   const selectedRef = useRef(selectedId);
   selectedRef.current = selectedId;
-  const bottom = useRef<HTMLDivElement>(null);
-  const scrollRef = useRef<HTMLDivElement>(null);
-  const shouldScroll = useRef(true);
-  const selection = conversations.find((c) => c.id === selectedId);
+
   const title = selection
     ? displayName(selection, people, user.id)
     : "Your workspace";
   const joinedRef = useRef(false);
   joinedRef.current = Boolean(selection?.joined);
-  const messageGeneration = useRef(0);
-  const inFlightEvents = useRef<MessageEvent[] | null>(null);
-  const olderEvents = useRef<MessageEvent[] | null>(null);
-  const receive = useCallback((data: MessageEvent) => {
-    if (eventConversation(data) !== selectedRef.current) return;
-    inFlightEvents.current?.push(data);
-    if (data.type !== "message.created") olderEvents.current?.push(data);
-    setMessages((list) => applyMessageEvent(list, data));
+  const directoryGeneration = useRef(0);
+  const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const refreshInbox = useCallback(() => {
+    if (refreshTimer.current) return;
+    refreshTimer.current = setTimeout(() => {
+      refreshTimer.current = null;
+      const generation = directoryGeneration.current;
+      void api<{ conversations: Conversation[] }>("/conversations")
+        .then((data) => {
+          if (generation === directoryGeneration.current)
+            setConversations(data.conversations);
+        })
+        .catch(() => {});
+    }, 150);
   }, []);
+  const timeline = useTimeline(
+    selection,
+    mobileOpen ||
+      !["room", "home", "message", ...(wide ? ["details"] : [])].includes(
+        dialog ?? "",
+      ),
+    refreshInbox,
+    setError,
+    route.messageId,
+  );
+  const {
+    messages: visibleMessages,
+    loading,
+    hasMore,
+    hasNewer,
+    load,
+    receive,
+    setMessages,
+  } = timeline;
+  const members = useMemo(
+    () => users.filter((person) => selection?.memberIds.includes(person.id)),
+    [selection, users],
+  );
+  const scopedPeople = useMemo(
+    () => new Map(members.map((person) => [person.id, person])),
+    [members],
+  );
   const loadConversations = useCallback(async () => {
+    const generation = ++directoryGeneration.current;
     const [a, b] = await Promise.all([
       api<{ conversations: Conversation[] }>("/conversations"),
       api<{ users: User[] }>("/users"),
     ]);
+    if (generation !== directoryGeneration.current) return;
     setConversations(a.conversations);
     setUsers(b.users);
-    setSelectedId((id) =>
-      a.conversations.some((c) => c.id === id)
-        ? id
-        : a.conversations.find((c) => c.joined)?.id ||
-          a.conversations[0]?.id ||
-          null,
-    );
-  }, []);
-  const loadMessages = useCallback(async (id: string, background = false) => {
-    if (!background) setLoading(true);
-    const generation = ++messageGeneration.current;
-    inFlightEvents.current = [];
-    try {
-      const result = await api<{ messages: Message[]; hasMore: boolean }>(
-        `/conversations/${id}/messages`,
-      );
-      if (
-        selectedRef.current === id &&
-        messageGeneration.current === generation
-      ) {
-        setMessages(
-          reconcileMessages(result.messages, inFlightEvents.current ?? [], id),
-        );
-        setHasMore(result.hasMore);
-      }
-    } catch (e) {
-      if (
-        selectedRef.current === id &&
-        messageGeneration.current === generation
-      )
-        setError(errorMessage(e));
-    } finally {
-      if (messageGeneration.current === generation) {
-        inFlightEvents.current = null;
-        if (selectedRef.current === id) setLoading(false);
-      }
-    }
+    setLoaded(true);
   }, []);
   useEffect(() => {
     void loadConversations().catch((e) => setError(errorMessage(e)));
+    return () => {
+      if (refreshTimer.current) clearTimeout(refreshTimer.current);
+    };
   }, [loadConversations]);
   useEffect(() => {
-    setMessages([]);
     setReplyId(undefined);
-    setHasMore(false);
-    setSheet(false);
+    setMobileOpen(false);
     setError("");
-    shouldScroll.current = true;
-    if (selectedId && selection?.joined) void loadMessages(selectedId);
-    else setLoading(false);
-  }, [selectedId, selection?.joined, loadMessages]);
+  }, [selectedId, selection?.joined]);
   useEffect(() => {
     const events = new EventSource("/api/events");
+    let reconnect = false;
     events.onmessage = (event) => {
       const data: RealtimeEvent = JSON.parse(event.data);
+      handleActivity(data);
       if (data.type === "ready") {
         setConnected(true);
         void loadConversations().catch(() => {});
         const id = selectedRef.current;
-        if (id && joinedRef.current) void loadMessages(id, true);
+        if (reconnect && id && joinedRef.current) void load(id);
+        reconnect = true;
       } else if (data.type === "conversations.changed")
         void loadConversations().catch(() => {});
-      else {
+      else if (data.type === "inbox.changed") refreshInbox();
+      else if ("message" in data || "messageId" in data) {
         if (data.type === "message.created") notify(data.message);
+        if (data.type !== "message.reactions") refreshInbox();
         receive(data);
       }
     };
@@ -235,11 +241,14 @@ function Workspace({
       });
     };
     return () => events.close();
-  }, [loadConversations, loadMessages, onLogout, receive]);
-  useEffect(() => {
-    if (shouldScroll.current)
-      bottom.current?.scrollIntoView({ behavior: "instant" });
-  }, [messages]);
+  }, [
+    loadConversations,
+    load,
+    onLogout,
+    receive,
+    refreshInbox,
+    handleActivity,
+  ]);
   const openNav = useCallback(
     () => (mobile ? setMobileOpen(true) : setSidebar(true)),
     [mobile],
@@ -247,19 +256,13 @@ function Workspace({
   useEffect(() => {
     if (!mobile) setMobileOpen(false);
   }, [mobile]);
-  useEffect(() => {
-    if (wide) setSheet(false);
-  }, [wide]);
   function select(id: string) {
-    setSelectedId(id);
+    const room = conversations.find((c) => c.id === id);
+    if (room && (selectedId !== id || dialog !== "room")) route.select(room);
     setMobileOpen(false);
   }
   function openHuddle() {
-    if (selection)
-      setCall({
-        id: selection.id,
-        title: selection.kind === "channel" ? `#${title}` : title,
-      });
+    route.open("huddle");
   }
   async function send(
     markdown: string,
@@ -274,63 +277,41 @@ function Workspace({
     );
     if (selectedRef.current === id) {
       setReplyId((current) => (current === replyId ? undefined : current));
-      shouldScroll.current = true;
-      setMessages((list) =>
-        list.some((m) => m.id === result.message.id)
-          ? list
-          : [...list, result.message],
-      );
+      timeline.sent(result.message);
     }
   }
-  async function older() {
-    if (!selectedId || !messages[0]) return;
-    setOlderBusy(true);
-    const id = selectedId;
-    const generation = messageGeneration.current;
-    const pending: MessageEvent[] = [];
-    olderEvents.current = pending;
-    const oldHeight = scrollRef.current?.scrollHeight || 0;
-    try {
-      const result = await api<{ messages: Message[]; hasMore: boolean }>(
-        `/conversations/${id}/messages?before=${messages[0].id}`,
-      );
-      if (
-        selectedRef.current === id &&
-        generation === messageGeneration.current
-      ) {
-        shouldScroll.current = false;
-        const page = reconcileMessages(result.messages, pending, id);
-        setMessages((list) => [
-          ...page.filter((m) => !list.some((x) => x.id === m.id)),
-          ...list,
-        ]);
-        setHasMore(result.hasMore);
-        requestAnimationFrame(() => {
-          if (scrollRef.current)
-            scrollRef.current.scrollTop +=
-              scrollRef.current.scrollHeight - oldHeight;
-        });
-      }
-    } catch (e) {
-      setError(errorMessage(e));
-    } finally {
-      olderEvents.current = null;
-      setOlderBusy(false);
-    }
+  async function togglePin(message: Message) {
+    await api(
+      `/messages/${message.id}/pin`,
+      json(message.pinned ? "DELETE" : "PUT"),
+    );
+    setMessages((list) =>
+      list.map((m) =>
+        m.id === message.id ? { ...m, pinned: !message.pinned } : m,
+      ),
+    );
   }
-  const visibleMessages = selection?.joined
-    ? messages.filter((message) => message.conversationId === selectedId)
-    : [];
+  const onTyping = useCallback(
+    (typing: boolean) => {
+      if (selectedId)
+        void api(
+          `/conversations/${selectedId}/typing`,
+          json("PUT", { typing }),
+        ).catch(() => {});
+    },
+    [selectedId],
+  );
+  const typing = selection ? activity.typingLabel(selection.id, members) : "";
+  function failed(e: unknown) {
+    setError(errorMessage(e));
+  }
   const original = replyId
     ? visibleMessages.find((m) => m.id === replyId)
     : undefined;
-  const panelOpen = Boolean(
-    selection?.joined && (wide ? panels[selection.kind] : sheet),
-  );
-  function updatePanel(open: boolean) {
-    if (!wide) setSheet(open);
-    else if (selection) setPanels({ ...panels, [selection.kind]: open });
-  }
+  const panelOpen =
+    !!selection?.joined &&
+    (dialog === "details" ||
+      (wide && selection.kind === "channel" && !route.detailsHidden));
   return (
     <div className="workspace">
       <Navigation
@@ -341,13 +322,15 @@ function Workspace({
         workspace={config.name}
         user={user}
         connected={connected}
+        online={online}
+        paused={!!dndUntil}
         people={people}
         conversations={conversations}
         selectedId={selectedId}
         onSelect={select}
         onDialog={(action) => {
           setMobileOpen(false);
-          setDialog(action);
+          route.open(action);
         }}
       />
       <main className="chat-main">
@@ -359,11 +342,11 @@ function Workspace({
           title={title}
           people={people}
           self={user.id}
-          openMembers={() => setDialog("members")}
+          openMembers={() => route.open("members")}
           callsEnabled={config.callsEnabled}
           joinCall={openHuddle}
           detailsOpen={panelOpen}
-          toggleDetails={() => updatePanel(!panelOpen)}
+          toggleDetails={() => route.setDetails(!panelOpen)}
         />
         <div className="chat-area">
           <div className="thread">
@@ -379,7 +362,19 @@ function Workspace({
                 </button>
               </div>
             )}
-            {!selection ? (
+            {!loaded ? (
+              <p role="status" className="loading-messages">
+                Opening conversation…
+              </p>
+            ) : route.unavailable ? (
+              <div className="workspace-empty">
+                <h2>This view isn't available</h2>
+                <p>The link may be incorrect, or you may not have access.</p>
+                <Link className="primary" to="/" replace>
+                  Back to workspace
+                </Link>
+              </div>
+            ) : !selection ? (
               <div className="workspace-empty">
                 <span className="welcome-icon">
                   <MessageCircle size={34} />
@@ -389,35 +384,51 @@ function Workspace({
                 <div className="button-row">
                   <button
                     className="primary"
-                    onClick={() => setDialog("channel")}
+                    onClick={() => route.open("channel")}
                   >
                     <Plus size={16} />
                     Create a channel
                   </button>
-                  <button className="secondary" onClick={() => setDialog("dm")}>
+                  <button
+                    className="secondary"
+                    onClick={() => route.open("dm")}
+                  >
                     Message someone
                   </button>
                 </div>
               </div>
             ) : (
               <>
+                {selection.firstUnreadId && !loading && (
+                  <div className="unread-banner">
+                    <button
+                      onClick={() => timeline.jump(selection.firstUnreadId!)}
+                    >
+                      {selection.unreadCount} unread
+                      {selection.mentionCount > 0
+                        ? ` · ${selection.mentionCount} @`
+                        : ""}{" "}
+                      · Jump to first unread
+                    </button>
+                  </div>
+                )}
                 <div
                   className="message-scroll"
-                  ref={scrollRef}
+                  ref={timeline.scrollRef}
                   aria-label="Conversation messages"
-                  onScroll={(e) => {
-                    const el = e.currentTarget;
-                    shouldScroll.current =
-                      el.scrollHeight - el.scrollTop - el.clientHeight < 100;
-                  }}
+                  onScroll={timeline.onScroll}
                 >
-                  {hasMore && (
+                  {hasMore && visibleMessages.length > 0 && (
                     <button
                       className="older-messages"
-                      onClick={() => void older()}
-                      disabled={olderBusy}
+                      onClick={() =>
+                        void load(selection.id, {
+                          before: visibleMessages[0].id,
+                        })
+                      }
+                      disabled={timeline.paging}
                     >
-                      {olderBusy ? "Loading…" : "Load earlier messages"}
+                      Load earlier messages
                     </button>
                   )}
                   {!loading && !visibleMessages.length && (
@@ -460,7 +471,15 @@ function Workspace({
                     </p>
                   )}
                   {visibleMessages.map((message, index) => (
-                    <div key={message.id}>
+                    <div
+                      key={message.id}
+                      data-message-id={message.id}
+                      className={
+                        timeline.highlight === message.id
+                          ? "message-target"
+                          : undefined
+                      }
+                    >
                       {(index === 0 ||
                         day(visibleMessages[index - 1].createdAt) !==
                           day(message.createdAt)) && (
@@ -468,7 +487,20 @@ function Workspace({
                           <span>{day(message.createdAt)}</span>
                         </div>
                       )}
+                      {timeline.divider === message.id && (
+                        <div className="date-divider unread-divider">
+                          <span>New messages</span>
+                        </div>
+                      )}
                       <MessageRow
+                        saved={savedIds.has(message.id)}
+                        onSave={() =>
+                          void activity.toggleSave(message).catch(failed)
+                        }
+                        onPin={() => void togglePin(message).catch(failed)}
+                        onThread={() =>
+                          route.openThread(message.threadRootId ?? message.id)
+                        }
                         people={people}
                         message={message}
                         giphyEnabled={config.giphyEnabled}
@@ -502,11 +534,39 @@ function Workspace({
                       />
                     </div>
                   ))}
-                  <div ref={bottom} />
+                  {hasNewer && (
+                    <div className="timeline-pages">
+                      {visibleMessages.length > 0 && (
+                        <button
+                          className="text-button"
+                          disabled={timeline.paging}
+                          onClick={() =>
+                            void load(selection.id, {
+                              after: visibleMessages.at(-1)!.id,
+                            })
+                          }
+                        >
+                          Load newer messages
+                        </button>
+                      )}
+                      <button
+                        className="text-button"
+                        onClick={() => void load(selection.id)}
+                      >
+                        Jump to latest
+                      </button>
+                    </div>
+                  )}
                 </div>
                 {selection.joined ? (
                   <div className="composer-wrap">
+                    <div className="typing-indicator" role="status">
+                      {typing}
+                    </div>
                     <Composer
+                      members={members}
+                      draftKey={`${user.id}.${selection.id}`}
+                      onTyping={onTyping}
                       key={selection.id}
                       conversationId={selection.id}
                       onSend={send}
@@ -537,7 +597,7 @@ function Workspace({
                         type="button"
                         title="Change keyboard settings"
                         aria-haspopup="dialog"
-                        onClick={() => setDialog("keyboard")}
+                        onClick={() => route.open("keyboard")}
                       >
                         {enterToSend ? "Enter" : "⌘ / Ctrl + Enter"} to send
                       </button>
@@ -575,31 +635,75 @@ function Workspace({
               people={people}
               self={user}
               messages={visibleMessages}
+              online={online}
+              onPins={() => route.open("pins", dialog === "details" && !wide)}
+              onMute={() =>
+                void api(
+                  `/conversations/${selection.id}/mute`,
+                  json("PUT", { muted: !selection.muted }),
+                )
+                  .then(loadConversations)
+                  .catch(failed)
+              }
               sheet={!wide}
-              onClose={() => updatePanel(false)}
+              onClose={() => route.setDetails(false)}
             />
           )}
         </div>
       </main>
+      {(dialog === "pins" || dialog === "search" || dialog === "saved") && (
+        <Library
+          mode={dialog}
+          conversations={conversations}
+          conversationId={selection?.id}
+          people={people}
+          user={user}
+          onClose={() => route.close()}
+          onJump={(message) =>
+            route.openMessage(message.conversationId, message.id)
+          }
+        />
+      )}
+      {route.threadId && selection && (
+        <Thread
+          key={route.threadId}
+          conversationId={selection.id}
+          threadId={route.threadId}
+          onPromote={(id) => route.openThread(id, true)}
+          user={user}
+          people={scopedPeople}
+          config={config}
+          enterToSend={enterToSend}
+          onClose={route.close}
+          subscribe={timeline.subscribe}
+          savedIds={savedIds}
+          onSave={activity.toggleSave}
+          onPin={togglePin}
+          onTyping={onTyping}
+        />
+      )}
       {(dialog === "channel" || dialog === "dm") && (
         <CreateConversation
           kind={dialog}
           users={users}
           self={user.id}
-          onClose={() => setDialog(null)}
+          onClose={() => route.close()}
           onCreated={async (c) => {
             await loadConversations();
-            setSelectedId(c.id);
-            setDialog(null);
+            route.select(c, true);
             setMobileOpen(false);
           }}
         />
       )}
-      {dialog === "admin" && (
+      {(dialog === "admin" || dialog === "authentication") && (
         <Admin
+          tab={dialog === "admin" ? "users" : "oidc"}
+          setTab={(tab) =>
+            route.open(tab === "users" ? "admin" : "authentication", true)
+          }
           workspaceName={config.name}
           currentUserId={user.id}
-          onClose={() => setDialog(null)}
+          onClose={() => route.close()}
           onChanged={() => {
             void loadConversations();
             void onConfigChanged();
@@ -609,11 +713,13 @@ function Workspace({
       {(dialog === "account" || dialog === "keyboard") && (
         <Settings
           sounds={sounds}
+          dndUntil={dndUntil}
+          preferences={activity.preferences}
           focusKeyboard={dialog === "keyboard"}
           enterToSend={enterToSend}
           onEnterToSend={setEnterToSend}
           user={user}
-          onClose={() => setDialog(null)}
+          onClose={() => route.close()}
           onLogout={onLogout}
           onUser={(updated) =>
             setUsers((current) =>
@@ -626,22 +732,23 @@ function Workspace({
       )}
       {dialog === "members" && selection && (
         <MembersDialog
+          online={online}
           conversation={selection}
           people={people}
           self={user}
-          onClose={() => setDialog(null)}
+          onClose={() => route.close()}
         />
       )}
-      {call && (
+      {dialog === "huddle" && selection && (
         <div className="huddle-overlay">
           <Suspense
             fallback={<div className="boot-screen">Opening huddle…</div>}
           >
             <Huddle
               user={user}
-              conversationId={call.id}
-              title={call.title}
-              onLeave={() => setCall(null)}
+              conversationId={selection.id}
+              title={selection.kind === "channel" ? `#${title}` : title}
+              onLeave={route.close}
             />
           </Suspense>
         </div>

@@ -23,6 +23,18 @@ OIDC configurations are administrator-managed; client secrets are encrypted at r
 
 Channels and DMs share conversation/message primitives. Membership gates history, posting, uploads/downloads, realtime events, and call tokens. Public channels are discoverable/joinable; private channels and DMs are member-scoped. SSE is notification transport, not a durable event log: clients refresh conversation/message state on reconnect. Replies reference a parent message, not a copy of the text. SQLite clears the parent reference on deletion. Updated previews and grouped reactions follow live changes even for replies to earlier history. Incoming sounds use only live message creation events, never history, edits, or reactions. Long-lived SSE requires proxy buffering disabled and suitable timeouts.
 
+## Browser routes
+
+React Router is the source of selection. `/` replaces itself with the first joined room (or a public preview); `/channels/:id` and `/dm/:id` select the exact conversation. Child paths are `/messages/:id`, `/threads/:id`, `/members`, `/details`, `/pins` and `/huddle`. Opening a huddle link only opens its device preview. Global routes are `/search?q=…&in=<optional room ID>`, `/saved`, `/settings`, `/settings/keyboard`, `/new/channel`, `/new/dm`, `/admin/people` and `/admin/authentication`. History state remembers the room behind a dialog, not authorization. A pasted or refreshed URL is always checked against the signed-in directory. Unavailable links are not silently replaced by another conversation. The requested view survives local login; for OIDC a short-lived tab-local return path is used if session storage is permitted.
+
+## History, notifications and mobile clients
+
+SQLite schema version 3 backfills the FTS5 index and thread roots in the startup transaction. Preserve space for the index and take a backup before upgrading. Existing members start caught up; new memberships start at the current end. Read cursors are per membership and only advance. A historical window loaded around a search hit or unread marker does not append live creations across missing pages. The web client marks through the newest loaded message after reaching the end of the visible conversation. Saves and mute state belong to the account, while pins and thread counts are shared. Web text drafts stay on the device under separate account, conversation and thread keys.
+
+Presence is ephemeral and tracks active event streams rather than recent message timestamps. The last stream closing marks a user offline. A typing event contains the account and conversation ID, never the draft. The receiver expires it in six seconds even if the sender disconnects. The membership check also applies to every FTS result, pin and saved message.
+
+The native clients choose an HTTPS origin before signing in. The selected origin is the credential boundary; it is not supplied by a message, notification or redirect. The clients send the same cookie and exact `Origin` used by the browser API. When enabled, the server sends generic alerts directly to the configured APNs/FCM project for that build. Token registration belongs to the current session, and session revocation removes it. No provider credential or central discovery service is needed to chat. See [mobile push](push.md).
+
 ## Browser and attachment design
 
 Appearance (Light, Dark or System) is a per-browser preference, not part of the server identity. Settings is the only theme control. UI tokens, artwork, Lucide icons, DM Sans and IBM Plex Mono are shipped with the app. A user can select a built-in portrait or leave initials enabled. The server stores only the portrait index. Clients refresh the user directory on the existing change event.

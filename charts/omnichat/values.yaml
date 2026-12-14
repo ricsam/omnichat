@@ -33,6 +33,12 @@ secrets:
   giphy:
     existingSecret: ""
     key: GIPHY_API_KEY
+  # Optional native push. Independently enable each by referencing an
+  # external Secret containing the exact PUSH_APNS_* or PUSH_FCM_* keys.
+  apns:
+    existingSecret: ""
+  fcm:
+    existingSecret: ""
 
 # Connect to a separate LiveKit server. The URL must be reachable by browsers.
 livekit:

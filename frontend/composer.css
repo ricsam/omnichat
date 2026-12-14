@@ -115,6 +115,13 @@
   color: var(--oc-link);
   text-decoration: underline;
 }
+.composer-mention {
+  padding: 1px 3px;
+  border-radius: 4px;
+  color: var(--oc-link);
+  background: var(--oc-selected);
+  font-weight: 580;
+}
 
 .composer-reply,
 .pending-gif {
@@ -257,6 +264,54 @@
   background: var(--oc-soft);
   color: var(--oc-secondary);
   opacity: 1;
+}
+/* Keep the list inside the scrollable composer, including in a thread. */
+.composer-members {
+  padding: 10px 0 6px;
+  border-bottom: 1px solid var(--oc-line);
+}
+.composer-member-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px 8px;
+}
+.composer-member-search input {
+  min-width: 0;
+  padding: 7px 10px;
+  font-size: 16px;
+}
+.composer-member-list {
+  max-height: min(212px, 22dvh);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.composer-member-list button {
+  display: flex;
+  justify-content: flex-start;
+  width: 100%;
+  padding: 7px 9px;
+  text-align: left;
+}
+.composer-member-list button[aria-selected="true"] {
+  background: var(--oc-selected);
+}
+.composer-member-list button > span:last-child {
+  min-width: 0;
+}
+.composer-member-list :is(strong, small) {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font: var(--oc-font-label);
+}
+.composer-member-list small,
+.composer-members p {
+  color: var(--oc-secondary);
+  font: var(--oc-font-meta);
+}
+.composer-members p {
+  padding: 7px 9px;
 }
 .composer-attachments {
   margin: 0 0 12px;
@@ -487,7 +542,7 @@
 .composer-wrap {
   container-type: inline-size;
 }
-@container (max-width: 630px) {
+@container (max-width: 680px) {
   .composer .composer-format-toggle {
     display: inline-flex;
   }
@@ -565,7 +620,8 @@
     padding-inline: 8px;
   }
 }
-@container (max-width: 430px) {
+@container (max-width: 465px) {
+  .composer-mode-caption,
   .composer-mode span,
   .composer-format-tools .composer-divider {
     display: none;
@@ -582,10 +638,27 @@
     gap: 4px;
   }
 }
-@container (max-width: 345px) {
+@container (max-width: 390px) {
+  .composer-toolbar {
+    gap: 2px;
+  }
   .composer-send span,
   .composer-toolbar > .composer-divider {
     display: none;
+  }
+}
+@container (max-width: 345px) {
+  /* Seven 44px touch targets need two rows on the smallest phones. */
+  .composer-toolbar:has(.gif-button):has(.composer-format-toggle)
+    > .composer-divider {
+    display: block;
+    flex-basis: 100%;
+    height: 1px;
+  }
+  .composer-toolbar:has(.gif-button):has(.composer-format-toggle)
+    :is(.composer-send, .composer-mode)
+    span {
+    display: inline;
   }
 }
 @media (max-width: 370px) {

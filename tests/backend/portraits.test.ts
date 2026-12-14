@@ -1,3 +1,6 @@
+import { Database } from "bun:sqlite";
+import { join } from "node:path";
+import { mkdirSync } from "node:fs";
 import { expect, test } from "bun:test";
 import { createStore } from "../../backend/store";
 import { channel, fixture, login, request, user } from "./helpers";
@@ -88,18 +91,23 @@ test("upgrading a pre-portrait store preserves accounts and leaves old uploads d
   try {
     const cookie = await login(f.runtime);
     const room = await channel(f.runtime, cookie);
-    const { db } = f.runtime.store;
-    // Reproduce the original unversioned schema with an existing user and upload.
+    // Build a real unversioned database independently of future migrations.
+    const config = { ...f.config, dataDir: join(f.dir, "old-store") };
+    mkdirSync(config.dataDir);
+    const db = new Database(join(config.dataDir, "omnichat.sqlite"));
     db.exec(`
-      DROP TABLE huddle_starts;
-      DROP TABLE reactions;
-      DROP TABLE message_replies;
-      ALTER TABLE messages DROP COLUMN giphy_id;
-      ALTER TABLE users DROP COLUMN portrait;
-      ALTER TABLE attachments DROP COLUMN preview_width;
-      ALTER TABLE attachments DROP COLUMN preview_height;
-      PRAGMA user_version=0;
+      CREATE TABLE users (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL,role TEXT NOT NULL,disabled INTEGER NOT NULL DEFAULT 0,password_hash TEXT,created_at TEXT NOT NULL);
+      CREATE TABLE attachments (id TEXT PRIMARY KEY,conversation_id TEXT NOT NULL,uploader_id TEXT NOT NULL,message_id TEXT,name TEXT NOT NULL,size INTEGER NOT NULL,type TEXT NOT NULL,created_at TEXT NOT NULL);
     `);
+    db.query("INSERT INTO users VALUES(?,?,?,?,?,?,?)").run(
+      f.admin.id,
+      f.admin.email,
+      f.admin.name,
+      f.admin.role,
+      0,
+      f.admin.password_hash,
+      f.admin.created_at,
+    );
     const id = crypto.randomUUID();
     db.query(
       "INSERT INTO attachments(id,conversation_id,uploader_id,name,size,type,created_at) VALUES(?,?,?,?,?,?,?)",
@@ -112,7 +120,8 @@ test("upgrading a pre-portrait store preserves accounts and leaves old uploads d
       "image/png",
       new Date().toISOString(),
     );
-    const upgraded = await createStore(f.config);
+    db.close();
+    const upgraded = await createStore(config);
     try {
       expect(upgraded.getUser(f.admin.id)).toEqual(f.admin);
       expect(upgraded.getAttachment(id)).toMatchObject({
@@ -126,7 +135,7 @@ test("upgrading a pre-portrait store preserves accounts and leaves old uploads d
     } finally {
       upgraded.close();
     }
-    const reopened = await createStore(f.config);
+    const reopened = await createStore(config);
     try {
       expect(reopened.getUser(f.admin.id)?.portrait).toBe(3);
     } finally {

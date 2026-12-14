@@ -19,6 +19,14 @@
     "optionalKey": {
       "anyOf": [{ "$ref": "#/definitions/secretKey" }, { "const": "" }]
     },
+    "pushSecret": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["existingSecret"],
+      "properties": {
+        "existingSecret": { "$ref": "#/definitions/optionalName" }
+      }
+    },
     "stringMap": {
       "type": "object",
       "additionalProperties": { "type": "string" }
@@ -101,6 +109,8 @@
             "key": { "$ref": "#/definitions/secretKey" }
           }
         },
+        "apns": { "$ref": "#/definitions/pushSecret" },
+        "fcm": { "$ref": "#/definitions/pushSecret" },
         "giphy": {
           "type": "object",
           "additionalProperties": false,

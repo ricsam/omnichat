@@ -1,0 +1,350 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { MessagesSquare, X } from "lucide-react";
+import type { Message, PublicConfig, User } from "../shared/types";
+import { replyPreview } from "../shared/replies";
+import { api, ApiError, errorMessage, json } from "./api";
+import Composer from "./Composer";
+import {
+  applyMessageEvent,
+  eventConversation,
+  type MessageEvent,
+} from "./message-state";
+import MessageRow from "./MessageRow";
+import type { People } from "./Navigation";
+import { Dialog, ErrorNotice } from "./ui";
+import "./thread.css";
+
+interface ThreadProps {
+  threadId: string;
+  conversationId: string;
+  onPromote: (id: string) => void;
+  user: User;
+  people: People;
+  config: PublicConfig;
+  enterToSend: boolean;
+  onClose: () => void;
+  subscribe: (fn: (event: MessageEvent) => void) => () => void;
+  savedIds: ReadonlySet<string>;
+  onSave: (message: Message) => Promise<void>;
+  onPin: (message: Message) => Promise<void>;
+  onTyping?: (typing: boolean) => void;
+}
+
+interface Page {
+  root: Message;
+  messages: Message[];
+  hasMore: boolean;
+}
+
+// Keep live arrivals after the page break so they never advance the cursor
+// past unread history. Once the server catches up it supplies the final order.
+interface History {
+  rows: Message[];
+  hasMore: boolean;
+  live: Message[];
+}
+
+function apply(history: History, event: MessageEvent): History {
+  const { rows, live, hasMore } = history;
+  if (event.type === "message.created") {
+    if (
+      rows.some((m) => m.id === event.message.id) ||
+      live.some((m) => m.id === event.message.id)
+    )
+      return history;
+    if (hasMore) return { ...history, live: applyMessageEvent(live, event) };
+  }
+  return {
+    rows: applyMessageEvent(rows, event),
+    live: hasMore ? applyMessageEvent(live, event) : [],
+    hasMore,
+  };
+}
+
+export default function Thread(props: ThreadProps) {
+  const [deleted, setDeleted] = useState(false);
+  const rootId = deleted ? null : props.threadId;
+  return (
+    <Dialog
+      label="Thread"
+      className="drawer thread-drawer"
+      onClose={props.onClose}
+    >
+      <header className="thread-heading">
+        <MessagesSquare size={22} aria-hidden="true" />
+        <h2>Thread</h2>
+        <button
+          className="icon-button"
+          aria-label="Close thread"
+          onClick={props.onClose}
+        >
+          <X size={21} />
+        </button>
+      </header>
+      {rootId ? (
+        <ThreadBody
+          {...props}
+          key={`${props.user.id}.${rootId}`}
+          rootId={rootId}
+          replaceRoot={(id) => (id ? props.onPromote(id) : setDeleted(true))}
+        />
+      ) : (
+        <p className="loading-messages" role="status">
+          This thread was deleted.
+        </p>
+      )}
+    </Dialog>
+  );
+}
+
+function ThreadBody({
+  rootId,
+  replaceRoot,
+  conversationId,
+  user,
+  people,
+  config,
+  enterToSend,
+  subscribe,
+  savedIds,
+  onSave,
+  onPin,
+  onTyping,
+}: ThreadProps & { rootId: string; replaceRoot: (id: string | null) => void }) {
+  const [history, setHistory] = useState<History>();
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [quoteId, setQuoteId] = useState<string>();
+  const log = useRef<HTMLDivElement>(null);
+  // An HTTP send/edit can resolve after SSE has already removed it or its quote.
+  const removed = useRef(new Set<string>());
+  const pending = useRef<{
+    controller: AbortController;
+    events: MessageEvent[];
+  } | null>(null);
+
+  const receive = useCallback(
+    (event: MessageEvent) => {
+      const view = log.current;
+      if (!view || eventConversation(event) !== conversationId) return;
+      if ("message" in event) {
+        const item = event.message;
+        if (
+          (item.id !== rootId && item.threadRootId !== rootId) ||
+          removed.current.has(item.id)
+        )
+          return;
+        if (item.replyTo && removed.current.has(item.replyTo.id))
+          event = { ...event, message: { ...item, replyTo: null } };
+      } else if (event.type === "message.deleted") {
+        if (event.messageId === rootId) {
+          replaceRoot(event.newRootId ?? null);
+          return;
+        }
+        removed.current.add(event.messageId);
+      }
+      pending.current?.events.push(event);
+      setHistory((previous) => previous && apply(previous, event));
+      if (
+        event.type === "message.created" &&
+        (event.message.author.id === user.id ||
+          view.scrollHeight - view.clientHeight - view.scrollTop < 80)
+      ) {
+        requestAnimationFrame(() => {
+          view.scrollTop = view.scrollHeight;
+        });
+      }
+    },
+    [conversationId, rootId, replaceRoot, user.id],
+  );
+
+  const load = useCallback(
+    async (previous?: History) => {
+      if (pending.current) return;
+      const controller = new AbortController();
+      const events: MessageEvent[] = [];
+      pending.current = { controller, events };
+      setLoading(true);
+      setLoadError("");
+      try {
+        const after = previous?.rows.at(-1)?.id;
+        const page = await api<Page>(
+          `/messages/${rootId}/thread?limit=50${after ? `&after=${after}` : ""}`,
+          { signal: controller.signal },
+        );
+        if (controller.signal.aborted) return;
+        if (
+          page.root.conversationId !== conversationId ||
+          page.root.id !== rootId
+        )
+          throw new ApiError("Thread not found", 404);
+        const rows = [
+          page.root,
+          ...(previous?.rows.slice(1) ?? []),
+          ...page.messages,
+        ];
+        const loaded = new Set(rows.map((m) => m.id));
+        const live =
+          page.hasMore && previous
+            ? previous.live.filter((m) => !loaded.has(m.id))
+            : [];
+        setHistory(events.reduce(apply, { rows, live, hasMore: page.hasMore }));
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        if (error instanceof ApiError && [401, 403, 404].includes(error.status))
+          setHistory(undefined);
+        setLoadError(errorMessage(error));
+      } finally {
+        if (!controller.signal.aborted) {
+          pending.current = null;
+          setLoading(false);
+        }
+      }
+    },
+    [conversationId, rootId],
+  );
+
+  useEffect(() => subscribe(receive), [subscribe, receive]);
+  useEffect(() => {
+    void load();
+    return () => {
+      pending.current?.controller.abort();
+      pending.current = null;
+    };
+  }, [load]);
+
+  const quoted =
+    history?.rows.find((m) => m.id === quoteId) ??
+    history?.live.find((m) => m.id === quoteId);
+  async function send(
+    markdown: string,
+    attachmentIds: string[],
+    giphyId?: string,
+  ) {
+    const result = await api<{ message: Message }>(
+      `/conversations/${conversationId}/messages`,
+      json("POST", {
+        markdown,
+        attachmentIds,
+        giphyId,
+        replyToId: quoteId ?? rootId,
+      }),
+    );
+    receive({ type: "message.created", message: result.message });
+    setQuoteId(undefined);
+  }
+
+  function row(item: Message) {
+    return (
+      <MessageRow
+        key={item.id}
+        message={
+          item.replyTo?.id === rootId ? { ...item, replyTo: undefined } : item
+        }
+        user={user}
+        people={people}
+        giphyEnabled={config.giphyEnabled}
+        saved={savedIds.has(item.id)}
+        onSave={() =>
+          void onSave(item).catch((e) => setActionError(errorMessage(e)))
+        }
+        onPin={() =>
+          void onPin(item).catch((e) => setActionError(errorMessage(e)))
+        }
+        onReply={() => setQuoteId(item.id)}
+        onUpdated={(message) => receive({ type: "message.updated", message })}
+        onDeleted={() =>
+          receive({
+            type: "message.deleted",
+            conversationId,
+            messageId: item.id,
+            newRootId: item.id === rootId ? history?.rows[1]?.id : undefined,
+          })
+        }
+        onReacted={(reactions) =>
+          receive({
+            type: "message.reactions",
+            conversationId,
+            messageId: item.id,
+            reactions,
+          })
+        }
+        onError={setActionError}
+      />
+    );
+  }
+
+  const count = history?.hasMore
+    ? history.rows[0].replyCount
+    : (history?.rows.length ?? 1) - 1;
+  return (
+    <>
+      <div
+        className="thread-log"
+        ref={log}
+        role="log"
+        aria-label="Thread messages"
+        aria-busy={loading}
+        tabIndex={0}
+      >
+        {history && (
+          <>
+            {row(history.rows[0])}
+            <div className="thread-divider">
+              {count} {count === 1 ? "reply" : "replies"}
+            </div>
+            {count === 0 && (
+              <p className="loading-messages">Be the first to reply.</p>
+            )}
+            {history.rows.slice(1).map(row)}
+          </>
+        )}
+        <ErrorNotice message={loadError} />
+        {loading ? (
+          <p role="status" className="loading-messages">
+            Loading replies…
+          </p>
+        ) : (
+          (loadError || history?.hasMore) && (
+            <button
+              className="older-messages"
+              onClick={() => void load(loadError ? undefined : history)}
+            >
+              {loadError ? "Reload thread" : "Load more replies"}
+            </button>
+          )
+        )}
+        {history?.live.map(row)}
+      </div>
+      {history && (
+        <div className="composer-wrap thread-composer">
+          {actionError && (
+            <div className="thread-error">
+              <ErrorNotice message={actionError} />
+              <button
+                className="icon-button"
+                aria-label="Dismiss error"
+                onClick={() => setActionError("")}
+              >
+                <X size={16} />
+              </button>
+            </div>
+          )}
+          <Composer
+            conversationId={conversationId}
+            draftKey={`thread.${user.id}.${rootId}`}
+            enterToSend={enterToSend}
+            giphyEnabled={config.giphyEnabled}
+            maxUploadBytes={config.maxUploadBytes}
+            members={[...people.values()]}
+            replyTo={quoted ? replyPreview(quoted) : quoteId ? null : undefined}
+            cancelReply={() => setQuoteId(undefined)}
+            onTyping={onTyping}
+            onSend={send}
+          />
+        </div>
+      )}
+    </>
+  );
+}

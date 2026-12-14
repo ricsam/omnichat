@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useRef } from "react";
-import type { Message } from "../shared/types";
+import type { Conversation, Message } from "../shared/types";
 import { usePreference } from "./usePreference";
 
 // A soft two-note tap for messages and a longer rising chime for huddles.
@@ -9,7 +9,11 @@ const chimes = {
 };
 type Sound = keyof typeof chimes;
 
-export function useNotificationSounds(userId: string) {
+export function useNotificationSounds(
+  userId: string,
+  conversations: Conversation[],
+  dndUntil: string | null,
+) {
   const messages = usePreference(userId, "messageSounds", true);
   const huddles = usePreference(userId, "huddleSounds", true);
   const context = useRef<AudioContext | null>(null);
@@ -54,7 +58,12 @@ export function useNotificationSounds(userId: string) {
     });
   }
   const notify = useEffectEvent((message: Message) => {
-    if (message.author.id === userId) return;
+    if (
+      message.author.id === userId ||
+      (dndUntil && Date.parse(dndUntil) > Date.now()) ||
+      conversations.find((c) => c.id === message.conversationId)?.muted
+    )
+      return;
     const kind = message.huddle ? "huddles" : "messages";
     if ((message.huddle ? huddles : messages)[0]) play(kind);
   });

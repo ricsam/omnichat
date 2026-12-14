@@ -1,6 +1,6 @@
 # Omnichat
 
-**Your team's conversations, on your own terms.** A self-hosted, open-source browser workspace for channels, direct messages, shared files, and live huddles.
+**Your team's conversations, on your own terms.** A self-hosted, open-source team workspace for channels, direct messages, shared files, and live huddles. Use a browser or build the [native iOS and Android clients](#native-apps).
 
 [Helm chart](charts/omnichat/README.md) · [Deployment guide](docs/deployment.md) · [Security](SECURITY.md) · [AGPL-3.0-only](LICENSE)
 
@@ -35,7 +35,9 @@ Remove the bootstrap Secret reference after first sign-in and upgrade again. Per
 - Public and private channels, direct and group messages, persistent history, and live updates.
 - Markdown messages with a Lexical visual editor, formatting shortcuts, and raw Markdown mode. Source that cannot round-trip safely stays in raw mode. Click the send shortcut or open **Settings → Keyboard** to switch from ⌘ / Ctrl + Enter to Enter for this account in this browser. Shift + Enter always inserts a new line.
 - Member-only file downloads, authenticated raster previews and a recent-files list drawn from the open conversation’s loaded history.
-- Inline replies with a preview of the original, searchable emoji and shared reaction counts. Edit or delete messages and load earlier history.
+- Inline replies, dedicated discussion threads, searchable emoji and shared reaction counts. Edit or delete messages and load earlier history.
+- Unread and @mention counts, jump to first unread, typing indicators and online presence. Use **@** to pick a member, **Details** to mute a conversation or **Settings → Notifications** for Do Not Disturb.
+- **Search messages** finds words across joined conversations. Pin for everyone, save privately for later, and keep unsent text drafts on this browser, separately for each conversation and thread.
 - Optional [GIPHY search and inline GIFs](docs/deployment.md#optional-gifs-via-giphy). Off by default. Set `GIPHY_API_KEY` to a dedicated browser key to enable direct third-party requests.
 - Local administrator bootstrap, user creation, role changes, suspension, and password resets.
 - Runtime-configurable OpenID Connect: encrypted client secrets, discovery validation before activation, authorization-code + PKCE + nonce/state, and explicit opt-in provisioning. Local admin login remains available.
@@ -43,6 +45,16 @@ Remove the bootstrap Secret reference after first sign-in and upgrade again. Per
 - Separate incoming message and huddle chimes in **Settings → Notification sounds**. Sounds need an open tab and may require a click or keypress first.
 - Responsive desktop/mobile web UI. Open **Settings → Appearance** for Light, Dark or System. This preference stays in the browser. Choose a workspace-visible portrait or keep your initials.
 - Non-root container and Helm chart with persistent storage, TLS ingress, existing Secret references, and probes.
+
+## Links and navigation
+
+Channels and direct messages have stable `/channels/<id>` and `/dm/<id>` links. Click a timestamp for a message link, or open a thread and copy its address. Reload, Back and Forward restore the requested view. Search, saved and pinned items, members, details, the huddle join screen, settings and admin tabs also have their own routes. A link does not grant access, join a private conversation or activate devices. Search terms are part of the search URL, so browser history and proxy access logs may contain them.
+
+## Native apps
+
+Build the [SwiftUI iOS app](mobile/ios/README.md) or the [Kotlin Android app](mobile/android/README.md). Enter the HTTPS origin of a trusted Omnichat installation, e.g. `https://chat.example.org`, on first launch. The apps do not require a fixed domain or a hosted Omnichat service. Sign out to change servers. Only enter credentials on a server you trust; the operator controls your account and data.
+
+Use a backend built from this revision; the published 0.1.0 artifacts predate these features. Chat works without configuring push. To opt in to remote notifications, the operator must configure [APNs or Firebase Cloud Messaging](docs/push.md) for the corresponding app build. **Do not distribute app-provider signing credentials to unrelated servers.** Selecting an arbitrary compatible server enables chat, but does not grant that server push rights for someone else’s app. There is no central push relay.
 
 ## Run locally
 
@@ -100,6 +112,6 @@ Browser tests create a fresh isolated database and test-only accounts, exercise 
 
 ## Release boundaries
 
-Not yet included: separate thread views, unread counts, push notifications, full-text search, channel lifecycle/member management after creation, invites/email delivery, S3 storage, quotas/antivirus, audit UI, retention policies, multi-workspace tenancy, or high availability. The search box filters conversations, not message history. Huddles are join-on-demand rather than Slack's active-call roster/ringing model. Existing media sessions are not automatically terminated by account suspension (see security notes).
+Not yet included: browser push when the workspace is closed, channel lifecycle/member management after creation, invites/email delivery, S3 storage, quotas/antivirus, audit UI, retention policies, multi-workspace tenancy, or high availability. The sidebar filter finds conversations; **Search messages** searches their history. Huddles are join-on-demand rather than Slack's active-call roster/ringing model. Existing media sessions are not automatically terminated by account suspension (see security notes).
 
 No hosted service, telemetry, cloud account, or commercial LiveKit subscription is required. Omnichat is licensed under the [GNU Affero General Public License v3.0 only](LICENSE). Keep notices when redistributing, and provide corresponding source to users of modified network versions. Bundled fonts have [SIL Open Font Licenses](public/fonts/); see also the [Lucide notices](public/Lucide-LICENSE.txt) and [Unicode emoji data license](public/unicode-emoji-json-LICENSE.txt). GIPHY attribution marks are provided by [GIPHY](https://developers.giphy.com/docs/api/).

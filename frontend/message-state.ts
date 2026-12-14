@@ -1,8 +1,8 @@
 import { replyPreview } from "../shared/replies";
 import type { Message, RealtimeEvent } from "../shared/types";
-export type MessageEvent = Exclude<
+export type MessageEvent = Extract<
   RealtimeEvent,
-  { type: "ready" | "conversations.changed" }
+  { type: `message.${string}` }
 >;
 
 export const eventConversation = (event: MessageEvent) =>
@@ -22,11 +22,19 @@ export function applyMessageEvent(
   if (event.type === "message.deleted")
     return messages
       .filter((message) => message.id !== event.messageId)
-      .map((message) =>
-        message.replyTo?.id === event.messageId
-          ? { ...message, replyTo: null }
-          : message,
-      );
+      .map((message) => {
+        const item =
+          message.replyTo?.id === event.messageId
+            ? { ...message, replyTo: null }
+            : message;
+        if (event.newRootId && item.threadRootId === event.messageId)
+          return {
+            ...item,
+            threadRootId:
+              item.id === event.newRootId ? undefined : event.newRootId,
+          };
+        return item;
+      });
   const updated = event.message;
   if (
     event.type === "message.created" &&

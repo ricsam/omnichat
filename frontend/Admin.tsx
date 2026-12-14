@@ -29,6 +29,8 @@ type Action = (
 ) => Promise<void>;
 
 export default function Admin({
+  tab,
+  setTab,
   onClose,
   onChanged,
   workspaceName,
@@ -38,8 +40,9 @@ export default function Admin({
   onChanged: () => void;
   workspaceName: string;
   currentUserId: string;
+  tab: "users" | "oidc";
+  setTab: (next: "users" | "oidc") => void;
 }) {
-  const [tab, setTab] = useState<"users" | "oidc">("users");
   const [users, setUsers] = useState<User[]>([]);
   const [providers, setProviders] = useState<OidcProvider[]>([]);
   const [error, setError] = useState("");

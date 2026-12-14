@@ -1,6 +1,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { randomBytes } from "node:crypto";
+import { loadPushConfig } from "./push";
 
 export interface Config {
   production: boolean;
@@ -14,6 +15,7 @@ export interface Config {
   maxUploadBytes: number;
   allowInsecureOidc: boolean;
   giphyApiKey?: string;
+  push: ReturnType<typeof loadPushConfig>;
   bootstrap?: { email: string; password: string; name: string };
   livekit?: {
     url: string;
@@ -123,6 +125,7 @@ export function loadConfig(
     ),
     allowInsecureOidc: !production && env.ALLOW_INSECURE_OIDC === "true",
     giphyApiKey: env.GIPHY_API_KEY?.trim() || undefined,
+    push: loadPushConfig(env),
     bootstrap:
       env.BOOTSTRAP_ADMIN_EMAIL && env.BOOTSTRAP_ADMIN_PASSWORD
         ? {

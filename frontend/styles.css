@@ -2,6 +2,7 @@
 @import "./workspace.css";
 @import "./conversation.css";
 @import "./composer.css";
+@import "./activity.css";
 
 :root {
   font-family: var(--oc-sans);

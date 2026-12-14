@@ -14,6 +14,9 @@ const message = (
   conversationId,
   attachments: [],
   reactions: [],
+  pinned: false,
+  replyCount: 0,
+  mentionIds: [],
   createdAt: new Date(0).toISOString(),
   editedAt: null,
   author: {

@@ -1,0 +1,116 @@
+.library-controls {
+  display: grid;
+  grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  gap: var(--oc-space-12);
+  margin-bottom: var(--oc-space-16);
+}
+.library-controls select {
+  min-width: 0;
+  text-overflow: ellipsis;
+}
+.library-search {
+  position: relative;
+}
+.library-search svg {
+  position: absolute;
+  left: 13px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--oc-secondary);
+  pointer-events: none;
+}
+.library-search input {
+  padding-left: 40px;
+}
+.library-results {
+  height: clamp(150px, 100dvh - 250px, 450px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin-inline: -4px;
+  padding: 4px;
+  border-top: var(--border);
+}
+.library-state {
+  display: grid;
+  height: 100%;
+  padding-inline: var(--oc-space-16);
+  place-items: center;
+  align-content: center;
+  text-align: center;
+  gap: var(--oc-space-12);
+}
+.library-state svg {
+  color: var(--oc-link);
+}
+.library-result {
+  display: flex;
+  align-items: flex-start;
+  width: 100%;
+  gap: var(--oc-space-12);
+  padding: var(--oc-space-16) var(--oc-space-12);
+  text-align: left;
+  border-radius: var(--oc-radius-control);
+  scroll-margin-block: 4px;
+}
+.library-result:is(:hover, :focus-visible) {
+  background: var(--oc-soft);
+}
+.library-result > svg {
+  color: var(--oc-secondary);
+  align-self: center;
+}
+.library-copy {
+  flex: 1;
+  min-width: 0;
+}
+.library-author {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px var(--oc-space-8);
+}
+.library-author strong,
+.library-location {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.library-author time,
+.library-location {
+  font: var(--oc-font-meta);
+  color: var(--oc-secondary);
+}
+.library-location {
+  color: var(--oc-link);
+  font-size: 13px;
+}
+.library-excerpt {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  margin-top: var(--oc-space-4);
+}
+.library-actions {
+  text-align: center;
+  padding-block: var(--oc-space-8);
+}
+@media (max-width: 580px) {
+  .library-controls {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--oc-space-8);
+  }
+  .library-results {
+    height: clamp(120px, 100dvh - 300px, 450px);
+  }
+  .library-result {
+    gap: var(--oc-space-8);
+    padding-inline: var(--oc-space-4);
+  }
+  .library-result > svg {
+    display: none;
+  }
+}

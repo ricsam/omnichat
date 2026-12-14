@@ -381,6 +381,9 @@ test("SSE only emits scoped message events and closes revoked sessions", async (
       );
       readers.push(reader);
     }
+    expect(
+      new TextDecoder().decode((await readers[0]!.read()).value),
+    ).toContain('"presence.changed"');
     const sent = await request(
       f.runtime,
       `/api/conversations/${c.id}/messages`,

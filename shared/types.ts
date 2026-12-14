@@ -16,6 +16,10 @@ export interface Conversation {
   private: boolean;
   memberIds: string[];
   joined: boolean;
+  unreadCount: number;
+  mentionCount: number;
+  firstUnreadId?: string;
+  muted: boolean;
   createdAt: string;
 }
 export interface Attachment {
@@ -44,6 +48,10 @@ export interface Message {
   markdown: string;
   attachments: Attachment[];
   reactions: Reaction[];
+  mentionIds: string[];
+  pinned: boolean;
+  replyCount: number;
+  threadRootId?: string;
   // Absent for normal messages, null when the original was deleted.
   replyTo?: ReplyPreview | null;
   giphyId?: string;
@@ -68,15 +76,25 @@ export interface PublicConfig {
   callsEnabled: boolean;
   giphyEnabled: boolean;
   maxUploadBytes: number;
+  push: { ios: boolean; android: boolean };
 }
 export type RealtimeEvent =
   | { type: "message.created" | "message.updated"; message: Message }
-  | { type: "message.deleted"; conversationId: string; messageId: string }
+  | {
+      type: "message.deleted";
+      conversationId: string;
+      messageId: string;
+      newRootId?: string;
+    }
   | {
       type: "message.reactions";
       conversationId: string;
       messageId: string;
       reactions: Reaction[];
     }
+  | { type: "presence.changed"; userId: string; online: boolean }
+  | { type: "typing"; userId: string; conversationId: string; typing: boolean }
+  | { type: "inbox.changed" }
+  | { type: "saved.changed" }
   | { type: "conversations.changed" }
   | { type: "ready" };

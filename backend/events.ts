@@ -13,6 +13,9 @@ export class RealtimeHub {
   private clients = new Set<Client>();
   private encoder = new TextEncoder();
   constructor(private store: Store) {}
+  online() {
+    return new Set(Array.from(this.clients, (c) => c.userId));
+  }
   private valid(client: Client): boolean {
     const user = this.store.getUser(client.userId);
     return (
@@ -41,6 +44,12 @@ export class RealtimeHub {
           stopped = true;
           if (timer) clearInterval(timer);
           this.clients.delete(client);
+          if (!this.online().has(client.userId))
+            this.emit({
+              type: "presence.changed",
+              userId: client.userId,
+              online: false,
+            });
           signal.removeEventListener("abort", stop);
           try {
             controller.close();
@@ -55,6 +64,12 @@ export class RealtimeHub {
           controller,
           stop,
         };
+        if (!this.online().has(client.userId))
+          this.emit({
+            type: "presence.changed",
+            userId: client.userId,
+            online: true,
+          });
         this.clients.add(client);
         controller.enqueue(this.encoder.encode('data: {"type":"ready"}\n\n'));
         signal.addEventListener("abort", stop, { once: true });
@@ -81,23 +96,30 @@ export class RealtimeHub {
       },
     });
   }
+  emitTo(userId: string, event: RealtimeEvent) {
+    this.broadcast(event, (client) => client.userId === userId);
+  }
   emit(
     event: RealtimeEvent,
     conversationId?: string,
     publicConversation = false,
   ) {
+    this.broadcast(
+      event,
+      (client) =>
+        !conversationId ||
+        publicConversation ||
+        this.store.isMember(conversationId, client.userId),
+    );
+  }
+  private broadcast(event: RealtimeEvent, allow: (client: Client) => boolean) {
     const data = this.encoder.encode(`data: ${JSON.stringify(event)}\n\n`);
     for (const client of this.clients) {
       if (!this.valid(client)) {
         client.stop();
         continue;
       }
-      if (
-        conversationId &&
-        !publicConversation &&
-        !this.store.isMember(conversationId, client.userId)
-      )
-        continue;
+      if (!allow(client)) continue;
       if ((client.controller.desiredSize ?? 1) < -50) {
         client.stop();
         continue;

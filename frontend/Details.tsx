@@ -1,14 +1,28 @@
-import { ChevronDown, Globe, LockKeyhole, X } from "lucide-react";
+import {
+  Bell,
+  BellOff,
+  Pin,
+  ChevronDown,
+  Globe,
+  LockKeyhole,
+  X,
+} from "lucide-react";
 import type { Conversation, Message, User } from "../shared/types";
 import { Avatar, Dialog, Modal } from "./ui";
 import { FileCard } from "./Attachments";
 import type { People } from "./Navigation";
 
-type MembersProps = { conversation: Conversation; people: People; self: User };
+type MembersProps = {
+  conversation: Conversation;
+  people: People;
+  self: User;
+  online: ReadonlySet<string>;
+};
 function Members({
   conversation,
   people,
   self,
+  online,
   roles,
 }: { roles?: boolean } & MembersProps) {
   const ids = [...conversation.memberIds].sort((a, b) =>
@@ -25,7 +39,15 @@ function Members({
         const name = person?.name || "Former member";
         return (
           <div className="member" key={id}>
-            <Avatar name={name} portrait={person?.portrait} size={30} />
+            <div className="presence-avatar">
+              <Avatar name={name} portrait={person?.portrait} size={30} />
+              <i
+                role="img"
+                title={online.has(id) ? "Online" : "Offline"}
+                aria-label={`${name} is ${online.has(id) ? "online" : "offline"}`}
+                className={online.has(id) ? "online" : ""}
+              />
+            </div>
             <span title={name}>{name}</span>
             {id === self.id && <small>(you)</small>}
             {roles && (
@@ -52,11 +74,15 @@ export function MembersDialog({
 export function Details({
   messages,
   sheet,
+  onPins,
+  onMute,
   onClose,
   ...props
 }: MembersProps & {
   messages: Message[];
   sheet: boolean;
+  onPins: () => void;
+  onMute: () => void;
   onClose: () => void;
 }) {
   const { conversation: c, people } = props;
@@ -95,6 +121,17 @@ export function Details({
             : c.private
               ? "Private channel"
               : "Public channel"}
+        </div>
+        <div className="detail-controls">
+          <button onClick={onPins}>
+            <Pin size={16} />
+            Pinned messages
+          </button>
+          <button onClick={onMute} aria-pressed={c.muted}>
+            {c.muted ? <Bell size={16} /> : <BellOff size={16} />}
+            {c.muted ? "Unmute" : "Mute"}{" "}
+            {c.kind === "dm" ? "conversation" : "channel"}
+          </button>
         </div>
       </div>
       <details open>

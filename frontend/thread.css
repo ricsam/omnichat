@@ -1,0 +1,87 @@
+dialog.drawer.thread-drawer {
+  --thread-gutter: 22px;
+  width: min(540px, 100vw);
+  max-width: 100vw;
+  height: 100dvh;
+  max-height: 100dvh;
+  margin: 0 0 0 auto;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  overflow: hidden;
+  background: var(--oc-canvas);
+}
+.thread-drawer[open] {
+  display: flex;
+  flex-direction: column;
+}
+.thread-heading {
+  display: flex;
+  flex: none;
+  gap: 10px;
+  align-items: center;
+  padding: max(12px, env(safe-area-inset-top)) var(--thread-gutter) 12px;
+  border-bottom: var(--border);
+  color: var(--oc-link);
+}
+.thread-heading h2 {
+  font: var(--oc-font-h2);
+}
+.thread-heading .icon-button {
+  margin-left: auto;
+  margin-right: -6px;
+  width: var(--oc-touch);
+  height: var(--oc-touch);
+}
+.thread-log {
+  flex: 1;
+  min-height: 0;
+  padding: 0 var(--thread-gutter) 22px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  outline-offset: -2px;
+}
+.thread-divider {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  margin-block: 22px 4px;
+  color: var(--oc-secondary);
+  font: var(--oc-font-label);
+}
+.thread-divider::after {
+  content: "";
+  flex: 1;
+  border-bottom: var(--border);
+}
+.thread-composer.composer-wrap {
+  flex: none;
+  padding: 12px var(--thread-gutter) max(18px, env(safe-area-inset-bottom));
+}
+.thread-error {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 10px;
+}
+.thread-error .error-notice {
+  flex: 1;
+}
+@media (max-width: 540px) {
+  dialog.drawer.thread-drawer {
+    --thread-gutter: 14px;
+  }
+  .thread-heading {
+    padding-block: max(6px, env(safe-area-inset-top)) 6px;
+  }
+  .thread-log .message-heading,
+  .thread-log .message-actions {
+    flex-wrap: wrap;
+    max-width: 100%;
+  }
+  .thread-log .message-meta {
+    flex-basis: 110px;
+    flex-grow: 1;
+  }
+}

@@ -92,6 +92,28 @@ spec:
                   key: {{ required "secrets.giphy.key is required" .key | quote }}
             {{- end }}
             {{- end }}
+            {{- with .Values.secrets.apns }}
+            {{- with $secret := .existingSecret }}
+            {{- range $key := list "PUSH_APNS_TEAM_ID" "PUSH_APNS_KEY_ID" "PUSH_APNS_BUNDLE_ID" "PUSH_APNS_ENVIRONMENT" "PUSH_APNS_PRIVATE_KEY" }}
+            - name: {{ $key }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret | quote }}
+                  key: {{ $key | quote }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
+            {{- with .Values.secrets.fcm }}
+            {{- with $secret := .existingSecret }}
+            {{- range $key := list "PUSH_FCM_PACKAGE_NAME" "PUSH_FCM_SERVICE_ACCOUNT_JSON" }}
+            - name: {{ $key }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $secret | quote }}
+                  key: {{ $key | quote }}
+            {{- end }}
+            {{- end }}
+            {{- end }}
             {{- if .Values.livekit.enabled }}
             - name: LIVEKIT_API_KEY
               valueFrom:

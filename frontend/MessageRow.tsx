@@ -1,6 +1,17 @@
 import { useState } from "react";
-import { Headphones, Pencil, Reply, Trash2 } from "lucide-react";
-import ReactMarkdown from "react-markdown";
+import { Link, useLocation } from "react-router";
+import {
+  Headphones,
+  Pencil,
+  Reply,
+  Trash2,
+  MessagesSquare,
+  Bookmark,
+  Pin,
+  Ellipsis,
+} from "lucide-react";
+import { mentionId } from "../shared/mentions";
+import ReactMarkdown, { defaultUrlTransform } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { User, Message, Reaction } from "../shared/types";
 import type { People } from "./Navigation";
@@ -17,6 +28,10 @@ export default function MessageRow({
   user,
   giphyEnabled,
   openHuddle,
+  saved,
+  onSave,
+  onPin,
+  onThread,
   onReply,
   onReacted,
   onError,
@@ -28,13 +43,20 @@ export default function MessageRow({
   user: User;
   giphyEnabled: boolean;
   openHuddle?: () => void;
+  saved: boolean;
+  onSave: () => void;
+  onPin: () => void;
+  onThread?: () => void;
   onReply: () => void;
   onReacted: (reactions: Reaction[]) => void;
   onError: (s: string) => void;
   onUpdated: (m: Message) => void;
   onDeleted: () => void;
 }) {
+  const { pathname } = useLocation();
+  const base = pathname.startsWith("/dm/") ? "dm" : "channels";
   const author = people.get(message.author.id);
+  const [expanded, setExpanded] = useState(false);
   const own = message.author.id === user.id;
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(message.markdown);
@@ -84,7 +106,10 @@ export default function MessageRow({
     }
   }
   return (
-    <article className="message-row" data-testid="message">
+    <article
+      className={`message-row${message.mentionIds.includes(user.id) ? " mentioned" : ""}`}
+      data-testid="message"
+    >
       <Avatar
         name={author?.name || message.author.name}
         portrait={author ? author.portrait : message.author.portrait}
@@ -93,16 +118,37 @@ export default function MessageRow({
         <div className="message-heading">
           <div className="message-meta">
             <strong>{author?.name || message.author.name}</strong>
-            <time
-              dateTime={message.createdAt}
-              title={new Date(message.createdAt).toLocaleString()}
+            <Link
+              className="message-permalink"
+              to={`/${base}/${message.conversationId}/messages/${message.id}`}
+              title="Link to message"
             >
-              {time(message.createdAt)}
-            </time>
+              <time
+                dateTime={message.createdAt}
+                title={new Date(message.createdAt).toLocaleString()}
+              >
+                {time(message.createdAt)}
+              </time>
+            </Link>
+            {message.pinned && (
+              <Pin aria-label="Pinned" className="message-mark" size={13} />
+            )}
+            {saved && (
+              <Bookmark aria-label="Saved" className="message-mark" size={13} />
+            )}
             {message.editedAt && <span className="edited">(edited)</span>}
           </div>
           {!editing && (
-            <div className="message-actions">
+            <div
+              className={`message-actions${expanded ? " expanded" : ""}`}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") setExpanded(false);
+              }}
+              onBlur={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget))
+                  setExpanded(false);
+              }}
+            >
               <EmojiButton
                 reaction
                 disabled={busy}
@@ -116,28 +162,66 @@ export default function MessageRow({
               >
                 <Reply size={17} />
               </button>
-              {own && !message.huddle && (
+              {onThread && (
                 <button
                   className="icon-button"
-                  aria-label="Edit message"
-                  onClick={() => {
-                    setDraft(message.markdown);
-                    setEditing(true);
-                  }}
+                  aria-label="Open thread"
+                  title="Open thread"
+                  onClick={onThread}
                 >
-                  <Pencil size={15} />
+                  <MessagesSquare size={16} />
                 </button>
               )}
-              {(own || user.role === "admin") && (
+              <button
+                className="icon-button more-actions"
+                aria-expanded={expanded}
+                aria-label="More message actions"
+                onClick={() => setExpanded(!expanded)}
+              >
+                <Ellipsis size={17} />
+              </button>
+              <div className="extra-actions">
                 <button
-                  className="icon-button danger"
-                  aria-label="Delete message"
-                  disabled={busy}
-                  onClick={() => void remove()}
+                  className="icon-button"
+                  aria-label={saved ? "Unsave message" : "Save message"}
+                  title={saved ? "Unsave message" : "Save for later"}
+                  aria-pressed={saved}
+                  onClick={onSave}
                 >
-                  <Trash2 size={15} />
+                  <Bookmark size={16} />
                 </button>
-              )}
+                <button
+                  className="icon-button"
+                  aria-label={message.pinned ? "Unpin message" : "Pin message"}
+                  title={message.pinned ? "Unpin message" : "Pin for everyone"}
+                  aria-pressed={message.pinned}
+                  onClick={onPin}
+                >
+                  <Pin size={16} />
+                </button>
+                {own && !message.huddle && (
+                  <button
+                    className="icon-button"
+                    aria-label="Edit message"
+                    onClick={() => {
+                      setDraft(message.markdown);
+                      setEditing(true);
+                    }}
+                  >
+                    <Pencil size={15} />
+                  </button>
+                )}
+                {(own || user.role === "admin") && (
+                  <button
+                    className="icon-button danger"
+                    aria-label="Delete message"
+                    disabled={busy}
+                    onClick={() => void remove()}
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                )}
+              </div>
             </div>
           )}
         </div>
@@ -191,10 +275,26 @@ export default function MessageRow({
           <div className="markdown">
             <ReactMarkdown
               remarkPlugins={[remarkGfm]}
+              urlTransform={(url) =>
+                mentionId(url) ? url : defaultUrlTransform(url)
+              }
               components={{
-                a: (props) => (
-                  <a {...props} target="_blank" rel="noopener noreferrer" />
-                ),
+                a: ({ href, children }) => {
+                  const id = mentionId(href ?? "");
+                  if (id)
+                    return message.mentionIds.includes(id) ? (
+                      <span className="mention-label">
+                        {people.get(id)?.name ?? "Former member"}
+                      </span>
+                    ) : (
+                      <>{children}</>
+                    );
+                  return (
+                    <a href={href} target="_blank" rel="noopener noreferrer">
+                      {children}
+                    </a>
+                  );
+                },
                 img: ({ alt }) => (
                   <span className="muted">
                     [External image: {alt || "image"}]
@@ -218,6 +318,13 @@ export default function MessageRow({
               <FileCard key={file.id} file={file} />
             ))}
           </div>
+        )}
+        {onThread && message.replyCount > 0 && (
+          <button className="thread-link" onClick={onThread}>
+            <MessagesSquare size={15} />
+            {message.replyCount}{" "}
+            {message.replyCount === 1 ? "reply" : "replies"}
+          </button>
         )}
         {message.reactions.length > 0 && (
           <div

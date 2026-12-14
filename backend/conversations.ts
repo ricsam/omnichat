@@ -6,6 +6,8 @@ import {
   RoomServiceClient,
 } from "livekit-server-sdk";
 import { chmodSync } from "node:fs";
+import { indexMentions, publishMessage } from "./inbox";
+import { promoteThreadRoot, threadInfo } from "./threads";
 import { makePreview } from "./previews";
 import { type Config } from "./config";
 import {
@@ -51,6 +53,14 @@ export function registerConversations(
     if (!current || current.disabled)
       return fail(401, "Authentication required");
     return conversation;
+  }
+  function emitRoot(id: string) {
+    const root = store.getMessage(id);
+    if (root)
+      hub.emit(
+        { type: "message.updated", message: store.message(root) },
+        root.conversation_id,
+      );
   }
   function validMembers(userIds: string[]) {
     for (const userId of userIds) {
@@ -190,24 +200,49 @@ export function registerConversations(
     const limit = Number(limitRaw);
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100)
       return fail(400, "Page limit must be between 1 and 100");
-    let before = Number.MAX_SAFE_INTEGER;
-    if (c.req.query("before")) {
-      const message = store.getMessage(c.req.query("before")!);
-      if (!message || message.conversation_id !== conversation.id)
-        return fail(400, "Invalid message cursor");
-      before = message.seq;
-    }
-    const messages = store.db
-      .query<MessageRow, [string, number, number]>(
-        "SELECT * FROM messages WHERE conversation_id=? AND seq<? ORDER BY seq DESC LIMIT ?",
-      )
-      .all(conversation.id, before, limit + 1);
+    const { before, after, around } = c.req.query();
+    const cursors = [before, after, around].filter(
+      (value) => value !== undefined,
+    );
+    const cursor = cursors.length ? store.getMessage(cursors[0]!) : null;
+    if (
+      cursors.length &&
+      (cursors.length > 1 || cursor?.conversation_id !== conversation.id)
+    )
+      return fail(400, "Invalid message cursor");
+    // Fetch short bounded windows for search hits and first unread, rather than
+    // downloading every newer page before navigating into a long conversation.
+    const earlier = (seq: number, count: number) =>
+      store.db
+        .query<MessageRow, [string, number, number]>(
+          "SELECT * FROM messages WHERE conversation_id=? AND seq<? ORDER BY seq DESC LIMIT ?",
+        )
+        .all(conversation.id, seq, count)
+        .reverse();
+    const later = (seq: number, count: number) =>
+      store.db
+        .query<MessageRow, [string, number, number]>(
+          "SELECT * FROM messages WHERE conversation_id=? AND seq>? ORDER BY seq LIMIT ?",
+        )
+        .all(conversation.id, seq, count);
+    let rows: MessageRow[];
+    if (around && cursor) {
+      const previous = earlier(cursor.seq, Math.floor(limit / 3));
+      rows = [
+        ...previous,
+        cursor,
+        ...later(cursor.seq, limit - previous.length - 1),
+      ];
+    } else
+      rows =
+        after && cursor
+          ? later(cursor.seq, limit)
+          : earlier(cursor?.seq ?? Number.MAX_SAFE_INTEGER, limit);
     return c.json({
-      messages: messages
-        .slice(0, limit)
-        .reverse()
-        .map((m) => store.message(m)),
-      hasMore: messages.length > limit,
+      messages: rows.map((m) => store.message(m)),
+      hasMore: rows.length > 0 && earlier(rows[0].seq, 1).length > 0,
+      hasNewer:
+        rows.length > 0 && later(rows[rows.length - 1].seq, 1).length > 0,
     });
   });
   app.post("/api/conversations/:id/messages", async (c) => {
@@ -266,6 +301,7 @@ export function registerConversations(
           nowIso(),
           input.giphyId ?? null,
         );
+      indexMentions(store, conversation.id, messageId, input.markdown);
       if (input.replyToId)
         store.db
           .query(
@@ -278,7 +314,8 @@ export function registerConversations(
           .run(messageId, attachmentId);
     })();
     const message = store.message(store.getMessage(messageId)!);
-    hub.emit({ type: "message.created", message }, conversation.id);
+    publishMessage(store, hub, message);
+    if (message.threadRootId) emitRoot(message.threadRootId);
     return c.json({ message }, 201);
   });
   app.on(["PUT", "DELETE"], "/api/messages/:id/reactions", async (c) => {
@@ -336,9 +373,12 @@ export function registerConversations(
       !store.message(message).attachments.length
     )
       return fail(400, "Message must contain text, a GIF or attachments");
-    store.db
-      .query("UPDATE messages SET markdown=?,edited_at=? WHERE id=?")
-      .run(input.markdown, nowIso(), message.id);
+    store.db.transaction(() => {
+      indexMentions(store, message.conversation_id, message.id, input.markdown);
+      store.db
+        .query("UPDATE messages SET markdown=?,edited_at=? WHERE id=?")
+        .run(input.markdown, nowIso(), message.id);
+    })();
     const updated = store.message(store.getMessage(message.id)!);
     hub.emit(
       { type: "message.updated", message: updated },
@@ -363,11 +403,14 @@ export function registerConversations(
         "SELECT * FROM attachments WHERE message_id=?",
       )
       .all(message.id);
-    store.db.transaction(() => {
+    const { threadRootId } = threadInfo(store, message.id);
+    const newRootId = store.db.transaction(() => {
+      const promoted = promoteThreadRoot(store, message.id);
       store.db
         .query("DELETE FROM attachments WHERE message_id=?")
         .run(message.id);
       store.db.query("DELETE FROM messages WHERE id=?").run(message.id);
+      return promoted;
     })();
     for (const attachment of attachments)
       store.removeFiles(attachment.id, attachment.preview_width !== null);
@@ -376,9 +419,12 @@ export function registerConversations(
         type: "message.deleted",
         conversationId: message.conversation_id,
         messageId: message.id,
+        newRootId,
       },
       message.conversation_id,
     );
+    const rootId = newRootId ?? threadRootId;
+    if (rootId) emitRoot(rootId);
     return c.json({ ok: true });
   });
   app.post("/api/conversations/:id/uploads", async (c) => {
@@ -596,7 +642,7 @@ export function registerConversations(
     })();
     if (messageId) {
       const message = store.message(store.getMessage(messageId)!);
-      hub.emit({ type: "message.created", message }, conversation.id);
+      publishMessage(store, hub, message);
     }
     return c.json({ ok: true });
   });

@@ -68,6 +68,21 @@ export default function Login({
                     className="secondary"
                     key={provider.id}
                     href={`/api/auth/oidc/${provider.id}/start`}
+                    onClick={() => {
+                      // OIDC returns to /. Remember only the requested same-site
+                      // view for this tab; never send it to the identity provider.
+                      try {
+                        sessionStorage.setItem(
+                          "omnichat.signInView",
+                          JSON.stringify({
+                            path: location.pathname + location.search,
+                            time: Date.now(),
+                          }),
+                        );
+                      } catch {
+                        /* Storage can be blocked. */
+                      }
+                    }}
                   >
                     <KeyRound size={20} />
                     <span>Continue with {provider.label}</span>

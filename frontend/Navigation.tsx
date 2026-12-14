@@ -1,6 +1,12 @@
 import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router";
+import { conversationUrl } from "./routing";
 import {
   ChevronDown,
+  Bookmark,
+  BellOff,
+  FilePenLine,
+  SearchCheck,
   Hash,
   LockKeyhole,
   PanelLeft,
@@ -11,6 +17,7 @@ import {
 } from "lucide-react";
 import type { Conversation, User } from "../shared/types";
 import { Avatar, Brand, Dialog } from "./ui";
+import { readDraft, DRAFT_EVENT } from "./composer-draft";
 
 export type People = ReadonlyMap<string, User>;
 export const recipients = (c: Conversation, self: string) =>
@@ -44,7 +51,8 @@ export function DirectAvatar({
   );
 }
 
-export type NavDialog = "admin" | "account" | "channel" | "dm";
+export type NavDialog =
+  "admin" | "account" | "channel" | "dm" | "search" | "saved";
 export default function Navigation({
   mobile,
   open,
@@ -53,6 +61,8 @@ export default function Navigation({
   workspace,
   user,
   connected,
+  online,
+  paused,
   people,
   conversations,
   selectedId,
@@ -66,6 +76,8 @@ export default function Navigation({
   workspace: string;
   user: User;
   connected: boolean;
+  online: ReadonlySet<string>;
+  paused: boolean;
   people: People;
   conversations: Conversation[];
   selectedId: string | null;
@@ -75,6 +87,16 @@ export default function Navigation({
   const [query, setQuery] = useState("");
   const [collapsed, setCollapsed] = useState({ channel: false, dm: false });
   const search = useRef<HTMLInputElement>(null);
+  const [, setDraftRevision] = useState(0);
+  useEffect(() => {
+    const sync = () => setDraftRevision((n) => n + 1);
+    window.addEventListener(DRAFT_EVENT, sync);
+    window.addEventListener("storage", sync);
+    return () => {
+      window.removeEventListener(DRAFT_EVENT, sync);
+      window.removeEventListener("storage", sync);
+    };
+  }, []);
   useEffect(() => {
     function shortcut(event: KeyboardEvent) {
       if (
@@ -167,6 +189,18 @@ export default function Navigation({
             <kbd>/</kbd>
           )}
         </div>
+        {!filter && (
+          <div className="nav-library">
+            <button onClick={() => onDialog("search")}>
+              <SearchCheck size={17} />
+              Search messages
+            </button>
+            <button onClick={() => onDialog("saved")}>
+              <Bookmark size={17} />
+              Saved messages
+            </button>
+          </div>
+        )}
         {filter && !visible.length && (
           <div className="no-results">
             <p>No conversations found</p>
@@ -210,13 +244,33 @@ export default function Navigation({
               {expanded &&
                 group.map((c) => {
                   const name = displayName(c, people, user.id);
+                  const active =
+                    !channel &&
+                    recipients(c, user.id).some((id) => online.has(id));
                   return (
-                    <button
+                    <Link
+                      to={conversationUrl(c)}
                       key={c.id}
                       title={name}
+                      aria-label={c.joined ? name : `${name} Join`}
+                      aria-description={
+                        c.unreadCount
+                          ? `${c.unreadCount} unread, ${c.mentionCount} mentions`
+                          : undefined
+                      }
+                      data-unread={c.unreadCount > 0}
                       aria-current={c.id === selectedId ? "page" : undefined}
                       className={"nav-link " + kind}
-                      onClick={() => {
+                      onClick={(event) => {
+                        if (
+                          event.metaKey ||
+                          event.ctrlKey ||
+                          event.shiftKey ||
+                          event.altKey ||
+                          event.button !== 0
+                        )
+                          return;
+                        event.preventDefault();
                         setQuery("");
                         onSelect(c.id);
                       }}
@@ -228,16 +282,37 @@ export default function Navigation({
                           <Hash size={18} />
                         )
                       ) : (
-                        <DirectAvatar
-                          conversation={c}
-                          people={people}
-                          self={user.id}
-                          size={26}
-                        />
+                        <div className="presence-avatar">
+                          <DirectAvatar
+                            conversation={c}
+                            people={people}
+                            self={user.id}
+                            size={26}
+                          />
+                          <i
+                            title={active ? "Online" : "Offline"}
+                            className={active ? "online" : ""}
+                          />
+                        </div>
                       )}
                       <span>{name}</span>
+                      {c.joined && (
+                        <div className="nav-badges">
+                          {c.id !== selectedId &&
+                            readDraft(`${user.id}.${c.id}`) && (
+                              <FilePenLine size={14} aria-label="Draft" />
+                            )}
+                          {c.muted && <BellOff size={14} aria-label="Muted" />}
+                          {c.mentionCount > 0 && (
+                            <b className="mention-count">@{c.mentionCount}</b>
+                          )}
+                          {c.unreadCount > 0 && (
+                            <b className="unread-count">{c.unreadCount}</b>
+                          )}
+                        </div>
+                      )}
                       {!c.joined && <small>Join</small>}
-                    </button>
+                    </Link>
                   );
                 })}
               {expanded && !group.length && (
@@ -263,7 +338,11 @@ export default function Navigation({
               role="status"
               className={`connection ${connected ? "connected" : ""}`}
             >
-              {connected ? "Connected" : "Reconnecting…"}
+              {connected
+                ? paused
+                  ? "Do not disturb"
+                  : "Connected"
+                : "Reconnecting…"}
             </span>
           </span>
           <Settings size={19} />

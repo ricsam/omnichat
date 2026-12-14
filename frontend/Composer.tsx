@@ -1,6 +1,8 @@
 import {
   useEffect,
   useId,
+  useLayoutEffect,
+  useMemo,
   useRef,
   useState,
   type ChangeEvent,
@@ -16,27 +18,19 @@ import { LinkPlugin } from "@lexical/react/LexicalLinkPlugin";
 import { OnChangePlugin } from "@lexical/react/LexicalOnChangePlugin";
 import { MarkdownShortcutPlugin } from "@lexical/react/LexicalMarkdownShortcutPlugin";
 import { LexicalErrorBoundary } from "@lexical/react/LexicalErrorBoundary";
+import { $createQuoteNode } from "@lexical/rich-text";
 import {
-  $convertFromMarkdownString,
-  $convertToMarkdownString,
-  TRANSFORMERS,
-} from "@lexical/markdown";
-import { HeadingNode, QuoteNode, $createQuoteNode } from "@lexical/rich-text";
-import {
-  ListNode,
-  ListItemNode,
   INSERT_UNORDERED_LIST_COMMAND,
   INSERT_ORDERED_LIST_COMMAND,
 } from "@lexical/list";
-import { LinkNode, AutoLinkNode, TOGGLE_LINK_COMMAND } from "@lexical/link";
-import { CodeNode, CodeHighlightNode } from "@lexical/code";
+import { TOGGLE_LINK_COMMAND } from "@lexical/link";
 import {
+  $createParagraphNode,
   $getRoot,
   $getSelection,
   $isRangeSelection,
   $setSelection,
   type RangeSelection,
-  createEditor,
   FORMAT_TEXT_COMMAND,
   CLEAR_HISTORY_COMMAND,
 } from "lexical";
@@ -57,7 +51,25 @@ import {
   Type,
   LoaderCircle,
 } from "lucide-react";
-import type { Attachment, ReplyPreview } from "../shared/types";
+import type { Attachment, ReplyPreview, User } from "../shared/types";
+import {
+  clearSentDraft,
+  createTypingIndicator,
+  readDraft,
+  saveDraft,
+  type Draft,
+} from "./composer-draft";
+import {
+  $insertMention,
+  $markdown,
+  $mentionQuery,
+  composerNodes,
+  composerTransformers,
+  mentionMarkdown,
+  mentionQuery,
+  visualState,
+} from "./composer-markdown";
+import { useMemberPicker } from "./composer-mentions";
 import EmojiButton from "./EmojiButton";
 import { GiphyPicker, GiphyImage } from "./Giphy";
 import { createPortal } from "react-dom";
@@ -75,17 +87,11 @@ interface ComposerProps {
   enterToSend: boolean;
   disabled?: boolean;
   maxUploadBytes?: number;
+  members?: User[];
+  draftKey?: string;
+  onTyping?: (typing: boolean) => void;
 }
-const nodes = [
-  HeadingNode,
-  QuoteNode,
-  ListNode,
-  ListItemNode,
-  LinkNode,
-  AutoLinkNode,
-  CodeNode,
-  CodeHighlightNode,
-];
+const SYNC_TAG = "composer-sync";
 const theme = {
   paragraph: "composer-paragraph",
   quote: "composer-quote",
@@ -103,19 +109,37 @@ const message = (error: unknown) =>
     : "Something went wrong. Please try again.";
 
 export default function Composer(props: ComposerProps) {
+  const initial = useMemo(() => {
+    const draft: Draft = readDraft(props.draftKey) ?? {
+      markdown: "",
+      mode: "rich",
+    };
+    const editorState =
+      draft.mode === "rich" && draft.markdown
+        ? visualState(draft.markdown)
+        : undefined;
+    return {
+      draft:
+        draft.markdown && !editorState
+          ? { ...draft, mode: "raw" as const }
+          : draft,
+      editorState,
+    };
+  }, [props.draftKey, props.conversationId]);
   return (
     <LexicalComposer
-      key={props.conversationId}
+      key={props.draftKey ?? props.conversationId}
       initialConfig={{
         namespace: "omnichat-composer",
-        nodes,
+        nodes: composerNodes,
+        editorState: initial.editorState,
         theme,
         onError: (error) => {
           throw error;
         },
       }}
     >
-      <ComposerEditor {...props} />
+      <ComposerEditor {...props} initialDraft={initial.draft} />
     </LexicalComposer>
   );
 }
@@ -129,11 +153,21 @@ function ComposerEditor({
   cancelReply,
   disabled = false,
   maxUploadBytes,
-}: ComposerProps) {
+  draftKey,
+  members,
+  initialDraft,
+  onTyping,
+}: ComposerProps & { initialDraft: Draft }) {
   const [editor] = useLexicalComposerContext();
-  const [mode, setMode] = useState<"rich" | "raw">("rich");
-  const [markdown, setMarkdown] = useState("");
-  const [raw, setRaw] = useState("");
+  const [{ mode, markdown }, setDraft] = useState(initialDraft);
+  const [temporary, setTemporary] = useState(false);
+  const notify = useRef(onTyping);
+  useLayoutEffect(() => {
+    notify.current = onTyping;
+  }, [onTyping]);
+  const [typing] = useState(() =>
+    createTypingIndicator((active) => notify.current?.(active)),
+  );
   const [attachments, setAttachments] = useState<Attachment[]>([]);
   const [gifPicker, setGifPicker] = useState(false);
   const [gif, setGif] = useState<string>();
@@ -147,20 +181,20 @@ function ComposerEditor({
   const alive = useRef(true);
   const uploadAbort = useRef<AbortController | null>(null);
   const locked = disabled || sending || uploading;
+  const mentions = useMemberPicker(members, locked, rememberSelection, insert);
   const canSend =
     !locked &&
     replyTo !== null &&
-    (!!(mode === "raw" ? raw : markdown).trim() ||
-      attachments.length > 0 ||
-      !!gif);
+    (!!markdown.trim() || attachments.length > 0 || !!gif);
 
   useEffect(() => {
     alive.current = true;
     return () => {
       alive.current = false;
+      typing.stop();
       uploadAbort.current?.abort();
     };
-  }, []);
+  }, [typing]);
   useEffect(() => {
     editor.setEditable(!locked && mode === "rich");
   }, [editor, locked, mode]);
@@ -170,93 +204,83 @@ function ComposerEditor({
     else editor.focus();
   }, [replyTo?.id, mode, editor]);
 
+  function persist(draft: Draft) {
+    setDraft(draft);
+    setTemporary(!saveDraft(draftKey, draft));
+  }
+  function edit(source: string, query?: string) {
+    if (source === markdown) return;
+    persist({ markdown: source, mode });
+    mentions.suggest(query);
+    if (source.trim()) typing.edit();
+    else typing.stop();
+  }
   function rememberSelection() {
     editor.getEditorState().read(() => {
       const selection = $getSelection();
-      insertionPoint.current = $isRangeSelection(selection)
-        ? selection.clone()
-        : null;
+      if ($isRangeSelection(selection))
+        insertionPoint.current = selection.clone();
     });
   }
-  function insertEmoji(emoji: string) {
-    // Wait for the picker to restore focus before restoring the caret.
-    requestAnimationFrame(() => {
-      if (!alive.current || busy.current) return;
-      if (mode === "raw") {
-        const field = rawInput.current!;
-        field.focus();
-        field.setRangeText(
-          emoji,
-          field.selectionStart,
-          field.selectionEnd,
-          "end",
-        );
-        setRaw(field.value);
-      } else {
-        editor.update(() => {
-          const selection = insertionPoint.current ?? $getRoot().selectEnd();
-          $setSelection(selection);
-          selection.insertText(emoji);
-        });
-      }
-    });
+  function insert(item: User | string, query?: string) {
+    if (!alive.current || busy.current || disabled) return;
+    if (mode === "raw") {
+      const field = rawInput.current;
+      if (!field) return;
+      const { selectionStart, selectionEnd } = field;
+      if (query !== undefined && rawQuery(field) !== query) return;
+      field.focus();
+      field.setRangeText(
+        typeof item === "string" ? item : mentionMarkdown(item),
+        selectionStart - (query === undefined ? 0 : query.length + 1),
+        selectionEnd,
+        "end",
+      );
+      edit(field.value);
+    } else {
+      editor.update(() => {
+        const current = $getSelection();
+        const saved = insertionPoint.current?.clone();
+        const selection =
+          query === undefined && saved
+            ? saved
+            : $isRangeSelection(current)
+              ? current
+              : (saved ?? $getRoot().selectEnd());
+        $setSelection(selection);
+        if (typeof item === "string") selection.insertText(item);
+        else $insertMention(selection, item, query);
+      });
+    }
   }
-  const readMarkdown = () =>
-    editor.getEditorState().read(() => $convertToMarkdownString(TRANSFORMERS));
-
   function switchMode() {
     if (locked) return;
+    mentions.close();
     setError(undefined);
+    insertionPoint.current = null;
     if (mode === "rich") {
-      setRaw(readMarkdown());
-      setMode("raw");
+      persist({ markdown: editor.read($markdown), mode: "raw" });
       return;
     }
-    // Never silently reinterpret Markdown that Lexical cannot round-trip exactly.
-    // This deliberately errs on the side of retaining the raw source.
-    try {
-      const probe = createEditor({
-        namespace: "markdown-roundtrip",
-        nodes,
-        onError: (error) => {
-          throw error;
-        },
-      });
-      probe.update(() => $convertFromMarkdownString(raw, TRANSFORMERS), {
-        discrete: true,
-      });
-      const roundtrip = probe
-        .getEditorState()
-        .read(() => $convertToMarkdownString(TRANSFORMERS));
-      const unsupported =
-        /!\[[^\]]*\]\(|^\s*<|^\s*\[[^\]]+\]:|^\s*[-*+]\s+\[[ xX]\]|^\s*\|.*\|\s*$|^\s*[-*_]{3,}\s*$|~~/m.test(
-          raw,
-        );
-      if (unsupported || roundtrip !== raw) {
-        setError({
-          message:
-            "This Markdown cannot be preserved exactly in the visual editor. Keep editing and send it in Markdown mode; your source is unchanged.",
-        });
-        return;
-      }
-      editor.update(() => $convertFromMarkdownString(raw, TRANSFORMERS), {
-        discrete: true,
-      });
-      editor.dispatchCommand(CLEAR_HISTORY_COMMAND, undefined);
-      setMarkdown(raw);
-      setMode("rich");
-    } catch {
+    const state = visualState(markdown);
+    if (!state) {
       setError({
         message:
-          "This Markdown cannot be opened in the visual editor. Your source is unchanged; you can send it from Markdown mode.",
+          "This Markdown cannot be preserved exactly in the visual editor. Keep editing and send it in Markdown mode; your source is unchanged.",
       });
+      return;
     }
+    editor.setEditorState(state, { tag: SYNC_TAG });
+    editor.dispatchCommand(CLEAR_HISTORY_COMMAND, undefined);
+    persist({ markdown, mode: "rich" });
   }
 
   async function send() {
     if (disabled || busy.current || replyTo === null) return;
-    const text = mode === "raw" ? raw : readMarkdown();
+    const text = mode === "raw" ? markdown : editor.read($markdown);
     if (!text.trim() && attachments.length === 0 && !gif) return;
+    mentions.close();
+    typing.stop();
     busy.current = true;
     setSending(true);
     setError(undefined);
@@ -266,11 +290,16 @@ function ComposerEditor({
         attachments.map((file) => file.id),
         gif,
       );
+      clearSentDraft(draftKey, text);
       if (!alive.current) return;
-      editor.update(() => $getRoot().clear(), { discrete: true });
+      insertionPoint.current = null;
+      editor.update(() => $getRoot().clear().append($createParagraphNode()), {
+        discrete: true,
+        tag: SYNC_TAG,
+      });
       editor.dispatchCommand(CLEAR_HISTORY_COMMAND, undefined);
-      setRaw("");
-      setMarkdown("");
+      setDraft({ mode, markdown: "" });
+      setTemporary(false);
       setAttachments([]);
       setGif(undefined);
     } catch (error) {
@@ -351,13 +380,18 @@ function ComposerEditor({
 
   function handleShortcut(event: KeyboardEvent) {
     if (
+      event.nativeEvent.isComposing ||
+      event.nativeEvent.keyCode === 229 ||
+      editor.isComposing()
+    )
+      return;
+    mentions.handleKey(event);
+    if (
+      !event.defaultPrevented &&
       event.key === "Enter" &&
       (enterToSend || event.metaKey || event.ctrlKey) &&
       !event.shiftKey &&
-      !event.altKey &&
-      !event.nativeEvent.isComposing &&
-      event.nativeEvent.keyCode !== 229 &&
-      !editor.isComposing()
+      !event.altKey
     ) {
       // Handle the shortcut before Lexical inserts a paragraph, but only
       // inside the editor: Enter should still activate toolbar controls.
@@ -392,11 +426,14 @@ function ComposerEditor({
           </button>
         </div>
       )}
+      {mentions.panel}
       <div className="composer-editor-wrap" hidden={mode !== "rich"}>
         <RichTextPlugin
           contentEditable={
             <ContentEditable
+              {...mentions.editorProps}
               className="composer-editor"
+              onBlurCapture={rememberSelection}
               onKeyDownCapture={handleShortcut}
               aria-label="Message"
               aria-multiline="true"
@@ -411,26 +448,34 @@ function ComposerEditor({
       </div>
       {mode === "raw" && (
         <textarea
+          {...mentions.editorProps}
           ref={rawInput}
           className="composer-raw"
           onKeyDownCapture={handleShortcut}
           rows={1}
           aria-label="Message Markdown source"
           placeholder="Write a message in Markdown…"
-          value={raw}
+          value={markdown}
           disabled={locked}
-          onChange={(event) => setRaw(event.target.value)}
+          onChange={(event) => edit(event.target.value, rawQuery(event.target))}
         />
       )}
       <HistoryPlugin />
       <ListPlugin />
       <LinkPlugin />
-      <MarkdownShortcutPlugin transformers={TRANSFORMERS} />
+      <MarkdownShortcutPlugin transformers={composerTransformers} />
       <OnChangePlugin
         ignoreSelectionChange
-        onChange={(state) =>
-          state.read(() => setMarkdown($convertToMarkdownString(TRANSFORMERS)))
-        }
+        ignoreHistoryMergeTagChange={false}
+        onChange={(state, _, tags) => {
+          if (mode !== "rich" || tags.has(SYNC_TAG)) return;
+          state.read(() =>
+            edit(
+              $markdown(),
+              editor.isComposing() ? undefined : $mentionQuery(),
+            ),
+          );
+        }}
       />
       {gifPicker &&
         createPortal(
@@ -485,6 +530,11 @@ function ComposerEditor({
           )}
         </p>
       )}
+      {temporary && markdown && (
+        <p className="composer-status" role="status">
+          Storage unavailable. This draft will be lost on reload.
+        </p>
+      )}
       {uploading && (
         <p className="composer-status" role="status">
           Uploading attachments…
@@ -513,8 +563,10 @@ function ComposerEditor({
         <EmojiButton
           disabled={locked}
           onOpen={rememberSelection}
-          onPick={insertEmoji}
+          // Wait for the emoji dialog to restore focus before moving the caret.
+          onPick={(emoji) => requestAnimationFrame(() => insert(emoji))}
         />
+        {mentions.button}
         {giphyEnabled && (
           <button
             type="button"
@@ -570,6 +622,11 @@ function ComposerEditor({
       </div>
     </section>
   );
+}
+
+function rawQuery(field: HTMLTextAreaElement) {
+  if (field.selectionStart === field.selectionEnd)
+    return mentionQuery(field.value.slice(0, field.selectionStart));
 }
 
 function FormattingTools({
