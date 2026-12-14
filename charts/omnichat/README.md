@@ -2,14 +2,14 @@
 
 Run [Omnichat](https://github.com/ricsam/omnichat) on Kubernetes with one application pod, a ClusterIP Service and optional Ingress. SQLite and uploaded files share one persistent volume at `/data`. The Deployment uses `Recreate`: upgrades interrupt service briefly. Do not add a second writer or an autoscaler.
 
-**Version 0.1.0** uses the public Linux AMD64 image `ghcr.io/ricsam/omnichat-server:0.1.0`. No registry credentials are required. If you use another architecture, build from the matching source and override `image.repository` and `image.tag`. Image digest: `sha256:4609727701851d9112d3504f4837d52ad4dc0caa316cd56abb1046d14b0122c4`.
+**Version 0.2.0** uses the public Linux AMD64 image `ghcr.io/ricsam/omnichat-server:0.2.0`. No registry credentials are required. If you use another architecture, build from the matching source and override `image.repository` and `image.tag`. Image digest: `sha256:33e03e9c328f8dbc0a9a46dae4c953a2a7aaca8611af6e02eab77d84e4345f7c`.
 
 Add the [Helm repository](https://ricsam.github.io/omnichat/) and fetch the versioned chart:
 
 ```sh
 helm repo add omnichat https://ricsam.github.io/omnichat/
 helm repo update omnichat
-helm pull omnichat/omnichat --version 0.1.0
+helm pull omnichat/omnichat --version 0.2.0
 ```
 
 ## Before installing
@@ -49,7 +49,7 @@ ingress:
 Run next to the downloaded package or set `chart=./charts/omnichat` from the source root. The first three Helm commands inspect local files only. Review the rendered resources before installing.
 
 ```sh
-chart=./omnichat-0.1.0.tgz
+chart=./omnichat-0.2.0.tgz
 helm show values "$chart"
 helm lint "$chart" -f my-values.yaml
 helm template team "$chart" -n chat -f my-values.yaml
@@ -61,6 +61,8 @@ Check `https://chat.example.com/api/health` on your host and sign in at `app.url
 **After first sign-in**, change `existingSecret: omnichat-bootstrap` to `existingSecret: ""` under `secrets.bootstrap` in your values file. Apply the upgrade below with the same chart and image. Retire the bootstrap Secret only after the new pod is ready and no longer references it. Keep the application Secret.
 
 ## Upgrades and recovery
+
+**Upgrading from 0.1.0:** The first startup migrates SQLite and builds the full-text search index from existing messages. Allow extra free space and startup time for large histories. Existing conversations start caught up. Keep the existing application Secret, database and uploads, and update any explicit image tag or digest. Do not roll back to the old writer with the new schema: restore a pre-upgrade backup first. GIPHY and both mobile push providers are optional and disabled by default; no new Secrets are required to upgrade.
 
 1. Stop the writer and wait for the pod to exit before snapshotting or copying **all of `/data`**, including SQLite sidecar files and uploads. Preserve the matching `APP_SECRET` separately. Confirm you can restore both.
 2. Select the new chart and image. `image.digest` (`sha256:` followed by 64 lowercase hex characters) overrides the tag. Keep the release name, namespace, volume binding and name overrides stable. Use a complete values file, not `--reuse-values`.
@@ -77,7 +79,7 @@ A Helm rollback does not undo database migrations. Restore a compatible image, v
 
 - Configure DNS, HTTPS redirection and a trusted certificate. Preserve the browser's `Origin` header and stream `/api/events` without buffering or short timeouts. Allow request bodies larger than `app.maxUploadBytes` (25 MiB by default) for multipart overhead.
 - `ingress.tlsAtEdge: true` omits the Ingress TLS section **only** for a trusted HTTPS terminator with a protected internal hop. With `ingress.enabled: false`, route your own HTTPS proxy to the ClusterIP Service (`team-omnichat:80` in this example). The public URL must still use HTTPS.
-- Huddles are disabled by default. To enable them, deploy LiveKit separately with public WebSocket signaling, media routes and TURN as needed. Provision `omnichat-livekit` with `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET` and add this block to your values. The `wss://` URL must be reachable by browsers; the chart does not install a media server.
+- Huddles are disabled by default. To enable them, deploy LiveKit separately with public WebSocket signaling, media routes and TURN as needed. Provision `omnichat-livekit` with `LIVEKIT_API_KEY` and `LIVEKIT_API_SECRET` and add this block to your values. The `wss://` URL must be reachable by browsers. For huddle notices, Bun needs HTTP(S) access to LiveKit RoomService. Set `livekit.internalUrl` if the server cannot use the public host; the chart does not install a media server.
 
 ```yaml
 livekit:
@@ -86,7 +88,7 @@ livekit:
   existingSecret: omnichat-livekit
 ```
 
-GIFs are disabled by default. With a build that supports GIPHY, provision a separate Secret (for example `omnichat-giphy`) containing a [GIPHY Web API key](https://developers.giphy.com/docs/api/) under `GIPHY_API_KEY`. Set `secrets.giphy.existingSecret` to its name and optionally `secrets.giphy.key` to a custom key name. Signed-in users can read this browser key. Their browsers send searches and GIF lookups directly to GIPHY and load images from its media hosts. Leave `secrets.giphy.existingSecret` empty to disable these requests.
+GIFs are disabled by default. To enable them, provision a separate Secret (for example `omnichat-giphy`) containing a [GIPHY Web API key](https://developers.giphy.com/docs/api/) under `GIPHY_API_KEY`. Set `secrets.giphy.existingSecret` to its name and optionally `secrets.giphy.key` to a custom key name. Signed-in users can read this browser key. Their browsers send searches and GIF lookups directly to GIPHY and load images from its media hosts. Leave `secrets.giphy.existingSecret` empty to disable these requests.
 
 Native push is off by default. Use a server image with push support and your own matching mobile builds. To enable either provider, provision an external Secret with the **exact keys** below and set the corresponding reference in your values file. Leave the reference empty to disable it. Never put provider credentials in Helm values or mobile builds.
 

@@ -642,6 +642,14 @@ test("workspace activity, drafts, threads, private saves and shared pins", async
   const nav = (p: Page, name: string) =>
     p.getByRole("button", { name, exact: true });
   await expect(page.getByLabel("Frankie Rivers is online")).toBeVisible();
+  // Let the visible message advance the cursor before switching rooms. A
+  // fast browser can otherwise leave during the read marker's debounce.
+  const read = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/read") &&
+      response.request().method() === "PUT" &&
+      response.ok(),
+  );
   await editor(other).fill("A roadmap for the spring");
   await expect(page.getByText("Frankie Rivers is typing…")).toBeVisible();
   await editor(other).press("Control+Enter");
@@ -664,6 +672,7 @@ test("workspace activity, drafts, threads, private saves and shared pins", async
     .getByRole("button", { name: /roadmap/ })
     .click();
   await expect(other.getByRole("dialog")).toBeHidden();
+  await read;
   await editor(page).fill("An unfinished note");
   await createChannel(page, "personal-notes");
   const team = page.getByRole("link", { name: "team-notes", exact: true });

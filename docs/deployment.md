@@ -18,7 +18,7 @@ Optional local huddles: set the four LiveKit variables as described in `.env.exa
 
 ## Kubernetes Helm chart
 
-No cluster changes are performed by building or rendering the chart. Requirements: Kubernetes with an ingress controller, a trusted TLS certificate, a filesystem PVC supporting SQLite locking and `fsGroup: 1000` ownership, and an image registry reachable by the nodes. Prefer block-backed RWO storage; avoid network filesystems with unreliable SQLite locking. The default image `ghcr.io/ricsam/omnichat-server:0.1.0` is public and built for Linux AMD64. See the [standalone chart guide](../charts/omnichat/README.md).
+No cluster changes are performed by building or rendering the chart. Requirements: Kubernetes with an ingress controller, a trusted TLS certificate, a filesystem PVC supporting SQLite locking and `fsGroup: 1000` ownership, and an image registry reachable by the nodes. Prefer block-backed RWO storage; avoid network filesystems with unreliable SQLite locking. The default image `ghcr.io/ricsam/omnichat-server:0.2.0` is public and built for Linux AMD64. See the [standalone chart guide](../charts/omnichat/README.md).
 
 1. Use the published image or build your own from matching source (`docker build -t REGISTRY/omnichat:VERSION .`; `docker push ...`). Override `image.repository` and `image.tag` when using a mirror or another architecture. Pin `image.digest` in production.
 2. Provision Secrets in the target namespace using your secret manager. The chart **does not create, generate, or embed secret values**:
