@@ -1,0 +1,177 @@
+package io.github.ricsam.omnichat
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.FormatStyle
+
+private val timeFormat = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
+
+@Composable
+fun Chat(model: WorkspaceModel, room: Conversation, me: Person) {
+    val colors = MaterialTheme.colorScheme
+    val title = room.title(model.people, me.id)
+    val messages = model.history.messages
+    val latest = messages.lastOrNull()
+    val state = rememberLazyListState()
+    val owner = LocalLifecycleOwner.current
+    val scope = rememberCoroutineScope()
+    var menu by remember { mutableStateOf(false) }
+    val atBottom by remember { derivedStateOf { !state.canScrollBackward } }
+    val visible by remember { derivedStateOf { state.layoutInfo.visibleItemsInfo.firstOrNull()?.key } }
+
+    // Stable keys preserve a reader's place when new messages arrive. At the end
+    // of the conversation, explicitly follow new items instead of anchoring to the old one.
+    var follow by remember { mutableStateOf(true) }
+    LaunchedEffect(state) {
+        snapshotFlow { state.isScrollInProgress }.collect { scrolling ->
+            follow = !scrolling && !state.canScrollBackward
+        }
+    }
+    LaunchedEffect(latest?.id) {
+        if (follow && latest != null) state.scrollToItem(0)
+    }
+    LaunchedEffect(owner, latest?.id, atBottom, visible) {
+        if (latest == null || !atBottom || visible != latest.id) return@LaunchedEffect
+        owner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            delay(350)
+            while (!model.readIfVisible(room.id, latest.id)) delay(10_000)
+        }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            Back(model)
+            Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
+                Text(if (room.direct) title else "# $title", fontSize = 18.sp, fontWeight = FontWeight.Bold,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Caption(listOfNotNull(if (room.muted) "Muted" else null,
+                    if (room.direct) "Direct message" else if (room.restricted) "Private channel" else "Public channel",
+                    "${room.memberIds.size} members").joinToString(" · "))
+            }
+            Box {
+                IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Conversation options") }
+                DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text(if (room.muted) "Unmute conversation" else "Mute conversation") },
+                        onClick = { menu = false; model.toggleMute() }, enabled = !model.busy)
+                }
+            }
+        }
+        HorizontalDivider()
+        Box(Modifier.fillMaxWidth().weight(1f)) {
+            if (messages.isEmpty()) {
+                Text("No messages yet. Say hello!", Modifier.align(Alignment.Center), color = colors.onSurfaceVariant)
+            }
+            LazyColumn(Modifier.fillMaxSize(), state = state, reverseLayout = true, contentPadding = PaddingValues(vertical = 8.dp)) {
+                itemsIndexed(messages.asReversed(), key = { _, message -> message.id }) { _, message ->
+                    if (message.id == model.unreadMarker) {
+                        Text("New messages", Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                            color = colors.primary, style = MaterialTheme.typography.labelMedium)
+                    }
+                    MessageRow(model, message, me)
+                }
+                if (model.history.hasMore) item {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        TextButton(model::older, enabled = !model.busy) { Text("Load earlier messages") }
+                    }
+                }
+            }
+            if (!atBottom) {
+                FilledTonalButton({ scope.launch { state.animateScrollToItem(0) } },
+                    Modifier.align(Alignment.BottomCenter).padding(10.dp)) {
+                    Icon(Icons.Default.KeyboardArrowDown, null)
+                    Text("Latest")
+                }
+            }
+        }
+        HorizontalDivider()
+        model.reply?.let { reply ->
+            Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Replying to ${reply.author.name}", color = colors.primary, style = MaterialTheme.typography.labelMedium)
+                    Caption(reply.body())
+                }
+                IconButton({ model.reply = null }) { Icon(Icons.Default.Close, "Cancel reply") }
+            }
+        }
+        Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(model.draft, model::edit, Modifier.weight(1f), readOnly = model.busy,
+                placeholder = { Text("Message $title", maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                shape = control, maxLines = 5)
+            FilledIconButton({ follow = true; model.send() },
+                Modifier.size(48.dp), enabled = !model.busy && model.draft.isNotBlank(), shape = control) {
+                Icon(Icons.AutoMirrored.Filled.Send, "Send")
+            }
+        }
+    }
+}
+
+@Composable
+private fun MessageRow(model: WorkspaceModel, message: Message, user: Person) {
+    val colors = MaterialTheme.colorScheme
+    var menu by remember { mutableStateOf(false) }
+    val timestamp = remember(message.createdAt) {
+        runCatching { timeFormat.format(Instant.parse(message.createdAt).atZone(ZoneId.systemDefault())) }.getOrDefault("")
+    }
+    Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 2.dp, top = 10.dp, bottom = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        Avatar(message.author.name, 36.dp)
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(message.author.name, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                fontWeight = FontWeight.SemiBold, color = if (message.author.id == user.id) colors.primary else colors.onSurface)
+            Caption(timestamp + (if (message.editedAt != null) " · Edited" else "") + (if (message.pinned) " · Pinned" else ""))
+            message.replyTo?.let {
+                Column(Modifier.fillMaxWidth().background(colors.surfaceVariant, control).padding(10.dp)) {
+                    Text(it.authorName, maxLines = 1, fontWeight = FontWeight.SemiBold, style = MaterialTheme.typography.labelMedium)
+                    Caption(displayMentions(it.excerpt), lines = 2)
+                }
+            }
+            SelectionContainer { Text(remember(message) { message.body() }, fontSize = 15.sp, lineHeight = 22.sp) }
+            if (message.replyCount > 0) Caption("${message.replyCount} ${if (message.replyCount == 1) "reply" else "replies"}")
+            if (message.reactions.isNotEmpty()) {
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    message.reactions.forEach { group ->
+                        FilterChip(user.id in group.userIds, { model.react(message, group.emoji) },
+                            label = { Text("${group.emoji} ${group.userIds.size}") }, enabled = !model.busy)
+                    }
+                }
+            }
+        }
+        Box {
+            IconButton({ menu = true }, enabled = !model.busy) { Icon(Icons.Default.MoreVert, "Reply or react", tint = colors.onSurfaceVariant) }
+            DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                DropdownMenuItem(text = { Text("Reply") }, onClick = { menu = false; model.reply = message })
+                Row {
+                    listOf("👍", "❤️", "🎉", "😂").forEach { emoji ->
+                        IconButton({ menu = false; model.react(message, emoji) }) { Text(emoji, fontSize = 20.sp) }
+                    }
+                }
+            }
+        }
+    }
+}

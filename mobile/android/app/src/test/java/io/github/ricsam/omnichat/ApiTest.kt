@@ -1,0 +1,154 @@
+package io.github.ricsam.omnichat
+
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.RecordedRequest
+import okhttp3.tls.HandshakeCertificates
+import okhttp3.tls.HeldCertificate
+import org.junit.After
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import java.util.concurrent.TimeUnit
+
+class ApiTest {
+    private val user = "10fae36d-211d-473e-8ee8-e4fcb2f20536"
+    private val room = "689d6bf4-f77f-4fe7-8fd5-a091cf20d124"
+    private val msg = "ed728a01-9a7a-4b9b-a2ff-56e224120679"
+    private val person = """{"id":"$user","name":"Teammate","email":"user@example.org","role":"member"}"""
+    private val post = """{"id":"$msg","conversationId":"$room","author":$person,"markdown":"Hi!","createdAt":"2026-04-04T20:45:00Z"}"""
+    private val cookie = "__Host-omnichat_session=${"x".repeat(43)}"
+    private val server = MockWebServer()
+    private lateinit var http: OkHttpClient
+    private lateinit var origin: Origin
+    private lateinit var session: Session
+    private val public get() = Api(origin, base = http)
+    private val signedIn get() = Api(origin, session, http)
+
+    @Before fun start() {
+        val cert = HeldCertificate.Builder().addSubjectAlternativeName("localhost").build()
+        val host = HandshakeCertificates.Builder().heldCertificate(cert).build()
+        val client = HandshakeCertificates.Builder().addTrustedCertificate(cert.certificate).build()
+        server.useHttps(host.sslSocketFactory(), false)
+        server.start()
+        http = OkHttpClient.Builder().sslSocketFactory(client.sslSocketFactory(), client.trustManager).build()
+        origin = Origin.parse("https://localhost:${server.port}")!!
+        session = Session(origin.value, user, "x".repeat(43), Long.MAX_VALUE)
+    }
+
+    @After fun close() { server.shutdown() }
+
+    private fun take(): RecordedRequest = checkNotNull(server.takeRequest(1, TimeUnit.SECONDS)).also {
+        assertEquals(origin.value, it.getHeader("Origin"))
+    }
+
+    @Test fun loginReusesOnlyTheSecureSessionAndChecksIdentity() = runBlocking {
+        server.enqueue(MockResponse().addHeader("Set-Cookie", "unrelated=should-not-be-sent")
+            .addHeader("Set-Cookie", "$cookie; Secure; HttpOnly; SameSite=Lax; Max-Age=604800; Path=/")
+            .setBody("""{"user":$person}"""))
+        val (remembered, userInfo) = public.login(" user@example.org ", "local test")
+        val login = take()
+        assertNull(login.getHeader("Cookie"))
+        assertEquals("/api/auth/login", login.path)
+        assertEquals("POST", login.method)
+        assertEquals("user@example.org", Json.parseToJsonElement(login.body.readUtf8()).jsonObject["email"]?.jsonPrimitive?.content)
+        assertEquals(user, remembered.userId)
+        assertTrue(remembered.current())
+        server.enqueue(MockResponse().setBody("""{"user":$person}"""))
+        assertEquals(userInfo, Api(origin, remembered, http).me())
+        assertEquals(cookie, take().getHeader("Cookie"))
+        server.enqueue(MockResponse().setBody("""{"user":${person.replace(user, room)}}"""))
+        assertEquals(401, (runCatching { signedIn.me() }.exceptionOrNull() as HttpFailure).status)
+        take()
+        server.enqueue(MockResponse().setBody("""{"name":"Team","push":{"android":true}}"""))
+        assertTrue(public.workspace().push.android)
+        assertNull(take().getHeader("Cookie"))
+    }
+
+    @Test fun rejectsInsecureAndExpiredCookies() = runBlocking {
+        for (invalid in listOf("HttpOnly; Max-Age=10", "Secure; HttpOnly; Max-Age=0", "Secure; Max-Age=30")) {
+            server.enqueue(MockResponse().addHeader("Set-Cookie", "$cookie; Path=/; $invalid").setBody("""{"user":$person}"""))
+            assertTrue(runCatching { public.login("a@b.test", "local test") }.isFailure)
+        }
+        val expired = Api(origin, session.copy(expiresAt = 0), http)
+        assertEquals(401, (runCatching { expired.me() }.exceptionOrNull() as HttpFailure).status)
+        assertEquals(3, server.requestCount)
+    }
+
+    @Test fun loginAndAuthenticatedRequestsNeverFollowRedirects() = runBlocking {
+        MockWebServer().use { other ->
+            other.start()
+            for (method in listOf("login", "auth")) {
+                val location = if (method == "login") other.url("/elsewhere").toString() else "${origin.value}/elsewhere"
+                server.enqueue(MockResponse().setResponseCode(307).addHeader("Location", location))
+                val result = runCatching { if (method == "login") public.login("a@b.test", "local test") else signedIn.me() }
+                assertEquals(307, (result.exceptionOrNull() as HttpFailure).status)
+            }
+            assertEquals(0, other.requestCount)
+            assertEquals(2, server.requestCount)
+        }
+    }
+
+    @Test fun historySendReadAndPushUseExactOriginAndApiPaths() = runBlocking {
+        val client = signedIn
+        server.enqueue(MockResponse().setBody("""{"messages":[$post],"hasMore":true}"""))
+        assertEquals("Hi!", client.history(room, msg).messages.single().body())
+        assertEquals("/api/conversations/$room/messages?limit=50&before=$msg", take().path)
+        server.enqueue(MockResponse().setBody("""{"message":$post}"""))
+        client.send(room, "Hi!", msg)
+        val send = take()
+        assertEquals(cookie, send.getHeader("Cookie"))
+        assertEquals("/api/conversations/$room/messages", send.path)
+        assertEquals("POST", send.method)
+        assertEquals("""{"markdown":"Hi!","replyToId":"$msg"}""", send.body.readUtf8())
+        server.enqueue(MockResponse().setBody("{}"))
+        client.read(room, msg)
+        assertEquals("/api/conversations/$room/read", take().path)
+        for (enabled in listOf(true, false)) {
+            server.enqueue(MockResponse().setBody("{}"))
+            client.register("device", enabled)
+            val req = take()
+            assertEquals(if (enabled) "PUT" else "DELETE", req.method)
+            assertEquals("/api/push/device", req.path)
+            assertEquals("""{"platform":"android","token":"device"}""", req.body.readUtf8())
+        }
+        server.enqueue(MockResponse().setBody("{}"))
+        client.logout()
+        assertEquals("/api/auth/logout", take().path)
+    }
+
+    @Test fun inboxCreationUnreadAndNotificationSettings() = runBlocking {
+        val entry = """{"id":"$room","kind":"channel","name":"team","description":"","private":false,"memberIds":["$user"],"joined":true,"unreadCount":2,"mentionCount":1,"muted":true}"""
+        server.enqueue(MockResponse().setBody("""{"conversation":$entry}"""))
+        val created = signedIn.createChannel(" team ")
+        val create = take()
+        assertEquals("/api/conversations", create.path)
+        assertEquals("""{"name":"team"}""", create.body.readUtf8())
+        server.enqueue(MockResponse().setBody("""{"conversations":[$entry]}"""))
+        val current = signedIn.conversations().single()
+        assertEquals(created, current)
+        assertEquals(2, current.unreadCount)
+        assertEquals(1, current.mentionCount)
+        assertTrue(current.muted)
+        take()
+        server.enqueue(MockResponse().setBody("{}"))
+        signedIn.mute(room, false)
+        assertEquals("""{"muted":false}""", take().body.readUtf8())
+        server.enqueue(MockResponse().setBody("""{"dndUntil":null}"""))
+        assertFalse(signedIn.dnd(null).paused)
+        assertEquals("""{"dndUntil":null}""", take().body.readUtf8())
+    }
+
+    @Test fun rejectsCrossConversationPayloadsAndPathTraversal() = runBlocking {
+        server.enqueue(MockResponse().setBody("""{"messages":[$post],"hasMore":false}"""))
+        assertTrue(runCatching { signedIn.history(user) }.isFailure)
+        assertTrue(runCatching { signedIn.history("../../auth/login") }.isFailure)
+        assertTrue(runCatching { signedIn.send(room, "Hi", "//elsewhere.test") }.isFailure)
+        assertEquals(1, server.requestCount)
+    }
+}

@@ -1,0 +1,8 @@
+<resources>
+    <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/canvas</item>
+        <item name="android:fontFamily">sans</item>
+    </style>
+    <color name="canvas">#FFFFFF</color>
+    <color name="iris">#6045E8</color>
+</resources>
