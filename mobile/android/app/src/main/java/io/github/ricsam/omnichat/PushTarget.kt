@@ -17,7 +17,9 @@ class PushTarget private constructor(
     // ring-stop only tells a ringing device to stop: there is nothing to show.
     val silent get() = kind == RING_STOP
 
-    // Generic, like the server's APNs alerts: no names or message text travel through push.
+    // Generic, like the server's APNs alerts: no names or message text travel through push. A
+    // ring the phone doesn't present as a call (it is in a huddle, or the call channel is off)
+    // alerts like a huddle.
     val text get() = if (kind == HUDDLE || kind == RING) "Huddle started" else "New message"
 
     // A thread-only reply opens its thread with the reply highlighted; anything else opens the

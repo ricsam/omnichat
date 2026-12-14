@@ -104,6 +104,11 @@ class ThreadTest {
     }
 
     @Test fun onlyAnInvalidFieldsRefusalOfThreadOnlyMeansAnOlderServer() {
+        // Thread-only by default; also-sent replies and servers known to predate it send no field.
+        assertTrue(keepsInThread(supported = true, alsoSend = false))
+        assertFalse(keepsInThread(supported = true, alsoSend = true))
+        assertFalse(keepsInThread(supported = false, alsoSend = false))
+        assertFalse(keepsInThread(supported = false, alsoSend = true))
         val old = HttpFailure(400, INVALID_FIELDS)
         assertTrue(predatesThreadOnly(old, sentThreadOnly = true))
         assertFalse(predatesThreadOnly(old, sentThreadOnly = false))

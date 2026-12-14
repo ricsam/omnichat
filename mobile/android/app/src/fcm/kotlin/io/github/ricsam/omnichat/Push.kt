@@ -42,15 +42,25 @@ class MessagingService : FirebaseMessagingService() {
 
     override fun onMessageReceived(message: RemoteMessage) {
         val target = PushTarget.parse(message.data::get) ?: return
-        // Until the app presents rings itself, a ring shows like any huddle alert, and the stop
-        // that follows when someone answers, declines or the huddle ends shows nothing.
-        if (target.silent) return
+        val app = application as OmnichatApp
+        // ring-stop ends a ring this phone still shows, and shows nothing. It never ends a call
+        // this phone answered: the server sends it to the answering phone too.
+        if (target.silent) {
+            if (app.sessions.matching(target) != null) Ringer.stop(this, app, target.messageId)
+            return
+        }
         val manager = getSystemService(NotificationManager::class.java)
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) return
         if (!manager.areNotificationsEnabled()) return
-        (application as OmnichatApp).sessions.ifCurrent(target) {
+        if (target.kind == PushTarget.RING) {
+            val session = app.sessions.matching(target) ?: return
+            // While this phone is in a huddle, or with the huddle call channel off, a ring is an
+            // ordinary huddle alert, like the web client's silent card during a huddle.
+            if (app.calls.call == null && Ringer.canRing(this)) return Ringer.ring(this, app, target, session)
+        }
+        app.sessions.ifCurrent(target) {
             manager.createNotificationChannel(NotificationChannel(CHANNEL_ID, "Messages", NotificationManager.IMPORTANCE_DEFAULT))
             val route = Intent(this, NotificationEntry::class.java)
                 .setAction(target.messageId)

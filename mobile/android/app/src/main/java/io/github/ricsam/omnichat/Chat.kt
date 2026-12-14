@@ -36,12 +36,12 @@ import java.time.format.FormatStyle
 
 private val timeFormat = DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.SHORT)
 
-// Only the web app joins huddles for now. The address is built locally from the selected origin.
-private fun browse(context: Context, model: WorkspaceModel, url: String) {
+// Video and screen sharing stay in the web app. The address is built locally from the selected origin.
+internal fun browse(context: Context, model: WorkspaceModel, url: String) {
     try {
         context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()).addCategory(Intent.CATEGORY_BROWSABLE))
     } catch (_: ActivityNotFoundException) {
-        model.notice = "Install a browser to join huddles."
+        model.notice = "Install a browser to open huddles there."
     } catch (_: SecurityException) {
         model.notice = "Opening the browser isn’t permitted on this device."
     }
@@ -62,6 +62,9 @@ fun Chat(model: WorkspaceModel, room: Conversation, me: Person) {
     val visible by remember { derivedStateOf { state.layoutInfo.visibleItemsInfo.firstOrNull()?.key } }
     val origin = model.origin
     val calls = model.workspace?.callsEnabled == true
+    // This phone's huddle: there is at most one live huddle per conversation.
+    val here = model.calls.call?.conversationId == room.id
+    val join = rememberHuddleJoin(model)
 
     // Stable keys preserve a reader's place when new messages arrive. At the end
     // of the conversation, explicitly follow new items instead of anchoring to the old one.
@@ -103,6 +106,11 @@ fun Chat(model: WorkspaceModel, room: Conversation, me: Person) {
             Box {
                 IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Conversation options") }
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
+                    if (calls) {
+                        val live = messages.any { it.huddle && it.huddleState?.live == true }
+                        DropdownMenuItem(text = { Text(if (here) "Leave huddle" else if (live) "Join huddle" else "Start huddle") },
+                            onClick = { menu = false; if (here) model.leaveHuddle() else join(room) })
+                    }
                     DropdownMenuItem(text = { Text(if (room.muted) "Unmute conversation" else "Mute conversation") },
                         onClick = { menu = false; model.toggleMute() }, enabled = !model.busy)
                 }
@@ -119,12 +127,14 @@ fun Chat(model: WorkspaceModel, room: Conversation, me: Person) {
                         Text("New messages", Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                             color = colors.primary, style = MaterialTheme.typography.labelMedium)
                     }
-                    val huddle = message.huddleState
-                    val join = if (origin != null && huddle != null && joinsInBrowser(huddle, me.id, calls)) {
-                        { browse(context, model, huddleUrl(origin, room)) }
-                    } else null
+                    val actions = message.huddleState?.let { callActions(it, calls, here) }
                     MessageRow(model, message, me, onReply = { model.reply = message },
-                        onThread = { model.openThread(message) }, onJoin = join,
+                        onThread = { model.openThread(message) },
+                        onJoin = if (actions?.join == true) { { join(room) } } else null,
+                        onLeave = if (actions?.leave == true) { { model.leaveHuddle() } } else null,
+                        onBrowser = if (actions?.browser == true && origin != null) {
+                            { browse(context, model, huddleUrl(origin, room)) }
+                        } else null,
                         highlighted = message.id == model.highlight)
                 }
                 if (model.history.hasMore) item {
@@ -180,6 +190,8 @@ fun MessageRow(
     onReply: () -> Unit,
     onThread: (() -> Unit)? = null,
     onJoin: (() -> Unit)? = null,
+    onLeave: (() -> Unit)? = null,
+    onBrowser: (() -> Unit)? = null,
     note: String? = null,
     quote: Boolean = true,
     highlighted: Boolean = false,
@@ -208,7 +220,7 @@ fun MessageRow(
                 }
             }
             if (huddle != null) {
-                HuddleCard(message, huddle, model.people, user.id, !model.busy, onJoin, onThread)
+                HuddleCard(message, huddle, model.people, user.id, !model.busy, onJoin, onLeave, onBrowser, onThread)
             } else {
                 SelectionContainer { Text(remember(message) { message.body() }, fontSize = 15.sp, lineHeight = 22.sp) }
             }

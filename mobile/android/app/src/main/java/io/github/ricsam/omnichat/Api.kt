@@ -50,6 +50,7 @@ private class Mutation(data: JsonObject?) : RequestBody() {
 @Serializable private class Inbox(val conversations: List<Conversation>)
 @Serializable private class RoomResponse(val conversation: Conversation)
 @Serializable private class Post(val message: Message)
+@Serializable private class Announced(val message: Message? = null)
 
 class HttpFailure(val status: Int, val error: String? = null) : IOException("HTTP $status")
 
@@ -196,13 +197,14 @@ class Api(
         return page
     }
 
-    suspend fun send(room: String, text: String, reply: String?, threadOnly: Boolean? = null): Message {
-        require(threadOnly != true || reply != null)
+    // `threadOnly` keeps a reply in its thread. Servers before 0.3.0 reject the field, and its
+    // absence means the same to every server, so it is sent only when true.
+    suspend fun send(room: String, text: String, reply: String?, threadOnly: Boolean = false): Message {
+        require(!threadOnly || reply != null)
         val payload = request("conversations/${id(room)}/messages", "POST", buildJsonObject {
             put("markdown", text)
             reply?.let { put("replyToId", id(it)) }
-            // Servers before 0.3.0 reject the field, so it is left out unless set.
-            threadOnly?.let { put("threadOnly", it) }
+            if (threadOnly) put("threadOnly", true)
         })
         return decode<Post>(payload).message.also { require(it.conversationId == room && validId(it.id)) }
     }
@@ -224,6 +226,18 @@ class Api(
         val payload = request("messages/${id(message)}/huddle/decline", "POST")
         return decode<Post>(payload).message.also { require(it.id == message && validId(it.conversationId)) }
     }
+
+    // A short-lived LiveKit grant for the conversation's huddle room (503: calls not configured).
+    suspend fun call(room: String): CallGrant =
+        decode<CallGrant>(request("conversations/${id(room)}/call", "POST")).also { require(validGrant(it)) }
+
+    // After connecting to LiveKit: starts the huddle or returns the live one's notice (null if deleted).
+    suspend fun connected(room: String): Message? =
+        decode<Announced>(request("conversations/${id(room)}/call/connected", "POST")).message
+            ?.also { require(it.conversationId == room && validId(it.id)) }
+
+    // A hint after leaving: the server checks the room itself a moment later.
+    suspend fun left(room: String) { request("conversations/${id(room)}/call/left", "POST") }
 
     suspend fun read(room: String, message: String) {
         request("conversations/${id(room)}/read", "PUT", buildJsonObject { put("messageId", id(message)) })

@@ -5,6 +5,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import okhttp3.OkHttpClient
+import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import okhttp3.mockwebserver.RecordedRequest
@@ -14,6 +15,7 @@ import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
 import org.junit.Test
+import java.time.Instant
 import java.util.concurrent.TimeUnit
 
 class ApiTest {
@@ -249,14 +251,15 @@ class ApiTest {
     }
 
     @Test fun threadRepliesSendThreadOnlyOnlyWhenSet() = runBlocking {
-        for (only in listOf(true, false)) {
+        server.enqueue(MockResponse().setResponseCode(201).setBody("""{"message":$post}"""))
+        signedIn.send(room, "Hi!", root, threadOnly = true)
+        assertEquals("""{"markdown":"Hi!","replyToId":"$root","threadOnly":true}""", take().body.readUtf8())
+        // Also sent to the conversation: no field at all, which every server accepts.
+        for (only in listOf(false, keepsInThread(supported = true, alsoSend = true), keepsInThread(false, false))) {
             server.enqueue(MockResponse().setResponseCode(201).setBody("""{"message":$post}"""))
             signedIn.send(room, "Hi!", root, only)
-            assertEquals("""{"markdown":"Hi!","replyToId":"$root","threadOnly":$only}""", take().body.readUtf8())
+            assertEquals("""{"markdown":"Hi!","replyToId":"$root"}""", take().body.readUtf8())
         }
-        server.enqueue(MockResponse().setResponseCode(201).setBody("""{"message":$post}"""))
-        signedIn.send(room, "Hi!", root, null)
-        assertEquals("""{"markdown":"Hi!","replyToId":"$root"}""", take().body.readUtf8())
         // A server before 0.3.0 refuses the unknown field.
         server.enqueue(MockResponse().setResponseCode(400).setBody("""{"error":"Invalid request fields"}"""))
         val old = runCatching { signedIn.send(room, "Hi!", root, true) }.exceptionOrNull() as HttpFailure
@@ -266,7 +269,7 @@ class ApiTest {
         take()
         // Only a reply can stay in its thread: nothing is sent without a target.
         assertTrue(runCatching { signedIn.send(room, "Hi!", null, true) }.isFailure)
-        assertEquals(4, server.requestCount)
+        assertEquals(5, server.requestCount)
     }
 
     @Test fun errorReasonsAreBoundedJsonStrings() = runBlocking {
@@ -323,5 +326,113 @@ class ApiTest {
         val config = public.workspace()
         assertTrue(config.callsEnabled && config.rings(pushAvailable = true))
         assertNull(take().getHeader("Cookie"))
+    }
+
+    private val grant = """{"token":"eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl","url":"wss://livekit.example.org","room":"omnichat-$room"}"""
+
+    @Test fun joinProtocolRetriesTheAnnouncementAndReportsLeaving() = runBlocking {
+        server.enqueue(MockResponse().setBody(grant))
+        val connection = signedIn.call(room)
+        assertEquals("wss://livekit.example.org", connection.url)
+        val call = take()
+        assertEquals("POST", call.method)
+        assertEquals(cookie, call.getHeader("Cookie"))
+        assertEquals("/api/conversations/$room/call", call.path)
+        // The control plane hasn't seen the new participant yet: 409, then the notice.
+        val notice = post.replace("\"markdown\"", "\"huddle\":true,\"markdown\"")
+        server.enqueue(MockResponse().setResponseCode(409).setBody("""{"error":"Not connected yet"}"""))
+        server.enqueue(MockResponse().setBody("""{"ok":true,"message":$notice}"""))
+        val waits = mutableListOf<Long>()
+        assertEquals(msg, announce(signedIn, room) { waits += it }?.id)
+        assertEquals(listOf(500L), waits)
+        repeat(2) { assertEquals("/api/conversations/$room/call/connected", take().path) }
+        // 503 twice, then a deleted notice.
+        waits.clear()
+        server.enqueue(MockResponse().setResponseCode(503))
+        server.enqueue(MockResponse().setResponseCode(503))
+        server.enqueue(MockResponse().setBody("""{"ok":true,"message":null}"""))
+        assertNull(announce(signedIn, room) { waits += it })
+        assertEquals(listOf(500L, 1_500L), waits)
+        repeat(3) { take() }
+        // Other refusals stop at once; three refusals give up.
+        server.enqueue(MockResponse().setResponseCode(403).setBody("""{"error":"Forbidden"}"""))
+        assertEquals(403, (runCatching { announce(signedIn, room) {} }.exceptionOrNull() as HttpFailure).status)
+        take()
+        repeat(3) { server.enqueue(MockResponse().setResponseCode(409)) }
+        assertEquals(409, (runCatching { announce(signedIn, room) {} }.exceptionOrNull() as HttpFailure).status)
+        repeat(3) { take() }
+        server.enqueue(MockResponse().setBody("""{"ok":true}"""))
+        signedIn.left(room)
+        val left = take()
+        assertEquals("POST", left.method)
+        assertEquals("/api/conversations/$room/call/left", left.path)
+        assertEquals(11, server.requestCount)
+    }
+
+    @Test fun callGrantsMustUseTlsAndStayInTheirConversation() = runBlocking {
+        for (bad in listOf(grant.replace("wss://", "ws://"), grant.replace("wss://", "https://"),
+            grant.replace("eyJ", "e y"), """{"token":"x","url":"wss://a.test"}""")) {
+            server.enqueue(MockResponse().setBody(bad))
+            assertTrue(bad, runCatching { signedIn.call(room) }.isFailure)
+            take()
+        }
+        server.enqueue(MockResponse().setResponseCode(503).setBody("""{"error":"Calls are not configured"}"""))
+        val off = runCatching { signedIn.call(room) }.exceptionOrNull()!!
+        assertEquals("Calls are not configured on this server yet.", callError(off))
+        take()
+        // A notice from another conversation is refused.
+        server.enqueue(MockResponse().setBody("""{"ok":true,"message":${post.replace(room, user)}}"""))
+        assertTrue(runCatching { signedIn.connected(room) }.isFailure)
+        take()
+        assertTrue(runCatching { signedIn.call("../../auth/login") }.isFailure)
+        assertTrue(runCatching { signedIn.left("x") }.isFailure)
+        assertEquals(6, server.requestCount)
+    }
+
+    @Test fun ringChecksFetchTheNoticeOnEveryCheckAndTheRestOnce() = runBlocking<Unit> {
+        val caller = "5d2b0c7e-8f41-4d0a-a6c2-9b1e7f3d4c25"
+        val started = Instant.parse("2026-12-14T10:00:00Z")
+        val author = """{"id":"$caller","name":"Old name","email":"c@example.org"}"""
+        fun notice(ended: String = "null", declined: String = "") = """{"root":{"id":"$msg","conversationId":"$room","author":$author,
+            "markdown":"Started a huddle","createdAt":"$started","huddle":true,"huddleState":{"startedAt":"$started",
+            "endedAt":$ended,"participantIds":["$caller"],"activeIds":["$caller"],"declinedIds":[$declined]}},"messages":[],"hasMore":false}"""
+        var thread = MockResponse().setBody(notice())
+        val dm = """{"id":"$room","kind":"dm","name":"","description":"","private":true,"memberIds":["$user","$caller"],"joined":true}"""
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse = when (request.path) {
+                "/api/messages/$msg/thread?limit=1" -> thread
+                "/api/conversations" -> MockResponse().setBody("""{"conversations":[$dm]}""")
+                "/api/users" -> MockResponse().setBody("""{"users":[$person,{"id":"$caller","name":"Caller","email":"c@example.org"}]}""")
+                else -> MockResponse().setResponseCode(500)
+            }
+        }
+        suspend fun check(known: RingCheck?, seconds: Long = 5, ringing: Long = 1_000) =
+            checkRing(signedIn, room, msg, user, known, { started.plusSeconds(seconds) }, { ringing })
+        val first = check(null)
+        assertNull(first.end)
+        assertEquals("Caller", ringCaller(first.notice, first.room, first.people, user))
+        assertEquals(3, server.requestCount)
+        // Later checks fetch only the notice.
+        assertNull(check(first).end)
+        assertEquals(4, server.requestCount)
+        assertEquals(RingEnd.UNANSWERED, check(first, ringing = RING_MS).end)
+        assertEquals(RingEnd.STALE, check(first, seconds = 60).end)
+        thread = MockResponse().setBody(notice(declined = "\"$user\""))
+        assertEquals(RingEnd.DECLINED, check(first).end)
+        thread = MockResponse().setBody(notice(ended = "\"${started.plusSeconds(4)}\""))
+        assertEquals(RingEnd.ENDED, check(first).end)
+        // Gone, not visible to this account, or in another conversation than the push said.
+        for (status in listOf(401, 403, 404)) {
+            thread = MockResponse().setResponseCode(status)
+            assertEquals(RingEnd.GONE, check(first).end)
+        }
+        thread = MockResponse().setBody(notice().replace("\"conversationId\":\"$room\"", "\"conversationId\":\"$user\""))
+        assertEquals(RingEnd.GONE, check(first).end)
+        // Unknown: keep ringing until the next check or the time limit decides.
+        thread = MockResponse().setResponseCode(503)
+        assertTrue(runCatching { check(first) }.isFailure)
+        // Only direct messages this account belongs to ring.
+        thread = MockResponse().setBody(notice())
+        assertEquals(RingEnd.NOT_DIRECT, check(RingCheck(null, null, null, emptyMap())).end)
     }
 }

@@ -13,6 +13,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -28,6 +29,10 @@ const val THREAD_ONLY_NOTE = "This server shows every thread reply in the conver
 // Servers before 0.3.0 reject the unknown threadOnly field like any invalid request field.
 fun predatesThreadOnly(error: Throwable, sentThreadOnly: Boolean) =
     sentThreadOnly && error is HttpFailure && error.status == 400 && error.error == INVALID_FIELDS
+
+// A reply stays in its thread unless also sent to the conversation. Also-sent replies carry no
+// threadOnly field at all, so even servers before 0.3.0 take them on the first try.
+fun keepsInThread(supported: Boolean, alsoSend: Boolean) = supported && !alsoSend
 
 // The reply used as the paging cursor is no longer in the thread, for example it was deleted.
 fun invalidCursor(error: Throwable) = error is HttpFailure && error.status == 400 && error.error == INVALID_CURSOR
@@ -67,6 +72,10 @@ fun ThreadScreen(model: WorkspaceModel, room: Conversation, me: Person) {
     val log = open.log
     val title = room.title(model.people, me.id)
     val state = rememberLazyListState()
+    val context = LocalContext.current
+    val join = rememberHuddleJoin(model)
+    val calls = model.workspace?.callsEnabled == true
+    val here = model.calls.call?.conversationId == room.id
     // Opens at the root, or at the reply it was opened for. Follow new replies only after
     // sending one, or while the reader stays at the end.
     var follow by remember { mutableStateOf(false) }
@@ -102,7 +111,14 @@ fun ThreadScreen(model: WorkspaceModel, room: Conversation, me: Person) {
         LazyColumn(Modifier.fillMaxWidth().weight(1f), state = state, contentPadding = PaddingValues(vertical = 8.dp)) {
             item(key = log.root.id) {
                 Column {
+                    val actions = log.root.huddleState?.let { callActions(it, calls, here) }
+                    val origin = model.origin
                     MessageRow(model, log.root, me, onReply = { model.threadQuote = log.root },
+                        onJoin = if (actions?.join == true) { { join(room) } } else null,
+                        onLeave = if (actions?.leave == true) { { model.leaveHuddle() } } else null,
+                        onBrowser = if (actions?.browser == true && origin != null) {
+                            { browse(context, model, huddleUrl(origin, room)) }
+                        } else null,
                         highlighted = log.root.id == open.highlight)
                     Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)) {

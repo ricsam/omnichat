@@ -100,10 +100,17 @@ class HuddleTest {
         // An ended huddle offers its chat only if anything was said in it.
         assertNull(huddleChat(notice(ended(start), 0)))
         assertNull(huddleChat(notice(null, 0)))
-        assertTrue(joinsInBrowser(live(listOf(ann)), me, callsEnabled = true))
-        assertFalse(joinsInBrowser(live(listOf(ann, me)), me, callsEnabled = true))
-        assertFalse(joinsInBrowser(live(listOf(ann)), me, callsEnabled = false))
-        assertFalse(joinsInBrowser(ended(start, listOf(ann)), me, callsEnabled = true))
+        // Join (native audio) or Leave while this phone is in it, plus Open in browser.
+        val join = callActions(live(listOf(ann)), callsEnabled = true, here = false)
+        assertTrue(join.join && !join.leave && join.browser)
+        val leave = callActions(live(listOf(ann, me)), callsEnabled = true, here = true)
+        assertTrue(!leave.join && leave.leave && leave.browser)
+        // In it from another device: this phone can still join, which moves the call here.
+        assertTrue(callActions(live(listOf(ann, me)), callsEnabled = true, here = false).join)
+        for (none in listOf(callActions(live(listOf(ann)), callsEnabled = false, here = false),
+            callActions(ended(start, listOf(ann)), callsEnabled = true, here = true))) {
+            assertFalse(none.join || none.leave || none.browser)
+        }
     }
 
     @Test fun joinUrlUsesOnlyTheSelectedOriginAndCheckedIds() {
@@ -111,8 +118,9 @@ class HuddleTest {
         val channel = Conversation(ann, "channel", "general", "", false, listOf(me), true)
         assertEquals("https://team.example:8443/channels/$ann/huddle", huddleUrl(origin, channel))
         assertEquals("https://team.example:8443/dm/$ann/huddle", huddleUrl(origin, channel.copy(kind = "dm")))
+        assertEquals("https://team.example:8443/dm/$ann/huddle", huddleUrl(origin, ann, direct = true))
         assertThrows(IllegalArgumentException::class.java) { huddleUrl(origin, channel.copy(id = "../../login")) }
-        assertThrows(IllegalArgumentException::class.java) { huddleUrl(origin, channel.copy(id = "https://evil.test")) }
+        assertThrows(IllegalArgumentException::class.java) { huddleUrl(origin, "https://evil.test", direct = false) }
     }
 
     @Test fun decodesHuddleStateAndConfigWithSafeDefaults() {

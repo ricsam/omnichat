@@ -72,16 +72,22 @@ fun huddleChat(message: Message): String? {
     return if (count > 0) "$count ${if (count == 1) "message" else "messages"}" else "Chat"
 }
 
-// Until the app joins huddles itself, the web app does, in the system browser.
-fun joinsInBrowser(state: HuddleState, me: String, callsEnabled: Boolean) =
-    callsEnabled && state.live && me !in state.activeIds
+// A live huddle's call actions on its notice, when the server has calls: Join with native audio,
+// or Leave while this phone is in it, and Open in browser for video and screen sharing.
+class CallActions(val join: Boolean, val leave: Boolean, val browser: Boolean)
+
+fun callActions(state: HuddleState, callsEnabled: Boolean, here: Boolean) =
+    if (!callsEnabled || !state.live) CallActions(join = false, leave = false, browser = false)
+    else CallActions(join = !here, leave = here, browser = true)
 
 // Built from the selected origin and a checked conversation ID, never from a server-supplied URL.
-fun huddleUrl(origin: Origin, room: Conversation): String {
-    require(validId(room.id))
-    return origin.url.newBuilder().addPathSegment(if (room.direct) "dm" else "channels")
-        .addPathSegment(room.id).addPathSegment("huddle").build().toString()
+fun huddleUrl(origin: Origin, conversationId: String, direct: Boolean): String {
+    require(validId(conversationId))
+    return origin.url.newBuilder().addPathSegment(if (direct) "dm" else "channels")
+        .addPathSegment(conversationId).addPathSegment("huddle").build().toString()
 }
+
+fun huddleUrl(origin: Origin, room: Conversation) = huddleUrl(origin, room.id, room.direct)
 
 fun personName(people: Map<String, Person>, id: String) = people[id]?.name ?: "Former member"
 
@@ -93,6 +99,8 @@ fun HuddleCard(
     me: String,
     enabled: Boolean,
     onJoin: (() -> Unit)?,
+    onLeave: (() -> Unit)?,
+    onBrowser: (() -> Unit)?,
     onChat: (() -> Unit)?,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -123,13 +131,22 @@ fun HuddleCard(
                 }
             }
         }
-        if (onJoin != null || chat != null) {
+        if (onJoin != null || onLeave != null || onBrowser != null || chat != null) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (onJoin != null) {
-                    Button(onJoin, enabled = enabled, shape = control) { Text("Join in browser") }
+                    Button(onJoin, enabled = enabled, shape = control) { Text("Join") }
+                }
+                if (onLeave != null) {
+                    Button(onLeave, enabled = enabled, shape = control,
+                        colors = ButtonDefaults.buttonColors(containerColor = colors.error, contentColor = colors.onError)) {
+                        Text("Leave")
+                    }
                 }
                 if (chat != null && onChat != null) {
                     OutlinedButton(onChat, enabled = enabled, shape = control) { Text(chat) }
+                }
+                if (onBrowser != null) {
+                    TextButton(onBrowser, enabled = enabled, shape = control) { Text("Open in browser") }
                 }
             }
         }

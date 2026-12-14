@@ -96,6 +96,12 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
         private set
     var pushEnabled by mutableStateOf(false)
         private set
+    // Whether this device's push registration asked the server to ring it for huddles.
+    var ringsEnabled by mutableStateOf(false)
+        private set
+    // The huddle this phone is in, and whether its call screen shows over everything else.
+    val calls get() = app.calls
+    var callOpen by mutableStateOf(false)
 
     init { restore() }
 
@@ -139,6 +145,7 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
         cancelBrowser()
         api = client
         pushEnabled = client.session?.pushToken != null
+        ringsEnabled = client.session?.pushRings == true
         threadOnlyReplies = true
         me = user
         loading = false
@@ -262,6 +269,9 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
         threadOnlyReplies = true
         preferences = null
         pushEnabled = false
+        ringsEnabled = false
+        callOpen = false
+        app.calls.leave()
         offline = false
         app.taps.tryReceive()
         app.tokenChanges.tryReceive()
@@ -289,9 +299,12 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
 
     fun signOut(changeServer: Boolean) = action {
         val previous = api
+        // Leave a huddle first, so the server hears it while the session is still valid.
+        val left = app.calls.leave()
         store.save(null)
         clear(changeServer)
         if (previous != null) {
+            if (left != null) attempt { left.join() }
             val token = previous.session?.pushToken
             if (token != null) attempt { previous.register(token, false) }
             val loggedOut = attempt { previous.logout() }
@@ -481,11 +494,11 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
         val open = checkNotNull(thread)
         val log = checkNotNull(open.log)
         if (threadDraft.isBlank()) return@action
-        val only = if (threadOnlyReplies) !alsoSend else null
+        val only = keepsInThread(threadOnlyReplies, alsoSend)
         val message = try {
             client.send(open.roomId, threadDraft, threadQuote?.id ?: open.rootId, only)
         } catch (e: HttpFailure) {
-            if (!predatesThreadOnly(e, only != null)) throw e
+            if (!predatesThreadOnly(e, only)) throw e
             // This server shows every reply in the conversation. Keep the draft and let the
             // sender decide whether to post it there.
             threadOnlyReplies = false
@@ -611,6 +624,7 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
                 if (selected != null && latest != null && room?.id == selected.id) {
                     refreshNotices(active, selected.id, latest, current)
                 }
+                if (current == revision) refreshCall(active, list)
             }
         } catch (e: CancellationException) {
             throw e
@@ -631,10 +645,65 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
         store.save(next)
         api = Api(client.origin, next)
         pushEnabled = value != null
+        ringsEnabled = next.pushRings
     }
 
     // Ask to ring only a server that advertises rings, and only with a push provider in this build.
     private fun rings() = workspace?.rings(Push.available) == true
+
+    // Whether enabling push here would register for rings: the microphone is asked for then too.
+    val ringsOffered get() = rings()
+
+    // Start or join a conversation's huddle, from the user's tap. The microphone is on when
+    // Android allows it. Joining another huddle leaves the current one.
+    fun startHuddle(target: Conversation) {
+        val user = me ?: return
+        val active = api ?: return
+        if (workspace?.callsEnabled != true || !target.joined) return
+        app.calls.join(active, user.id, target, target.id, people)
+        callOpen = app.calls.call != null
+    }
+
+    fun leaveHuddle() {
+        app.calls.leave()
+        callOpen = false
+    }
+
+    // The huddle chat is the thread of its notice.
+    fun openHuddleChat() = action {
+        val call = app.calls.call ?: return@action
+        val notice = call.notice ?: return@action
+        val target = room?.takeIf { it.id == call.conversationId }
+            ?: rooms?.find { it.id == call.conversationId && it.joined } ?: return@action
+        if (room?.id != target.id) open(target)
+        callOpen = false
+        showThread(target, notice.id, null)
+    }
+
+    // Keep the call's notice current (who is in it, its start) and leave a conversation that
+    // went away. Failures leave things as they are until the next poll.
+    private suspend fun refreshCall(active: Api, list: List<Conversation>) {
+        val call = app.calls.call ?: return
+        if (call.me != me?.id) return
+        if (list.none { it.id == call.conversationId && it.joined }) {
+            leaveHuddle()
+            notice = "This conversation is no longer available."
+            return
+        }
+        val known = call.notice?.id
+        val loaded = if (room?.id == call.conversationId) history.messages else emptyList()
+        loaded.lastOrNull { if (known != null) it.id == known else it.huddle && it.huddleState?.live == true }
+            ?.let { return app.calls.update(it) }
+        if (known == null) return
+        val fresh = try {
+            active.thread(call.conversationId, known, limit = 1).root
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return
+        }
+        if (app.calls.call?.conversationId == call.conversationId) app.calls.update(fresh)
+    }
 
     fun enablePush(expected: Person) = action {
         if (me !== expected || !Push.available || workspace?.push?.android != true || pushEnabled) return@action
