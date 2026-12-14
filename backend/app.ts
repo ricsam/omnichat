@@ -27,11 +27,13 @@ import { registerInbox } from "./inbox";
 import { registerLibrary } from "./library";
 import { registerThreads } from "./threads";
 import { registerPush, pushCapabilities } from "./push";
+import { Huddles, registerHuddles } from "./huddles";
 
 export async function createApp(config: Config, existingStore?: Store) {
   const store = existingStore ?? (await createStore(config));
   const app = new Hono<AppEnv>();
   const hub = new RealtimeHub(store);
+  const huddles = new Huddles(config, store, hub);
   const limiter = new RateLimiter();
   // A real Argon2 hash avoids skipping costly verification for unknown accounts.
   const dummyHash = await passwordHash(crypto.randomUUID());
@@ -208,6 +210,7 @@ export async function createApp(config: Config, existingStore?: Store) {
   registerOidc(app, config, store, limiter);
   registerAdmin(app, config, store, hub, limiter);
   registerConversations(app, config, store, hub, limiter);
+  registerHuddles(app, config, store, huddles, limiter);
   registerInbox(app, store, hub, limiter);
   registerLibrary(app, store, hub, limiter);
   registerThreads(app, store);
@@ -288,10 +291,12 @@ export async function createApp(config: Config, existingStore?: Store) {
     app,
     store,
     hub,
+    huddles,
     config,
     fetch: app.fetch,
     close: () => {
       clearInterval(maintenance);
+      huddles.close();
       hub.close();
       if (!existingStore) store.close();
     },

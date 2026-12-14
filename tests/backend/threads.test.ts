@@ -416,15 +416,22 @@ test("upgrading to schema 4 keeps every earlier reply in the conversation histor
     const { path, post } = client(runtime, cookie, room.id);
     const root = await post("Before thread-only replies");
     const reply = await post("An earlier reply", root.id);
-    // Recreate the version 3 shape: replies had no thread-only flag.
+    // Recreate the version 3 shape: replies had no thread-only flag, and
+    // huddles were only recorded by the room they started in.
     runtime.store.db.exec(`
       ALTER TABLE message_replies DROP COLUMN thread_only;
+      DROP TABLE huddle_attendance;
+      DROP TABLE huddles;
+      CREATE TABLE huddle_starts (
+        room_sid TEXT PRIMARY KEY,
+        message_id TEXT UNIQUE REFERENCES messages(id) ON DELETE SET NULL
+      );
       PRAGMA user_version=3;
     `);
     const upgraded = await createStore(config);
     try {
       expect(upgraded.db.query("PRAGMA user_version").get()).toEqual({
-        user_version: 4,
+        user_version: 5,
       });
       expect(upgraded.message(upgraded.getMessage(reply.id)!)).toEqual(reply);
     } finally {

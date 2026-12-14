@@ -24,7 +24,7 @@ OIDC tests use a real localhost token/JWKS endpoint and RSA-signed ID tokens wit
 
 Browser tests exercise local login, administrator-created teammates, channels, real-time messages, visual/raw Markdown, unsupported-Markdown preservation, attachment upload/download, message edits, DMs, suspension, secret-redacted OIDC settings and responsive navigation. The test database and accounts are isolated from developer data and cleaned up after a graceful test-server shutdown.
 
-The media test uses Chromium synthetic camera/microphone/screen sources. All three accounts publish audio/video; each receives both peers' RTP and decodes video frames. Microphone/camera mute/unmute is checked at the SFU; screen sharing is checked by publication plus remote decoding; both leave controls reduce actual room membership. No tokens or credentials are printed. Its exact temporary resources are manifested and removed.
+The media test uses Chromium synthetic camera/microphone/screen sources. All three accounts publish audio/video; each receives both peers' RTP and decodes video frames. Microphone/camera mute/unmute is checked at the SFU; screen sharing is checked by publication plus remote decoding; both leave controls reduce actual room membership. It also checks that the huddle chat is saved with the huddle, that a huddle ends once its last participant leaves, and that a direct message huddle rings, can be declined and can be answered. No tokens or credentials are printed. Its exact temporary resources are manifested and removed.
 
 ## Still requires deployment acceptance
 

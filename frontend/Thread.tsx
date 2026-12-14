@@ -112,7 +112,18 @@ export default function Thread(props: ThreadProps) {
   );
 }
 
-function ThreadBody({
+type ThreadBodyProps = Omit<
+  ThreadProps,
+  "threadId" | "onPromote" | "onClose"
+> & {
+  rootId: string;
+  replaceRoot: (id: string | null) => void;
+  // A huddle's chat is the thread of its notice, shown without the notice.
+  // It stays in the huddle: there is no option to also send it to the room.
+  variant?: "thread" | "huddle";
+};
+
+export function ThreadBody({
   rootId,
   replaceRoot,
   conversationId,
@@ -127,7 +138,9 @@ function ThreadBody({
   onSave,
   onPin,
   onTyping,
-}: ThreadProps & { rootId: string; replaceRoot: (id: string | null) => void }) {
+  variant = "thread",
+}: ThreadBodyProps) {
+  const huddle = variant === "huddle";
   const [history, setHistory] = useState<History>();
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
@@ -210,6 +223,11 @@ function ThreadBody({
             ? previous.live.filter((m) => !loaded.has(m.id))
             : [];
         setHistory(events.reduce(apply, { rows, live, hasMore: page.hasMore }));
+        // A chat opens at its latest messages.
+        if (huddle && !previous)
+          requestAnimationFrame(() => {
+            if (log.current) log.current.scrollTop = log.current.scrollHeight;
+          });
       } catch (error) {
         if (controller.signal.aborted) return;
         if (error instanceof ApiError && [401, 403, 404].includes(error.status))
@@ -222,7 +240,7 @@ function ThreadBody({
         }
       }
     },
-    [conversationId, rootId],
+    [conversationId, rootId, huddle],
   );
 
   useEffect(() => subscribe(receive), [subscribe, receive]);
@@ -319,24 +337,34 @@ function ThreadBody({
   const count = history?.hasMore
     ? history.rows[0].replyCount
     : (history?.rows.length ?? 1) - 1;
+  // A huddle's thread is its chat.
+  const nouns = history?.rows[0].huddle
+    ? ["message", "messages"]
+    : ["reply", "replies"];
   return (
     <>
       <div
         className="thread-log"
         ref={log}
         role="log"
-        aria-label="Thread messages"
+        aria-label={huddle ? "Huddle chat messages" : "Thread messages"}
         aria-busy={loading}
         tabIndex={0}
       >
         {history && (
           <>
-            {row(history.rows[0])}
-            <div className="thread-divider">
-              {count} {count === 1 ? "reply" : "replies"}
-            </div>
+            {!huddle && row(history.rows[0])}
+            {!huddle && (
+              <div className="thread-divider">
+                {count} {nouns[count === 1 ? 0 : 1]}
+              </div>
+            )}
             {count === 0 && (
-              <p className="loading-messages">Be the first to reply.</p>
+              <p className="loading-messages">
+                {huddle
+                  ? "No messages yet. Everyone in this conversation can read the huddle chat, also after the huddle ends."
+                  : "Be the first to reply."}
+              </p>
             )}
             {history.rows.slice(1).map(row)}
           </>
@@ -344,7 +372,7 @@ function ThreadBody({
         <ErrorNotice message={loadError} />
         {loading ? (
           <p role="status" className="loading-messages">
-            Loading replies…
+            {huddle ? "Loading messages…" : "Loading replies…"}
           </p>
         ) : (
           (loadError || history?.hasMore) && (
@@ -352,7 +380,13 @@ function ThreadBody({
               className="older-messages"
               onClick={() => void load(loadError ? undefined : history)}
             >
-              {loadError ? "Reload thread" : "Load more replies"}
+              {loadError
+                ? huddle
+                  ? "Reload chat"
+                  : "Reload thread"
+                : huddle
+                  ? "Load more messages"
+                  : "Load more replies"}
             </button>
           )
         )}
@@ -386,19 +420,21 @@ function ThreadBody({
             onTyping={alsoSend ? onTyping : undefined}
             onSend={send}
           />
-          <label className="checkbox-label thread-also-send">
-            <input
-              type="checkbox"
-              checked={alsoSend}
-              onChange={(event) => {
-                setAlsoSend(event.target.checked);
-                if (!event.target.checked) onTyping?.(false);
-              }}
-            />
-            {channel
-              ? `Also send to #${room.name}`
-              : "Also send as direct message"}
-          </label>
+          {!huddle && (
+            <label className="checkbox-label thread-also-send">
+              <input
+                type="checkbox"
+                checked={alsoSend}
+                onChange={(event) => {
+                  setAlsoSend(event.target.checked);
+                  if (!event.target.checked) onTyping?.(false);
+                }}
+              />
+              {channel
+                ? `Also send to #${room.name}`
+                : "Also send as direct message"}
+            </label>
+          )}
         </div>
       )}
     </>

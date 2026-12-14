@@ -134,6 +134,10 @@ export function useWorkspaceRoute(
     );
     if (target) void navigate(messagePath(conversationUrl(target), message));
   }
+  // Answering a huddle opens it in its conversation; leaving stays there.
+  function openHuddle(c: Conversation) {
+    void navigate(`${conversationUrl(c)}${scopedViews.huddle}`);
+  }
   const active = loaded && !unavailable ? view : undefined;
   const highlight = new URLSearchParams(location.search).get("message");
   return {
@@ -148,6 +152,7 @@ export function useWorkspaceRoute(
     select,
     openThread,
     openMessage,
+    openHuddle,
     threadId: active === "thread" ? route?.target : undefined,
     // The reply to highlight in an open thread.
     threadMessageId:

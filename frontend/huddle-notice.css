@@ -1,0 +1,192 @@
+/* Huddle notices in the timeline and the incoming huddle card. */
+.huddle-card {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+  width: fit-content;
+  max-width: min(100%, 580px);
+  margin-top: 6px;
+  padding: 10px 12px;
+  border: var(--border);
+  border-radius: 14px;
+  background: var(--oc-surface);
+  box-shadow: 0 1px 3px #1a144c08;
+}
+.huddle-card.live {
+  border-color: color-mix(in srgb, var(--oc-action) 38%, var(--oc-line));
+  background: color-mix(in srgb, var(--oc-selected) 45%, var(--oc-surface));
+}
+.huddle-card-icon {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  color: var(--oc-secondary);
+  background: var(--oc-soft);
+}
+.huddle-card.live .huddle-card-icon {
+  color: var(--oc-on-action);
+  background: var(--oc-action);
+}
+.huddle-card.live .huddle-card-icon::after {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border: 2px solid var(--oc-action);
+  border-radius: 14px;
+  opacity: 0;
+  animation: huddle-pulse 1.8s ease-out infinite;
+}
+@keyframes huddle-pulse {
+  0% {
+    opacity: 0.55;
+    transform: scale(0.9);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.2);
+  }
+}
+.huddle-card-text {
+  display: grid;
+  flex: 1 1 190px;
+  gap: 1px;
+  min-width: 0;
+}
+.huddle-card-text strong {
+  font-size: 14.5px;
+  line-height: 20px;
+}
+.huddle-card.live .huddle-card-text strong {
+  color: var(--oc-link);
+}
+.huddle-card-meta,
+.huddle-card-declined {
+  color: var(--oc-secondary);
+  font: var(--oc-font-meta);
+  font-size: 13px;
+}
+.huddle-card-people {
+  display: flex;
+  align-items: center;
+}
+.huddle-card-people .avatar {
+  margin-left: -8px;
+  border: 2px solid var(--oc-surface);
+  box-sizing: content-box;
+}
+.huddle-card-people .avatar:first-child {
+  margin-left: 0;
+}
+.huddle-card-people > span:not(.avatar) {
+  margin-left: 6px;
+  color: var(--oc-secondary);
+  font: var(--oc-font-meta);
+}
+.huddle-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* Rendered into the open modal, if any, so it stays on top and clickable.
+   It sits below the header, clear of the composer. */
+.incoming-huddles {
+  position: fixed;
+  z-index: 60;
+  top: calc(var(--oc-header) + 12px);
+  right: 20px;
+  display: grid;
+  gap: 10px;
+  width: min(340px, calc(100vw - 24px));
+  margin: 0;
+  color: var(--oc-text);
+  font: var(--oc-font-body);
+}
+.incoming-huddle {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 14px;
+  padding: 16px;
+  border: var(--border);
+  border-radius: var(--oc-radius-panel);
+  background: var(--oc-surface);
+  box-shadow:
+    0 18px 60px #12112b33,
+    0 3px 10px #0a03291a;
+  animation: incoming-huddle 0.2s ease-out;
+}
+@keyframes incoming-huddle {
+  from {
+    opacity: 0;
+    transform: translateY(-12px);
+  }
+}
+.incoming-huddle-caller {
+  position: relative;
+  display: grid;
+  place-items: center;
+  isolation: isolate;
+}
+.incoming-huddle-caller::before,
+.incoming-huddle-caller::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: -5px;
+  border: 2px solid var(--oc-action);
+  border-radius: 50%;
+  opacity: 0;
+  animation: huddle-pulse 1.6s ease-out infinite;
+}
+.incoming-huddle-caller::after {
+  animation-delay: 0.8s;
+}
+.incoming-huddle-text {
+  min-width: 0;
+}
+.incoming-huddle-text strong {
+  display: block;
+  overflow: hidden;
+  font-size: 15.5px;
+  line-height: 22px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.incoming-huddle-text span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--oc-secondary);
+  font-size: 13.5px;
+  line-height: 19px;
+}
+.incoming-huddle-actions {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.incoming-huddle-actions .secondary {
+  color: var(--oc-error);
+}
+@media (max-width: 800px) {
+  .incoming-huddles {
+    top: max(12px, env(safe-area-inset-top));
+    right: 12px;
+    left: 12px;
+    width: auto;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .huddle-card.live .huddle-card-icon::after,
+  .incoming-huddle-caller::before,
+  .incoming-huddle-caller::after {
+    animation: none;
+  }
+}
