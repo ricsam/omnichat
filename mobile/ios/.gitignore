@@ -1,0 +1,14 @@
+# Xcode per-user state and generated products
+xcuserdata/
+*.xcuserstate
+*.xcresult/
+DerivedData/
+build/
+*.ipa
+*.xcarchive/
+.swiftpm/
+# Keep signing and distribution local
+*.p8
+*.p12
+*.mobileprovision
+Local.xcconfig
