@@ -1,7 +1,12 @@
 package io.github.ricsam.omnichat
 
 import android.Manifest
+import android.app.NotificationManager
+import android.content.ActivityNotFoundException
+import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -19,10 +24,13 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.net.toUri
+import androidx.lifecycle.compose.LifecycleResumeEffect
 
 @Composable
 fun Back(model: WorkspaceModel) {
@@ -169,9 +177,29 @@ private fun ConversationRow(entry: Conversation, title: String, enabled: Boolean
 
 @Composable
 fun Account(model: WorkspaceModel, user: Person) {
+    val context = LocalContext.current
     var consent by remember { mutableStateOf(false) }
+    val microphoneAllowed = { context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED }
+    var microphoneOn by remember { mutableStateOf(microphoneAllowed()) }
+    // A device that rings for huddles answers with the microphone on: ask for it with push.
+    val microphone = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
+        microphoneOn = allowed
+        if (!allowed) model.notice = "Answered huddles start muted until you allow the microphone in Android settings."
+    }
+    val enable = {
+        model.enablePush(user)
+        if (model.ringsOffered && !microphoneAllowed()) microphone.launch(Manifest.permission.RECORD_AUDIO)
+    }
     val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { allowed ->
-        if (allowed) model.enablePush(user) else model.notice = "Notification permission wasn’t granted."
+        if (allowed) enable() else model.notice = "Notification permission wasn’t granted."
+    }
+    // Android 14 lets people turn off full-screen calls for an app; check again on return.
+    var fullScreen by remember { mutableStateOf(true) }
+    LifecycleResumeEffect(Unit) {
+        fullScreen = Build.VERSION.SDK_INT < 34 ||
+            context.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
+        microphoneOn = microphoneAllowed()
+        onPauseOrDispose { }
     }
     Row(Modifier.padding(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Back(model)
@@ -201,6 +229,25 @@ fun Account(model: WorkspaceModel, user: Person) {
                     if (it) consent = true else model.disablePush()
                 })
             }
+            if (model.pushEnabled && model.ringsEnabled) {
+                Caption("Huddles in direct messages ring this phone for up to 30 seconds.", lines = 3)
+                if (!microphoneOn) {
+                    OutlinedButton({ microphone.launch(Manifest.permission.RECORD_AUDIO) }, shape = control) {
+                        Text("Allow the microphone for answered huddles")
+                    }
+                }
+                if (Build.VERSION.SDK_INT >= 34 && !fullScreen) {
+                    Caption("Incoming huddles can’t show full screen, only as a ringing notification.", lines = 3)
+                    OutlinedButton({
+                        try {
+                            context.startActivity(Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                                "package:${context.packageName}".toUri()))
+                        } catch (_: ActivityNotFoundException) {
+                            model.notice = "Allow full-screen notifications for Omnichat in Android settings."
+                        }
+                    }, shape = control) { Text("Allow full-screen huddles") }
+                }
+            }
         } else {
             Caption(if (!Push.available) "This app was built without Google push services."
                 else "Your server hasn’t enabled Android push.", lines = 4)
@@ -213,12 +260,13 @@ fun Account(model: WorkspaceModel, user: Person) {
     }
     if (consent) {
         AlertDialog(onDismissRequest = { consent = false }, title = { Text("Enable push notifications?") },
-            text = { Text("Google Firebase Cloud Messaging will deliver generic alerts. This shares a device token with ${model.origin?.value} for ${user.email}. You can turn it off here at any time.") },
+            text = { Text("Google Firebase Cloud Messaging will deliver generic alerts. This shares a device token with ${model.origin?.value} for ${user.email}. You can turn it off here at any time." +
+                if (model.ringsOffered) " Huddles in direct messages will ring this phone; answering joins with the microphone on." else "") },
             confirmButton = {
                 TextButton({
                     consent = false
                     if (Build.VERSION.SDK_INT >= 33) request.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    else model.enablePush(user)
+                    else enable()
                 }) { Text("Enable push") }
             }, dismissButton = { TextButton({ consent = false }) { Text("Not now") } })
     }

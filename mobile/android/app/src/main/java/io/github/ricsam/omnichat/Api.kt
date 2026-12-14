@@ -6,6 +6,7 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
@@ -27,6 +28,8 @@ import kotlin.coroutines.resumeWithException
 
 private const val COOKIE = "__Host-omnichat_session"
 private const val MAX_BYTES = 12L * 1024 * 1024
+private const val ERROR_BYTES = 4096L
+private const val ERROR_CHARS = 200
 private val sessionToken = Regex("[a-zA-Z0-9_-]{43}")
 private val json = Json { ignoreUnknownKeys = true }
 private val jsonType = "application/json; charset=utf-8".toMediaType()
@@ -47,8 +50,18 @@ private class Mutation(data: JsonObject?) : RequestBody() {
 @Serializable private class Inbox(val conversations: List<Conversation>)
 @Serializable private class RoomResponse(val conversation: Conversation)
 @Serializable private class Post(val message: Message)
+@Serializable private class Announced(val message: Message? = null)
 
-class HttpFailure(val status: Int) : IOException("HTTP $status")
+class HttpFailure(val status: Int, val error: String? = null) : IOException("HTTP $status")
+
+// Keep only a bounded `{error}` string from an error body, so callers can recognize specific
+// refusals such as "Invalid thread cursor". Anything else, including truncated JSON, is dropped.
+private fun errorText(response: Response): String? = try {
+    val body = json.parseToJsonElement(response.peekBody(ERROR_BYTES).string()) as? JsonObject
+    (body?.get("error") as? JsonPrimitive)?.takeIf { it.isString }?.content?.take(ERROR_CHARS)
+} catch (_: Exception) {
+    null
+}
 
 // A client can't be retargeted. A public client never sees cookies; an authenticated one
 // can send only its own login cookie and only to its exact HTTPS origin (including port).
@@ -101,7 +114,7 @@ class Api(
                 override fun onResponse(call: Call, response: Response) {
                     result.resumeWith(runCatching {
                         response.use {
-                            if (!it.isSuccessful) throw HttpFailure(it.code)
+                            if (!it.isSuccessful) throw HttpFailure(it.code, errorText(it))
                             val source = checkNotNull(it.body).source()
                             // Also caps transparent gzip decompression and chunked responses.
                             check(!source.request(MAX_BYTES + 1))
@@ -184,13 +197,47 @@ class Api(
         return page
     }
 
-    suspend fun send(room: String, text: String, reply: String?): Message {
+    // `threadOnly` keeps a reply in its thread. Servers before 0.3.0 reject the field, and its
+    // absence means the same to every server, so it is sent only when true.
+    suspend fun send(room: String, text: String, reply: String?, threadOnly: Boolean = false): Message {
+        require(!threadOnly || reply != null)
         val payload = request("conversations/${id(room)}/messages", "POST", buildJsonObject {
             put("markdown", text)
             reply?.let { put("replyToId", id(it)) }
+            if (threadOnly) put("threadOnly", true)
         })
         return decode<Post>(payload).message.also { require(it.conversationId == room && validId(it.id)) }
     }
+
+    // `message` may be a thread's root or one of its replies; the server answers with the root.
+    suspend fun thread(room: String, message: String, after: String? = null, limit: Int = ThreadLog.PAGE): ThreadPage {
+        require(limit in 1..100 && validId(room))
+        val page = decode<ThreadPage>(request(
+            "messages/${id(message)}/thread",
+            params = mapOf("limit" to limit.toString(), "after" to after?.let(::id)),
+        ))
+        val all = listOf(page.root) + page.messages
+        check(all.all { validId(it.id) && it.conversationId == room })
+        check(all.distinctBy { it.id }.size == all.size)
+        return page
+    }
+
+    suspend fun decline(message: String): Message {
+        val payload = request("messages/${id(message)}/huddle/decline", "POST")
+        return decode<Post>(payload).message.also { require(it.id == message && validId(it.conversationId)) }
+    }
+
+    // A short-lived LiveKit grant for the conversation's huddle room (503: calls not configured).
+    suspend fun call(room: String): CallGrant =
+        decode<CallGrant>(request("conversations/${id(room)}/call", "POST")).also { require(validGrant(it)) }
+
+    // After connecting to LiveKit: starts the huddle or returns the live one's notice (null if deleted).
+    suspend fun connected(room: String): Message? =
+        decode<Announced>(request("conversations/${id(room)}/call/connected", "POST")).message
+            ?.also { require(it.conversationId == room && validId(it.id)) }
+
+    // A hint after leaving: the server checks the room itself a moment later.
+    suspend fun left(room: String) { request("conversations/${id(room)}/call/left", "POST") }
 
     suspend fun read(room: String, message: String) {
         request("conversations/${id(room)}/read", "PUT", buildJsonObject { put("messageId", id(message)) })
@@ -212,10 +259,13 @@ class Api(
         put("dndUntil", until)
     }))
 
-    suspend fun register(token: String, enable: Boolean) {
+    // `rings` asks a server that advertises push.rings to ring this device for direct message
+    // huddles. Older servers reject the whole body with it, and revocation never needs it.
+    suspend fun register(token: String, enable: Boolean, rings: Boolean = false) {
         request("push/device", if (enable) "PUT" else "DELETE", buildJsonObject {
             put("platform", "android")
             put("token", token)
+            if (enable && rings) put("rings", true)
         })
     }
 }
