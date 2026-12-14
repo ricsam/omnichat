@@ -70,8 +70,13 @@ fun Chat(model: WorkspaceModel, room: Conversation, me: Person) {
                 Text(if (room.direct) title else "# $title", fontSize = 18.sp, fontWeight = FontWeight.Bold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Caption(listOfNotNull(if (room.muted) "Muted" else null,
-                    if (room.direct) "Direct message" else if (room.restricted) "Private channel" else "Public channel",
-                    "${room.memberIds.size} members").joinToString(" · "))
+                    if (room.isSelf(me.id)) "Only visible to you"
+                    else if (room.direct) "Direct message"
+                    else if (room.restricted) "Private channel"
+                    else "Public channel",
+                    if (room.isSelf(me.id)) null
+                    else if (room.memberIds.size == 1) "1 member"
+                    else "${room.memberIds.size} members").joinToString(" · "))
             }
             Box {
                 IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Conversation options") }

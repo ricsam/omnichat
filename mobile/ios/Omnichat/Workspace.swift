@@ -52,7 +52,7 @@ final class Workspace: Identifiable {
     func title(_ room: Conversation) -> String {
         if !room.isDM { return room.name }
         let people = room.memberIds.filter { $0 != me.id }.map { users[$0]?.name ?? "Unavailable user" }
-        return people.isEmpty ? "Direct message" : people.joined(separator: ", ")
+        return people.isEmpty ? "\(users[me.id]?.name ?? me.name) (you)" : people.joined(separator: ", ")
     }
 
     func room(_ id: String) -> Conversation? { rooms.first { $0.id == id } }

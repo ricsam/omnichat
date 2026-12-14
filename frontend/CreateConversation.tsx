@@ -20,6 +20,13 @@ export default function CreateConversation({
   const [busy, setBusy] = useState(false);
   const [privateChannel, setPrivate] = useState(false);
   const [members, setMembers] = useState<string[]>([]);
+  const options =
+    kind === "dm"
+      ? [
+          ...users.filter((u) => u.id === self),
+          ...users.filter((u) => u.id !== self),
+        ]
+      : users.filter((u) => u.id !== self);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -55,7 +62,7 @@ export default function CreateConversation({
       <p className="muted">
         {kind === "channel"
           ? "Give your project, topic, or team a place to come together."
-          : "Pick one person for a DM, or a few for a group conversation."}
+          : "Pick yourself for private notes, one person for a DM, or a few for a group conversation."}
       </p>
       <form onSubmit={submit}>
         <ErrorNotice message={error} />
@@ -95,32 +102,31 @@ export default function CreateConversation({
         {(kind === "dm" || privateChannel) && (
           <fieldset className="member-picker">
             <legend>{kind === "dm" ? "To" : "Invite people"}</legend>
-            {users
-              .filter((u) => u.id !== self)
-              .map((u) => (
-                <label className="member-option" key={u.id}>
-                  <input
-                    type="checkbox"
-                    checked={members.includes(u.id)}
-                    onChange={(e) =>
-                      setMembers((list) =>
-                        e.target.checked
-                          ? [...list, u.id]
-                          : list.filter((id) => id !== u.id),
-                      )
-                    }
-                  />
-                  <Avatar name={u.name} portrait={u.portrait} size="small" />
-                  <span>
-                    {u.name}
-                    <small>{u.email}</small>
-                  </span>
-                </label>
-              ))}
+            {options.map((u) => (
+              <label className="member-option" key={u.id}>
+                <input
+                  type="checkbox"
+                  checked={members.includes(u.id)}
+                  onChange={(e) =>
+                    setMembers((list) =>
+                      e.target.checked
+                        ? [...list, u.id]
+                        : list.filter((id) => id !== u.id),
+                    )
+                  }
+                />
+                <Avatar name={u.name} portrait={u.portrait} size="small" />
+                <span>
+                  {u.id === self ? `${u.name} (you)` : u.name}
+                  <small>{u.email}</small>
+                </span>
+              </label>
+            ))}
             {users.length <= 1 && (
               <p className="muted">
-                No other people yet. An administrator can add accounts in
-                workspace administration.
+                {kind === "dm"
+                  ? "You can message yourself now. An administrator can add more accounts in workspace administration."
+                  : "No other people yet. An administrator can add accounts in workspace administration."}
               </p>
             )}
           </fieldset>

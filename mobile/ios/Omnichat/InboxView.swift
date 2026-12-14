@@ -122,7 +122,9 @@ private struct RoomRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            if room.isDM, room.memberIds.count == 2,
+            if room.isDM, room.memberIds == [space.me.id] {
+                Avatar(user: space.users[space.me.id] ?? space.me)
+            } else if room.isDM, room.memberIds.count == 2,
                let other = room.memberIds.first(where: { $0 != space.me.id }), let user = space.users[other] {
                 Avatar(user: user)
             } else {

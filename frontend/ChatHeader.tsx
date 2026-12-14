@@ -78,7 +78,11 @@ export default function ChatHeader({
           {dm && (
             <p>
               <LockKeyhole size={12} />
-              {count > 2 ? "Group message" : "Direct message"}
+              {count > 2
+                ? "Group message"
+                : count === 1
+                  ? "Only visible to you"
+                  : "Direct message"}
             </p>
           )}
         </div>

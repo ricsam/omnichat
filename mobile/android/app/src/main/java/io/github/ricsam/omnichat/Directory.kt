@@ -52,7 +52,7 @@ fun Directory(model: WorkspaceModel, me: Person, peopleOnly: Boolean) {
         }
     }
     OutlinedTextField(query, { query = it }, Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-        placeholder = { Text(if (peopleOnly) "Find a teammate" else "Filter conversations") },
+        placeholder = { Text(if (peopleOnly) "Find people" else "Filter conversations") },
         leadingIcon = { Icon(Icons.Default.Search, null) }, singleLine = true, shape = control)
 
     val rooms = model.rooms
@@ -68,19 +68,22 @@ fun Directory(model: WorkspaceModel, me: Person, peopleOnly: Boolean) {
         rooms.filter { it.title(people, me.id).contains(filter, true) }
             .sortedWith(compareByDescending<Conversation> { it.unreadCount > 0 }.thenBy { it.title(people, me.id).lowercase() })
     }
-    val users = remember(people, filter) {
-        people.values.filter { it.id != me.id && (it.name.contains(filter, true) || it.email.contains(filter, true)) }
-            .sortedBy { it.name.lowercase() }
+    val users = remember(people, me, filter) {
+        people.values.filter {
+            val label = if (it.id == me.id) "${it.name} (you)" else it.name
+            label.contains(filter, true) || it.email.contains(filter, true)
+        }.sortedWith(compareBy<Person> { it.id != me.id }.thenBy { it.name.lowercase() })
     }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(vertical = 10.dp)) {
         if (peopleOnly) {
-            if (users.isEmpty()) item { Empty("No teammates found") }
+            if (users.isEmpty()) item { Empty("No people found") }
             items(users, key = { it.id }) { person ->
                 Row(Modifier.fillMaxWidth().clickable(!model.busy) { model.direct(person) }.padding(16.dp, 10.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Avatar(person.name)
                     Column(Modifier.weight(1f)) {
-                        Text(person.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
+                        Text(if (person.id == me.id) "${person.name} (you)" else person.name,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
                         Caption(person.email)
                     }
                 }
@@ -95,7 +98,7 @@ fun Directory(model: WorkspaceModel, me: Person, peopleOnly: Boolean) {
             sections.forEach { (heading, conversations) ->
                 if (conversations.isNotEmpty()) item { Section(heading) }
                 items(conversations, key = { it.id }) { conversation ->
-                    ConversationRow(conversation, conversation.title(people, me.id), !model.busy) {
+                    ConversationRow(conversation, conversation.title(people, me.id), conversation.avatarName(people, me.id), !model.busy) {
                         if (conversation.joined) model.select(conversation) else join = conversation
                     }
                 }
@@ -136,11 +139,11 @@ private fun Empty(text: String) {
 }
 
 @Composable
-private fun ConversationRow(entry: Conversation, title: String, enabled: Boolean, click: () -> Unit) {
+private fun ConversationRow(entry: Conversation, title: String, avatarName: String, enabled: Boolean, click: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Row(Modifier.fillMaxWidth().clickable(enabled, onClick = click).padding(16.dp, 9.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        if (entry.direct) Avatar(title) else {
+        if (entry.direct) Avatar(avatarName) else {
             Box(Modifier.size(40.dp).background(colors.surfaceVariant, control), contentAlignment = Alignment.Center) {
                 if (entry.restricted) Icon(Icons.Default.Lock, "Private channel", tint = colors.onSurfaceVariant,
                     modifier = Modifier.size(19.dp))

@@ -409,3 +409,129 @@ test("SSE only emits scoped message events and closes revoked sessions", async (
     f.cleanup();
   }
 });
+
+test("users can DM themselves, reusing one private conversation isolated from others", async () => {
+  const f = await fixture();
+  try {
+    const admin = await login(f.runtime);
+    const alice = await user(f.runtime, admin, "alice");
+    const bob = await user(f.runtime, admin, "bob");
+    const a = await login(f.runtime, alice.email);
+    const b = await login(f.runtime, bob.email);
+
+    expect(
+      (
+        await request(f.runtime, "/api/dms", {
+          method: "POST",
+          cookie: a,
+          body: { userIds: [] },
+        })
+      ).status,
+    ).toBe(400);
+
+    const created = await request(f.runtime, "/api/dms", {
+      method: "POST",
+      cookie: a,
+      body: { userIds: [alice.id] },
+    });
+    expect(created.status).toBe(201);
+    const { conversation: selfDm } = await created.json();
+    expect(selfDm.kind).toBe("dm");
+    expect(selfDm.private).toBe(true);
+    expect(selfDm.joined).toBe(true);
+    expect(selfDm.memberIds).toEqual([alice.id]);
+
+    for (const userIds of [[alice.id], [alice.id, alice.id]]) {
+      const reused = await request(f.runtime, "/api/dms", {
+        method: "POST",
+        cookie: a,
+        body: { userIds },
+      });
+      expect(reused.status).toBe(200);
+      expect((await reused.json()).conversation.id).toBe(selfDm.id);
+    }
+
+    const withBob = await request(f.runtime, "/api/dms", {
+      method: "POST",
+      cookie: a,
+      body: { userIds: [alice.id, bob.id] },
+    });
+    expect(withBob.status).toBe(201);
+    const pair = (await withBob.json()).conversation;
+    expect(pair.id).not.toBe(selfDm.id);
+    expect(pair.memberIds.sort()).toEqual([alice.id, bob.id].sort());
+
+    const bobSelf = await request(f.runtime, "/api/dms", {
+      method: "POST",
+      cookie: b,
+      body: { userIds: [bob.id] },
+    });
+    expect(bobSelf.status).toBe(201);
+    expect((await bobSelf.json()).conversation.id).not.toBe(selfDm.id);
+
+    const sent = await request(
+      f.runtime,
+      `/api/conversations/${selfDm.id}/messages`,
+      {
+        method: "POST",
+        cookie: a,
+        body: {
+          markdown: `Private checklist for @[alice](mention:${alice.id})`,
+        },
+      },
+    );
+    expect(sent.status).toBe(201);
+    const { message } = await sent.json();
+    expect(message.mentionIds).toEqual([alice.id]);
+
+    const aliceRooms = await (
+      await request(f.runtime, "/api/conversations", { cookie: a })
+    ).json();
+    const entry = aliceRooms.conversations.find(
+      (c: { id: string }) => c.id === selfDm.id,
+    );
+    expect(entry).toMatchObject({
+      id: selfDm.id,
+      unreadCount: 0,
+      mentionCount: 0,
+    });
+
+    const aliceSearch = await (
+      await request(f.runtime, "/api/search?q=checklist", { cookie: a })
+    ).json();
+    expect(aliceSearch.messages.map((m: { id: string }) => m.id)).toEqual([
+      message.id,
+    ]);
+
+    for (const cookie of [admin, b]) {
+      const listing = await (
+        await request(f.runtime, "/api/conversations", { cookie })
+      ).json();
+      expect(
+        listing.conversations.some((c: { id: string }) => c.id === selfDm.id),
+      ).toBe(false);
+      expect(
+        (
+          await request(f.runtime, `/api/conversations/${selfDm.id}/messages`, {
+            cookie,
+          })
+        ).status,
+      ).toBe(404);
+      expect(
+        (
+          await request(f.runtime, `/api/conversations/${selfDm.id}/messages`, {
+            method: "POST",
+            cookie,
+            body: { markdown: "nope" },
+          })
+        ).status,
+      ).toBe(404);
+      const search = await (
+        await request(f.runtime, "/api/search?q=checklist", { cookie })
+      ).json();
+      expect(search.messages).toEqual([]);
+    }
+  } finally {
+    f.cleanup();
+  }
+});

@@ -287,7 +287,7 @@ function HuddleSession({
         {connection && <span className="huddle-live" aria-hidden="true" />}
         <h2 id={headingId}>
           {kind === "channel" ? "Huddle in" : "Huddle with"}{" "}
-          <span>{title}</span>
+          <span>{kind === "dm" && !others.length ? "yourself" : title}</span>
         </h2>
         {connection && state && !state.endedAt && (
           <span className="huddle-summary">

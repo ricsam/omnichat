@@ -117,6 +117,10 @@ final class SessionFlowTests: XCTestCase {
         await space.sync(directory: true)
         XCTAssertEqual(space.rooms.first?.unreadCount, 2)
         XCTAssertEqual(space.users[StubServer.id]?.name, "Alex")
+        let selfDm = Conversation(id: StubServer.room, kind: "dm", name: "", description: "",
+                                  private: true, joined: true, memberIds: [StubServer.id],
+                                  unreadCount: 0, mentionCount: 0, firstUnreadId: nil, muted: false)
+        XCTAssertEqual(space.title(selfDm), "Alex (you)")
         await second.logout(switchServer: true)
         XCTAssertNil(second.error)
         XCTAssertNil(second.workspace)
