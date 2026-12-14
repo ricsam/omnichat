@@ -23,6 +23,11 @@ class CallTest {
         Message(notice, conversation, Person(ann, "Ann (old name)", "a@example.test"), "Started a huddle", start.toString(),
             huddle = true, huddleState = state)
 
+    @Test fun aHuddleAsksForTheMicrophoneAndOnNewerAndroidForNotifications() {
+        assertEquals(listOf("android.permission.RECORD_AUDIO"), huddlePermissions(32))
+        assertEquals(listOf("android.permission.RECORD_AUDIO", "android.permission.POST_NOTIFICATIONS"), huddlePermissions(33))
+    }
+
     @Test fun elapsedMatchesTheWebClock() {
         fun at(seconds: Double) = start.plusMillis((seconds * 1000).toLong())
         assertEquals("0:00", elapsed(start.toString(), start))

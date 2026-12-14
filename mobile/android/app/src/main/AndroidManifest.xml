@@ -8,6 +8,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_PHONE_CALL" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.MANAGE_OWN_CALLS" />
+    <!-- Asked at the first huddle join (and in push builds when push is turned on): shows the
+         ongoing huddle with Hang up and Mute on Android 13 and later. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- A phone without a microphone can still listen to huddles. -->
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
     <!-- Video and screen sharing stay in the browser: drop what the LiveKit SDK declares for them. -->

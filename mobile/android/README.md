@@ -37,7 +37,7 @@ When the server has calls enabled, **Join** on a live huddle notice, **Start hud
 
 Unlike the web client, the microphone is **on** when you join, like a phone call. The app asks for microphone access the first time you join or start a huddle and when you turn on push that rings; without it you join muted and can listen. A foreground service keeps the huddle running with the screen off or the app in the background and shows it as an ongoing call with **Hang up** and **Mute**. While you are in a huddle, a bar on every screen opens the call screen: the huddle's title, how long it has run, who is in it, **Mute**, **Speaker**, **Chat**, **Leave** and **Open in browser for video**; in a direct message it also says whom it is calling and who declined or didn't answer. Audio is routed like a phone call: Bluetooth or a wired headset when connected, otherwise the earpiece until you choose the speaker. Signing out leaves the huddle.
 
-The app declares the microphone, audio settings, `phoneCall` and `microphone` foreground service and `MANAGE_OWN_CALLS` permissions; the SDK adds network state and, up to Android 11, Bluetooth for headsets. The app removes the camera and screen capture permissions and service the SDK declares. A device without a microphone can still install it and listen. On Android 13 and later the build without push has no notification permission, so its ongoing huddle shows only in the list of running apps, not among the notifications.
+The app declares the microphone, notification, audio settings, `phoneCall` and `microphone` foreground service and `MANAGE_OWN_CALLS` permissions; the SDK adds network state and, up to Android 11, Bluetooth for headsets. The app removes the camera and screen capture permissions and service the SDK declares. A device without a microphone can still install it and listen. The first time you join or start a huddle, the app asks for the microphone and, on Android 13 and later, for notifications, which show the ongoing huddle with **Hang up** and **Mute**. Without notifications the huddle still runs, but shows only in the list of running apps.
 
 ## Server compatibility
 
@@ -56,7 +56,7 @@ Cancel from the sign-in screen or choose a provider again to retry. Local sign-i
 
 ## Optional Google push
 
-The default APK has **no Firebase runtime, messaging service or notification permission**. For a push-enabled distribution:
+The default APK has **no Firebase runtime or messaging service**, and asks for notification permission only to show an ongoing huddle. For a push-enabled distribution:
 
 1. Register your application ID (default `io.github.ricsam.omnichat`) with your own Firebase project. Put its Android **client** `google-services.json` in `mobile/android/app/` (ignored). Never put service account credentials in the client. Configure the matching backend per [native push](../../docs/push.md).
 2. From this directory run `./gradlew -PwithFcm=true clean testDebugUnitTest assembleDebug lintDebug`. Pass `-PwithFcm=true` to subsequent builds/installs too. This selects `src/fcm` instead of `src/plain` and applies Google Services only for that build. Use a device with Google Play services.

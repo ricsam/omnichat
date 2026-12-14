@@ -98,8 +98,9 @@ class CallService : Service() {
         return wanted
     }
 
-    // Android 13 and later post the update only with the notification permission, which the build
-    // without push doesn't declare; its ongoing huddle shows in the foreground app list instead.
+    // Android 13 and later post the update only with the notification permission, which the app
+    // asks for at the first huddle join; without it the ongoing huddle shows only in the list of
+    // running apps.
     @SuppressLint("NotificationPermission")
     private fun update() {
         if (types == null || finishing) return

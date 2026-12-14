@@ -1,7 +1,9 @@
 package io.github.ricsam.omnichat
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -25,24 +27,34 @@ import kotlinx.coroutines.delay
 
 const val MICROPHONE_OFF = "Microphone access is off, so you joined muted. Allow it in Android settings: Apps › Omnichat › Permissions."
 
-// Join or start a huddle from a tap: ask for the microphone first when needed, then join, muted
-// if it was refused.
+// What a huddle asks Android for: the microphone, and from Android 13 notifications, which show
+// the ongoing huddle with Hang up and Mute while the app is in the background. The notification
+// permission's name is a plain string, safe to compile in for older versions that never ask.
+@SuppressLint("InlinedApi")
+fun huddlePermissions(sdk: Int = Build.VERSION.SDK_INT): List<String> = buildList {
+    add(Manifest.permission.RECORD_AUDIO)
+    if (sdk >= Build.VERSION_CODES.TIRAMISU) add(Manifest.permission.POST_NOTIFICATIONS)
+}
+
+// Join or start a huddle from a tap: first ask for what Android hasn't granted yet, then join,
+// muted if the microphone was refused. Without notifications the huddle still runs.
 @Composable
 fun rememberHuddleJoin(model: WorkspaceModel): (Conversation) -> Unit {
     val context = LocalContext.current
     var pending by remember { mutableStateOf<Conversation?>(null) }
-    val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+    val request = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { granted ->
         val target = pending ?: return@rememberLauncherForActivityResult
         pending = null
         model.startHuddle(target)
-        if (!granted) model.notice = MICROPHONE_OFF
+        if (granted[Manifest.permission.RECORD_AUDIO] == false) model.notice = MICROPHONE_OFF
     }
     return { target ->
-        if (context.checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+        val missing = huddlePermissions().filter { context.checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (missing.isEmpty()) {
             model.startHuddle(target)
         } else {
             pending = target
-            request.launch(Manifest.permission.RECORD_AUDIO)
+            request.launch(missing.toTypedArray())
         }
     }
 }
