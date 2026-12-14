@@ -162,6 +162,19 @@ final class StubServer: URLProtocol {
             respond(200, #"{"ids":[]}"#)
         case ("GET", "/api/me/notifications") where cookie == Self.cookie:
             respond(200, #"{"dndUntil":null}"#)
+        case ("PUT", "/api/me/notifications") where cookie == Self.cookie:
+            // Like the server: an ISO date and time with a zone, or null.
+            let format = ISO8601DateFormatter()
+            format.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            guard let fields = Self.json(request), fields.count == 1, fields.keys.first == "dndUntil" else {
+                return respond(400, invalidFields)
+            }
+            switch fields["dndUntil"] {
+            case let until as String where format.date(from: until) != nil:
+                respond(200, #"{"dndUntil":"\#(until)"}"#)
+            case is NSNull: respond(200, #"{"dndUntil":null}"#)
+            default: respond(400, invalidFields)
+            }
         case ("POST", "/api/auth/logout") where cookie == Self.cookie:
             respond(200, #"{"ok":true}"#)
         default: respond(401, "{}")
@@ -282,6 +295,18 @@ final class SessionFlowTests: XCTestCase {
         XCTAssertNil(second.workspace)
         XCTAssertNil(second.transport)
         XCTAssertNil(try keychain.read())
+    }
+
+    func testDoNotDisturbSendsAFullDateAndTime() async throws {
+        let keychain = Keychain(service: "org.omnichat.tests.\(UUID().uuidString)")
+        defer { try? keychain.clear() }
+        let space = try await signedIn(keychain)
+        let until = Date.now.addingTimeInterval(3600)
+        try await space.quiet(until: until)
+        let paused = try XCTUnwrap(space.dndUntil)
+        XCTAssertEqual(paused.timeIntervalSince1970, until.timeIntervalSince1970, accuracy: 0.01)
+        try await space.quiet(until: nil)
+        XCTAssertNil(space.dndUntil)
     }
 
     func testHistoryAndReplyUseTheCurrentConversationAndSession() async throws {

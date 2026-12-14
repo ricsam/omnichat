@@ -460,6 +460,9 @@ final class CallTests: XCTestCase {
         XCTAssertEqual(Set(modes), ["audio", "voip", "remote-notification"])
         let microphone = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "NSMicrophoneUsageDescription") as? String)
         XCTAssertFalse(microphone.isEmpty)
+        // App Store processing flags the SDK's camera code without one, though it is never asked.
+        let camera = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "NSCameraUsageDescription") as? String)
+        XCTAssertFalse(camera.isEmpty)
         XCTAssertNotNil(Bundle.main.url(forResource: "huddle-ring", withExtension: "caf"), "CallKit's ringtone")
     }
 }

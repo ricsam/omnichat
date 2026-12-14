@@ -210,7 +210,8 @@ final class Workspace: Identifiable {
     }
 
     func quiet(until: Date?) async throws {
-        let body = ["dndUntil": until?.ISO8601Format(.iso8601.time(includingFractionalSeconds: true))]
+        // A full date and time with its zone: the server rejects anything less.
+        let body = ["dndUntil": until?.ISO8601Format(Date.ISO8601FormatStyle(includingFractionalSeconds: true))]
         let result = try await api.mutate(QuietHours.self, "PUT", "/me/notifications", body)
         dndUntil = result.dndUntil?.apiDate
     }

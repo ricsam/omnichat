@@ -176,18 +176,26 @@ final class CallCoordinator {
     /// account.
     func incoming(_ info: [AnyHashable: Any], completion: @escaping @Sendable () -> Void) {
         let target = NotificationTarget(info)
+        let rings = target?.kind == .ring
         let call = HuddleCall(id: UUID(), roomID: target?.conversationID ?? "", incoming: true, receivedAt: now(),
                               phase: .ringing, caller: Ringing.unknownCaller)
         let id = call.id
+        if let target, rings {
+            call.target = target
+            call.noticeID = target.messageID
+            calls[id] = call
+        }
         system.reportIncoming(id, handle: target?.conversationID ?? "Omnichat", caller: call.caller) { [weak self] shown in
             completion()
-            // Not shown, for example during Focus: drop it.
-            if !shown { Task { @MainActor in self?.stopRinging(id, nil) } }
+            // Once CallKit has the call: drop it if CallKit didn't show it (for example during
+            // Focus), and end it at once if it isn't a ring. CallKit calls back on the main queue.
+            let settle: @MainActor () -> Void = {
+                guard let self else { return }
+                if !shown { self.stopRinging(id, nil) } else if !rings { self.system.reportEnded(id, reason: .failed) }
+            }
+            if Thread.isMainThread { MainActor.assumeIsolated(settle) } else { Task { @MainActor in settle() } }
         }
-        guard let target, target.kind == .ring else { return system.reportEnded(id, reason: .failed) }
-        call.target = target
-        call.noticeID = target.messageID
-        calls[id] = call
+        guard let target, calls[id] === call else { return }
         call.ringing = Task { await ring(call, target) }
     }
 
