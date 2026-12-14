@@ -2,7 +2,7 @@
     android:width="64dp" android:height="64dp"
     android:viewportWidth="64" android:viewportHeight="64">
     <path android:fillColor="#FFFFFF"
-        android:pathData="M31.75,2a7.8,7.8 0,0 1,0 15.6A14.4,14.4 0,1 0,46.15 32a7.8,7.8 0,0 1,15.6 0C61.75,48.57 48.32,62 31.75,62a30,30 0,0 1,-13.29 -3.1L5.14,62.23C3.17,62.72 1.53,61.04 2.03,59.13L5.38,46.3A30,30 0,0 1,31.75 2Z" />
+        android:pathData="M5.38,46.3A30,30 0,1 1,18.46 58.9L5.14,62.23C3.17,62.72 1.53,61.04 2.03,59.13ZM46.15,32A14.4,14.4 0,1 0,17.35 32A14.4,14.4 0,1 0,46.15 32Z" />
     <path android:fillColor="#FF905C"
-        android:pathData="M24.55,32a7.2,7.2 0,1 0,14.4 0a7.2,7.2 0,1 0,-14.4 0" />
+        android:pathData="M24.75,32a7,7 0,1 0,14 0a7,7 0,1 0,-14 0" />
 </vector>
