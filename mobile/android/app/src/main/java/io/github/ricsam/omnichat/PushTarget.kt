@@ -35,6 +35,10 @@ class PushTarget private constructor(
     // conversation at the message. Back from the thread returns to the conversation.
     val destination get() = Destination(conversationId, messageId, threadRootId)
 
+    // One notification per conversation, and one per thread for replies kept in their thread, so
+    // that each lists its own messages and opens where they are.
+    val notificationTag get() = threadRootId?.let { "$conversationId/$it" } ?: conversationId
+
     companion object {
         const val MESSAGE = "message"
         const val HUDDLE = "huddle"
