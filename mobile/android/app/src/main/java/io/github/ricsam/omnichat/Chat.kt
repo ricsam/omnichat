@@ -128,7 +128,7 @@ fun Chat(model: WorkspaceModel, room: Conversation, me: Person) {
                             color = colors.primary, style = MaterialTheme.typography.labelMedium)
                     }
                     val actions = message.huddleState?.let { callActions(it, calls, here) }
-                    MessageRow(model, message, me, onReply = { model.reply = message },
+                    MessageRow(model, message, me,
                         onThread = { model.openThread(message) },
                         onJoin = if (actions?.join == true) { { join(room) } } else null,
                         onLeave = if (actions?.leave == true) { { model.leaveHuddle() } } else null,
@@ -152,9 +152,6 @@ fun Chat(model: WorkspaceModel, room: Conversation, me: Person) {
             }
         }
         HorizontalDivider()
-        model.reply?.let { reply ->
-            Quoting(reply) { model.reply = null }
-        }
         Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(model.draft, model::edit, Modifier.weight(1f), readOnly = model.busy,
@@ -168,26 +165,14 @@ fun Chat(model: WorkspaceModel, room: Conversation, me: Person) {
     }
 }
 
-@Composable
-fun Quoting(message: Message, cancel: () -> Unit) {
-    Row(Modifier.padding(start = 16.dp), verticalAlignment = Alignment.CenterVertically) {
-        Column(Modifier.weight(1f)) {
-            Text("Replying to ${message.author.name}", color = MaterialTheme.colorScheme.primary,
-                style = MaterialTheme.typography.labelMedium)
-            Caption(message.body())
-        }
-        IconButton(cancel) { Icon(Icons.Default.Close, "Cancel reply") }
-    }
-}
-
-// One message in the conversation or in a thread. `onThread` (conversation only) opens the
-// message's thread: from its reply count, its menu and a huddle notice's chat button.
+// One message in the conversation or in a thread. Replying happens in threads: `onThread`
+// (conversation only) opens the message's thread from its reply count, its menu and a huddle
+// notice's chat button.
 @Composable
 fun MessageRow(
     model: WorkspaceModel,
     message: Message,
     user: Person,
-    onReply: () -> Unit,
     onThread: (() -> Unit)? = null,
     onJoin: (() -> Unit)? = null,
     onLeave: (() -> Unit)? = null,
@@ -241,9 +226,8 @@ fun MessageRow(
             }
         }
         Box {
-            IconButton({ menu = true }, enabled = !model.busy) { Icon(Icons.Default.MoreVert, "Reply or react", tint = colors.onSurfaceVariant) }
+            IconButton({ menu = true }, enabled = !model.busy) { Icon(Icons.Default.MoreVert, "Message actions", tint = colors.onSurfaceVariant) }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                DropdownMenuItem(text = { Text("Reply") }, onClick = { menu = false; onReply() })
                 if (onThread != null) {
                     DropdownMenuItem(text = { Text("Reply in thread") }, onClick = { menu = false; onThread() })
                 }

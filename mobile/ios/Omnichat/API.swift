@@ -166,16 +166,14 @@ struct API: Sendable {
         guard result.ok else { throw ChatError.invalidResponse }
     }
 
-    /// Posts to the conversation, or as a reply in the thread of `rootID` (quoting `draft.reply` if
-    /// set). `threadOnly` keeps a thread reply out of the history; servers before 0.3.0 reject it.
+    /// Posts to the conversation, or as a reply in the thread of `rootID`. `threadOnly` keeps a
+    /// thread reply out of the history; servers before 0.3.0 reject it.
     func post(_ draft: Draft, to roomID: String, thread rootID: String? = nil,
               threadOnly: Bool = false) async throws -> Message {
         struct Body: Encodable { let markdown: String; let replyToId: String?; let threadOnly: Bool? }
-        guard draft.reply == nil || draft.reply?.conversationId == roomID,
-              rootID.map({ UUID(uuidString: $0) != nil }) ?? true else { throw ChatError.invalidResponse }
-        let replyTo = draft.reply?.id ?? rootID
+        guard rootID.map({ UUID(uuidString: $0) != nil }) ?? true else { throw ChatError.invalidResponse }
         // Leave out `false`: it is the default, and older servers reject the field.
-        let body = Body(markdown: draft.text, replyToId: replyTo, threadOnly: threadOnly && replyTo != nil ? true : nil)
+        let body = Body(markdown: draft.text, replyToId: rootID, threadOnly: threadOnly && rootID != nil ? true : nil)
         let result = try await mutate(Sent.self, "POST", "/conversations/\(roomID)/messages", body)
         guard result.message.conversationId == roomID else { throw ChatError.invalidResponse }
         return result.message

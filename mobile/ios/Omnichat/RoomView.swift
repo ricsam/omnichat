@@ -14,7 +14,6 @@ struct RoomView: View {
     @State private var sending = false
     @State private var error: String?
     @State private var revision = 0
-    @FocusState private var typing: Bool
 
     init(space: Workspace, route: RoomRoute) {
         self.space = space
@@ -157,7 +156,7 @@ struct RoomView: View {
                 }.padding(.horizontal)
             }
             ComposerField(draft: Binding(get: { draft }, set: { draft = $0 }), placeholder: "Message",
-                          sending: sending, typing: $typing) { Task { await send() } }
+                          sending: sending) { Task { await send() } }
         }
         .padding(.bottom, 8)
         .background(.bar)
@@ -234,7 +233,6 @@ struct RoomView: View {
         do {
             _ = try await space.api.post(outgoing, to: route.id)
             if draft.text == outgoing.text { draft.text = "" }
-            if draft.reply?.id == outgoing.reply?.id { draft.reply = nil }
             await load(.latest)
         } catch { space.notice = error.localizedDescription }
     }
@@ -248,7 +246,6 @@ struct RoomView: View {
 
     private func handle(_ action: MessageAction, on message: Message) {
         switch action {
-        case .reply: draft.reply = message; typing = true
         case .thread:
             let thread = message.thread
             space.openThread(thread.rootID, in: route.id, focus: thread.focus)

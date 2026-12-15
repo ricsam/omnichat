@@ -113,7 +113,7 @@ fun ThreadScreen(model: WorkspaceModel, room: Conversation, me: Person) {
                 Column {
                     val actions = log.root.huddleState?.let { callActions(it, calls, here) }
                     val origin = model.origin
-                    MessageRow(model, log.root, me, onReply = { model.threadQuote = log.root },
+                    MessageRow(model, log.root, me,
                         onJoin = if (actions?.join == true) { { join(room) } } else null,
                         onLeave = if (actions?.leave == true) { { model.leaveHuddle() } } else null,
                         onBrowser = if (actions?.browser == true && origin != null) {
@@ -147,7 +147,6 @@ fun ThreadScreen(model: WorkspaceModel, room: Conversation, me: Person) {
                 IconButton({ model.threadNote = null }) { Icon(Icons.Default.Close, "Dismiss") }
             }
         }
-        model.threadQuote?.let { quoted -> Quoting(quoted) { model.threadQuote = null } }
         Row(Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 12.dp,
             bottom = if (model.threadOnlyReplies) 0.dp else 12.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -174,7 +173,7 @@ fun ThreadScreen(model: WorkspaceModel, room: Conversation, me: Person) {
 
 @Composable
 private fun Reply(model: WorkspaceModel, room: Conversation, log: ThreadLog, reply: Message, me: Person, highlight: String?) {
-    MessageRow(model, reply, me, onReply = { model.threadQuote = reply },
+    MessageRow(model, reply, me,
         note = if (reply.threadOnly) null else alsoSentNote(room),
         // Every reply answers the root: only quotes of other replies say something.
         quote = reply.replyTo?.id != log.root.id,
