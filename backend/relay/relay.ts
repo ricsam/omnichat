@@ -261,8 +261,10 @@ export function createRelay(options: RelayOptions) {
     } catch {
       return failure(400, "Invalid request");
     }
+    // Not sealed for one of this relay's keys (an old key after a rotation,
+    // or corrupt): the server can forget it, the app registers again.
     const registration = open(parsed.registration);
-    if (!registration) return failure(400, "Invalid registration");
+    if (!registration) return failure(410, "Invalid registration");
     const age = now() / 1000 - registration.iat;
     if (age > options.maxAgeDays * 86_400)
       return failure(403, "The registration expired");

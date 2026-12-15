@@ -189,7 +189,7 @@ The relay checks, in this order:
 1. The body is at most 8 KiB.
 2. The timestamp is within 300 seconds of the relay's clock.
 3. The body is valid, with no other fields.
-4. One of the relay's keys opens the registration, and its claims are valid.
+4. One of the relay's keys opens the registration, and its claims are valid (else `410`).
 5. The registration is at most 60 days old and not from the future.
 6. The signature verifies with the claims' `server` key.
 7. The request isn't a replay.
@@ -198,17 +198,17 @@ The relay checks, in this order:
 
 Then it builds the envelope itself, so no server chooses the text of an alert.
 
-| Status            | Meaning                                                                                           | The server                                        |
-| ----------------- | ------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
-| `200 {"ok":true}` | Accepted by APNs or FCM                                                                           |                                                   |
-| `400`             | Invalid request or registration                                                                   | keeps it                                          |
-| `401`             | Missing or wrong signature, or a clock off by more than 5 minutes                                 | keeps it                                          |
-| `403`             | The registration expired                                                                          | deletes it; the app registers again when it opens |
-| `409`             | Replayed request                                                                                  |                                                   |
-| `410`             | The phone can't be reached: token unregistered, or an app or environment this relay doesn't serve | deletes it                                        |
-| `413`             | Body too large                                                                                    |                                                   |
-| `429`             | Rate limited: per phone 60 alerts, 10 calls and 30 cancels a minute; per server key 6000 a minute | drops it                                          |
-| `502`, `503`      | APNs or FCM failed, or the relay is busy                                                          | drops it                                          |
+| Status            | Meaning                                                                                                                                                               | The server                                        |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| `200 {"ok":true}` | Accepted by APNs or FCM                                                                                                                                               |                                                   |
+| `400`             | Invalid request                                                                                                                                                       | keeps it                                          |
+| `401`             | Missing or wrong signature, or a clock off by more than 5 minutes                                                                                                     | keeps it                                          |
+| `403`             | The registration expired                                                                                                                                              | deletes it; the app registers again when it opens |
+| `409`             | Replayed request                                                                                                                                                      |                                                   |
+| `410`             | The phone can't be reached: token unregistered, a registration the relay can't open (an old relay key, or corrupt), or an app or environment this relay doesn't serve | deletes it                                        |
+| `413`             | Body too large                                                                                                                                                        |                                                   |
+| `429`             | Rate limited: per phone 60 alerts, 10 calls and 30 cancels a minute; per server key 6000 a minute                                                                     | drops it                                          |
+| `502`, `503`      | APNs or FCM failed, or the relay is busy                                                                                                                              | drops it                                          |
 
 Delivery is best effort: there is no retry, as with direct push.
 

@@ -216,7 +216,7 @@ test("unsigned, mis-signed, stale, malformed, replayed and expired requests are 
       post("{"),
     ]),
   ).toEqual([
-    401, 401, 401, 401, 400, 400, 400, 400, 400, 403, 400, 401, 410, 410, 400,
+    401, 401, 401, 401, 400, 400, 410, 410, 410, 403, 400, 401, 410, 410, 400,
     413, 400,
   ]);
   expect(apns).toHaveLength(0);
