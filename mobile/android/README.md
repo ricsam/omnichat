@@ -4,7 +4,7 @@ Native Kotlin and Jetpack Compose client for Android 8.0+ (API 26). No hosted Om
 
 ## Build and run
 
-Use JDK 17, Android SDK Platform 35 and Build Tools 35.0.0. Point `ANDROID_HOME` or the ignored `local.properties` (`sdk.dir=…`) at your SDK. Open **this directory** in Android Studio, or from the repository root:
+Use JDK 17, Android SDK Platform 36 and Build Tools 35.0.0. Point `ANDROID_HOME` or the ignored `local.properties` (`sdk.dir=…`) at your SDK. Open **this directory** in Android Studio, or from the repository root:
 
 ```sh
 cd mobile/android
@@ -13,9 +13,11 @@ cd mobile/android
 ./gradlew installDebug
 ```
 
-Use `gradlew.bat` on Windows. The checked-in Gradle 8.11.1 wrapper verifies the distribution checksum. The first build downloads dependencies from the Gradle, Google and Maven repositories, and the LiveKit SDK's audio routing library (`com.github.davidliu:audioswitch`, the only module the build takes from JitPack). The debug APK is `app/build/outputs/apk/debug/app-debug.apk`. `./gradlew assembleRelease` produces an **unsigned** release; use your own application ID and signing setup for distribution. Keep local SDK paths, signing files and credentials out of Git.
+Use `gradlew.bat` on Windows. The checked-in Gradle 8.11.1 wrapper verifies the distribution checksum. The first build downloads dependencies from the Gradle, Google and Maven repositories, and the LiveKit SDK's audio routing library (`com.github.davidliu:audioswitch`, the only module the build takes from JitPack). The debug APK is `app/build/outputs/apk/debug/app-debug.apk`. The app targets Android 16 (API 36).
 
-Huddle audio brings LiveKit's WebRTC libraries for four ABIs (arm64-v8a, armeabi-v7a, x86, x86_64), so the APK is about 35 MB. The build stores native libraries compressed (`useLegacyPackaging`), which roughly halves a universal APK; Android extracts only the device's ABI. If you distribute per-ABI APKs or an App Bundle, turn that off in `app/build.gradle.kts`.
+Release builds are unsigned unless you pass a signing key: `-PreleaseKeystore=<path>` and `-PreleaseKeystorePassword=…` (better as the `ORG_GRADLE_PROJECT_releaseKeystorePassword` environment variable), with `-PreleaseKeyAlias` (default `upload`) and `-PreleaseKeyPassword` (default: the keystore's password). For Google Play that key is the upload key; `bundleRelease` builds the App Bundle. The official app's procedure, store listing and Play Console answers are in [Publishing on Google Play](../../docs/google-play.md). If you distribute your own build, use your own application ID and key. Keep local SDK paths, signing files and credentials out of Git.
+
+Huddle audio brings LiveKit's WebRTC libraries for four ABIs (arm64-v8a, armeabi-v7a, x86, x86_64), so the APK is about 35 MB. The build stores native libraries compressed (`useLegacyPackaging`), which roughly halves a universal APK; Android extracts only the device's ABI. For an App Bundle or per-ABI APKs, pass `-PcompressNativeLibs=false`: Google Play then delivers only the device's ABI, uncompressed, which Android loads without extracting a second copy.
 
 ## Connect
 

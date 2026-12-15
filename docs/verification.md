@@ -54,6 +54,12 @@ The official relay at `push.omnichat.fyi` was checked with production credential
 
 Real delivery to phones, the Notification Service Extension and the rings need physical devices with a TestFlight or Firebase build.
 
+## Android 16 and the Google Play bundle
+
+The Android app targets API 36. Both builds pass 69 JVM tests and lint without errors (`ghcr.io/cirruslabs/android-sdk:35` with Platform 36 added and Temurin JDK 17). The Play build (FCM, official relay, uncompressed native libraries) produces an App Bundle signed with the upload key; bundletool shows `targetSdkVersion` 36 and `extractNativeLibs="false"`.
+
+The bundle's split APKs ran on an Android 16 emulator with Google Play services against staging, with huddles through a LiveKit Cloud project: sign-in, conversations, threads, predictive back between them and to the home screen, push opt-in, an encrypted direct message notification through the relay that opened its conversation, a ring answered from the lock screen while a browser started the huddle, the call screen, the ongoing call notification with the app in the background, and leaving. A physical phone is still untested.
+
 ## Still requires deployment acceptance
 
 - Actual external identity provider login and its admission/MFA policy.

@@ -84,6 +84,7 @@ Alternatively, `docker compose up --build` starts the app with a persistent volu
 - [Architecture and boundaries](docs/architecture.md)
 - [API and environment contract](docs/api.md)
 - [Native push](docs/push.md) and the [push protocol](docs/push-protocol.md)
+- [Publishing the Android app on Google Play](docs/google-play.md) and the [apps' privacy policy](docs/privacy.md)
 - [Security policy and limitations](SECURITY.md)
 - [Verification results and remaining acceptance checks](docs/verification.md)
 - [Contributing](CONTRIBUTING.md)
