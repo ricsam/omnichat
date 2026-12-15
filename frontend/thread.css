@@ -1,10 +1,17 @@
+.thread-panel,
 dialog.drawer.thread-drawer {
   --thread-gutter: 22px;
-  width: min(540px, 100vw);
+}
+.thread-panel {
+  --panel-width: 440px;
+}
+/* On small screens a thread is a sheet over the whole conversation. */
+dialog.drawer.thread-drawer {
+  width: 100vw;
   max-width: 100vw;
   height: 100dvh;
   max-height: 100dvh;
-  margin: 0 0 0 auto;
+  margin: 0;
   padding: 0;
   border: 0;
   border-radius: 0;
@@ -23,6 +30,11 @@ dialog.drawer.thread-drawer {
   padding: max(12px, env(safe-area-inset-top)) var(--thread-gutter) 12px;
   border-bottom: var(--border);
   color: var(--oc-link);
+}
+/* Beside the conversation, it lines up with the conversation's header. */
+.thread-panel .thread-heading {
+  min-height: var(--oc-header);
+  padding-block: 0;
 }
 .thread-heading h2 {
   font: var(--oc-font-h2);

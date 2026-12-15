@@ -1,0 +1,58 @@
+/* A thread or the details, docked beside the conversation (see SidePanel). */
+.workspace {
+  --panel-min: 300px;
+  --conversation-min: 420px;
+}
+.side-panel {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 var(--panel-width);
+  min-width: var(--panel-min);
+  min-height: 0;
+  border-left: var(--border);
+  background: var(--oc-canvas);
+}
+/* The conversation keeps room for its messages beside a panel: the panel
+   gives way first, down to its own minimum. */
+.workspace:has(> .side-panel) > .chat-main {
+  min-width: min(var(--conversation-min), 100% - var(--panel-min));
+}
+.workspace:has(> .nav):has(> .side-panel) > .chat-main {
+  min-width: min(
+    var(--conversation-min),
+    100% - var(--oc-sidebar) - var(--panel-min)
+  );
+}
+.side-panel-resize {
+  position: absolute;
+  z-index: 3;
+  inset-block: 0;
+  left: -5px;
+  width: 10px;
+  cursor: col-resize;
+  touch-action: none;
+}
+.side-panel-resize::after {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  left: 4px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--oc-action);
+  opacity: 0;
+  transition: opacity 0.12s 0.08s;
+}
+.side-panel-resize:is(:hover, :focus-visible)::after,
+.side-panel-dragging .side-panel-resize::after {
+  opacity: 1;
+}
+.side-panel-resize:focus-visible {
+  outline: none;
+}
+/* Keep the pointer and text selection steady while dragging. */
+.workspace:has(.side-panel-dragging) {
+  cursor: col-resize;
+  user-select: none;
+}

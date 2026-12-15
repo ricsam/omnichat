@@ -1,7 +1,8 @@
 import SwiftUI
 
+/// Replying happens in threads: `thread` opens the message's thread.
 enum MessageAction {
-    case reply, thread, jump(String), save, pin, react(String)
+    case thread, jump(String), save, pin, react(String)
 }
 
 struct MessageRow: View {
@@ -85,7 +86,6 @@ struct MessageRow: View {
     }
 
     @ViewBuilder private var actions: some View {
-        Button("Reply", systemImage: "arrowshape.turn.up.left") { action(.reply) }
         if thread == nil {
             Button("Reply in thread", systemImage: "bubble.left.and.bubble.right") { action(.thread) }
         }

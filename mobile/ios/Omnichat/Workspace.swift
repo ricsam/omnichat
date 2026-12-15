@@ -40,9 +40,9 @@ enum Destination: Equatable {
     }
 }
 
+/// A composer's unsent text, in memory per conversation and per thread.
 struct Draft {
     var text = ""
-    var reply: Message?
 }
 
 enum Panel: String, Identifiable {

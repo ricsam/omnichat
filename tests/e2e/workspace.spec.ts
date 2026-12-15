@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Cookie, type Page } from "@playwright/test";
 const admin = {
   email: "admin@example.test",
   password: "test-admin-password-omnichat",
@@ -7,14 +7,25 @@ const member = {
   email: "jamie@example.test",
   password: "test-member-password-omnichat",
 };
+// The server allows ten sign-ins per account in five minutes, fewer than this
+// file's tests need: sign each account in through the form once per run, then
+// reuse its session.
+const sessions = new Map<string, Cookie[]>();
 async function login(page: Page, account = admin) {
-  await page.goto("/");
-  await page.getByLabel("Email address").fill(account.email);
-  await page.getByLabel("Password", { exact: true }).fill(account.password);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  const session = sessions.get(account.email);
+  if (session) {
+    await page.context().addCookies(session);
+    await page.goto("/");
+  } else {
+    await page.goto("/");
+    await page.getByLabel("Email address").fill(account.email);
+    await page.getByLabel("Password", { exact: true }).fill(account.password);
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  }
   await expect(
     page.getByRole("button", { name: "Create channel", exact: true }),
   ).toBeVisible();
+  if (!session) sessions.set(account.email, await page.context().cookies());
 }
 
 test("real browser collaboration, Markdown, files, administration and mobile", async ({
@@ -181,7 +192,28 @@ test("real browser collaboration, Markdown, files, administration and mobile", a
   await page
     .getByRole("button", { name: "New direct message", exact: true })
     .click();
-  await page.getByRole("dialog").getByRole("checkbox").check();
+  const picker = page.getByRole("dialog", { name: "Start a conversation" });
+  const findPerson = picker.getByRole("searchbox", { name: "Search people" });
+  await expect(findPerson).toBeFocused();
+  await findPerson.fill("nobody here");
+  await expect(picker.getByRole("checkbox")).toHaveCount(0);
+  await expect(picker.getByRole("status")).toHaveText(
+    "No one matches “nobody here”.",
+  );
+  // Escape clears the search before it closes the dialog.
+  await findPerson.press("Escape");
+  await expect(findPerson).toHaveValue("");
+  await expect(picker.getByRole("checkbox")).toHaveCount(1);
+  // Enter picks the best match instead of submitting.
+  await findPerson.fill("CHEN");
+  await findPerson.press("Enter");
+  await expect(findPerson).toHaveValue("");
+  await expect(
+    picker.getByRole("checkbox", { name: /Jamie Chen/ }),
+  ).toBeChecked();
+  await expect(
+    picker.getByRole("list", { name: "Selected people" }),
+  ).toContainText("Jamie Chen");
   await page
     .getByRole("button", { name: "Start conversation", exact: true })
     .click();
@@ -387,6 +419,189 @@ test("the send hint opens Keyboard and both editors honor the saved shortcut", a
   await expect(page.getByTestId("message").last()).toContainText("Raw line");
 });
 
+test("pasted and dropped images and files attach to the message", async ({
+  page,
+  context,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await login(page);
+  await createChannel(page, "screenshots");
+  const rich = page.getByRole("textbox", { name: "Message", exact: true });
+  const pending = page.getByLabel("Pending attachments");
+  const pasted = /Pasted image \d{4}-\d{2}-\d{2} at \d{2}\.\d{2}\.\d{2}\.png/;
+  // A screenshot on the system clipboard attaches instead of pasting.
+  await page.evaluate(async () => {
+    const png = atob(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+    );
+    const pixel = new Blob([Uint8Array.from(png, (c) => c.charCodeAt(0))], {
+      type: "image/png",
+    });
+    await navigator.clipboard.write([
+      new ClipboardItem({ "image/png": pixel }),
+    ]);
+  });
+  await rich.click();
+  await rich.press("ControlOrMeta+V");
+  await expect(pending).toContainText(pasted);
+  await expect(rich).toHaveText("");
+  // Copied text still pastes as text.
+  await page.evaluate(() => navigator.clipboard.writeText("Fresh from QA"));
+  await rich.press("ControlOrMeta+V");
+  await expect(rich).toHaveText("Fresh from QA");
+  // A file dropped on the editor attaches too.
+  const drag = await page.evaluateHandle(() => {
+    const data = new DataTransfer();
+    data.items.add(
+      new File(["# Checklist"], "checklist.md", { type: "text/markdown" }),
+    );
+    return data;
+  });
+  await rich.dispatchEvent("dragover", { dataTransfer: drag });
+  await expect(page.locator(".composer")).toHaveClass(/composer-dropping/);
+  await rich.dispatchEvent("drop", { dataTransfer: drag });
+  await expect(page.locator(".composer")).not.toHaveClass(/composer-dropping/);
+  await expect(pending).toContainText("checklist.md");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  const sent = page.getByTestId("message").last();
+  await expect(sent).toContainText("Fresh from QA");
+  await expect(sent.getByRole("link", { name: /checklist\.md/ })).toBeVisible();
+  await expect(
+    sent.getByRole("link", { name: pasted }).locator("img"),
+  ).toHaveAttribute("src", /\/preview$/);
+  // The Markdown editor takes pasted files as well.
+  await page.getByRole("button", { name: "Switch to Markdown mode" }).click();
+  const raw = page.getByLabel("Message Markdown source");
+  await page.evaluate(async () => {
+    const text = new Blob(["col\n1"], { type: "text/plain" });
+    const file = new File([text], "export.csv", { type: "text/csv" });
+    const data = new DataTransfer();
+    data.items.add(file);
+    document.querySelector("textarea.composer-raw")!.dispatchEvent(
+      new ClipboardEvent("paste", {
+        clipboardData: data,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+  await expect(pending).toContainText("export.csv");
+  await expect(raw).toHaveValue("");
+  expect(errors).toEqual([]);
+});
+
+test("threads and details open beside the conversation, resizable and without blocking it", async ({
+  page,
+}, info) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.setViewportSize({ width: 1280, height: 760 });
+  await login(page);
+  await createChannel(page, "side-by-side");
+  const headers = { Origin: new URL(page.url()).origin };
+  const roomId = page.url().match(/\/channels\/([0-9a-f-]{36})/)![1];
+  const post = async (data: object) =>
+    (
+      await (
+        await page.request.post(`/api/conversations/${roomId}/messages`, {
+          headers,
+          data,
+        })
+      ).json()
+    ).message;
+  const root = await post({ markdown: "Which launch date works?" });
+  await post({ markdown: "Tuesday", replyToId: root.id, threadOnly: true });
+  const conversation = page.getByRole("main");
+  const message = conversation
+    .getByTestId("message")
+    .filter({ hasText: "Which launch date" });
+  const details = page.getByRole("complementary", { name: "Channel details" });
+  const thread = page.getByRole("complementary", { name: "Thread" });
+  const reply = thread.getByRole("textbox", { name: "Message", exact: true });
+  // Wide screens show a channel's details beside it; a thread takes its place.
+  await expect(details).toBeVisible();
+  await message.hover();
+  const open = message.getByRole("button", { name: "Open thread" });
+  await open.click();
+  await expect(thread).toContainText("Tuesday");
+  await expect(details).toHaveCount(0);
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
+  // Opening a thread is for replying: its reply box takes the focus.
+  await expect(reply).toBeFocused();
+  // The conversation beside it stays usable.
+  const composer = conversation.getByRole("textbox", {
+    name: "Message",
+    exact: true,
+  });
+  await composer.click();
+  await page.keyboard.type("Side by side");
+  await expect(composer).toHaveText("Side by side");
+  await composer.press("ControlOrMeta+Enter");
+  await expect(conversation.getByTestId("message").last()).toContainText(
+    "Side by side",
+  );
+  await expect(thread).toBeVisible();
+  const box = async () => (await thread.boundingBox())!;
+  const before = await box();
+  expect(Math.round(before.x + before.width)).toBe(1280);
+  expect(Math.round(before.width)).toBe(440);
+  // Drag its edge to resize it.
+  const handle = thread.getByRole("separator", {
+    name: "Resize thread panel",
+  });
+  const grip = (await handle.boundingBox())!;
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + 300);
+  await page.mouse.down();
+  await page.mouse.move(grip.x + grip.width / 2 - 120, grip.y + 320, {
+    steps: 6,
+  });
+  await page.mouse.up();
+  await expect.poll(async () => Math.round((await box()).width)).toBe(560);
+  await expect(handle).toHaveAttribute("aria-valuenow", "560");
+  // The arrow keys resize it too, within what leaves the conversation room.
+  await handle.focus();
+  await handle.press("ArrowRight");
+  await expect.poll(async () => Math.round((await box()).width)).toBe(536);
+  await handle.press("End");
+  await expect
+    .poll(async () => Math.round((await box()).width))
+    .toBe(1280 - 264 - 420);
+  await handle.press("Home");
+  await expect.poll(async () => Math.round((await box()).width)).toBe(300);
+  await handle.press("Shift+ArrowLeft");
+  await expect.poll(async () => Math.round((await box()).width)).toBe(396);
+  await page.screenshot({ path: info.outputPath("thread-panel.png") });
+  // Each panel remembers its own width.
+  await page.reload();
+  await expect(thread).toContainText("Tuesday");
+  await expect.poll(async () => Math.round((await box()).width)).toBe(396);
+  await handle.dblclick();
+  await expect.poll(async () => Math.round((await box()).width)).toBe(440);
+  await handle.press("Escape");
+  await expect(thread).toHaveCount(0);
+  // Escape closes the thread and hands the focus back to what opened it.
+  await message.hover();
+  await open.click();
+  await expect(reply).toBeFocused();
+  await reply.press("Escape");
+  await expect(thread).toHaveCount(0);
+  await expect(open).toBeFocused();
+  await expect(details).toBeVisible();
+  expect(Math.round((await details.boundingBox())!.width)).toBe(300);
+  // On a phone, a thread is a sheet over the conversation.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await message.getByRole("button", { name: "1 reply" }).click();
+  const sheet = page.getByRole("dialog", { name: "Thread" });
+  await expect(sheet).toContainText("Tuesday");
+  expect((await sheet.boundingBox())!.width).toBe(390);
+  await expect(sheet.getByRole("separator")).toHaveCount(0);
+  await sheet.getByRole("button", { name: "Close thread" }).click();
+  await expect(sheet).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 async function createChannel(page: Page, name: string) {
   await page
     .getByRole("button", { name: "Create channel", exact: true })
@@ -399,7 +614,7 @@ async function createChannel(page: Page, name: string) {
   await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
 }
 
-test("emoji at the caret, live reactions, replies, and incoming-only chimes", async ({
+test("emoji at the caret, live reactions, quotes, and incoming-only chimes", async ({
   page,
   browser,
 }, info) => {
@@ -476,9 +691,15 @@ test("emoji at the caret, live reactions, replies, and incoming-only chimes", as
   await original.getByRole("button", { name: /👍 2/ }).click();
   await expect(parent.getByRole("button", { name: /👍 1: You/ })).toBeVisible();
   expect(await tones()).toEqual([]);
+  // Conversations reply in threads: a message offers Open thread, not Reply.
   await original.hover();
-  await original.getByRole("button", { name: "Reply", exact: true }).click();
-  await expect(other.getByText("Replying to Alex Morgan")).toBeVisible();
+  await expect(
+    original.getByRole("button", { name: "Open thread", exact: true }),
+  ).toBeVisible();
+  await expect(
+    original.getByRole("button", { name: "Reply", exact: true }),
+  ).toHaveCount(0);
+  await expect(other.locator(".composer-reply")).toHaveCount(0);
   await other.getByRole("button", { name: "Switch to Markdown mode" }).click();
   const raw = other.getByLabel("Message Markdown source");
   await raw.fill("Yes !");
@@ -492,12 +713,9 @@ test("emoji at the caret, live reactions, replies, and incoming-only chimes", as
   await raw.press("Control+Enter");
   const reply = page.getByTestId("message").last();
   await expect(reply).toContainText("Yes 🎉!");
-  await expect(reply.locator(".reply-preview")).toContainText("Ship 🚀 today?");
+  await expect(reply.locator(".reply-preview")).toHaveCount(0);
   await expect.poll(tones).toEqual(["tone:660", "tone:880"]);
   expect(await durationMs("tone:660")).toBeCloseTo(395, 0);
-  await reply.hover();
-  await reply.getByRole("button", { name: "Reply", exact: true }).click();
-  await expect(rich).toBeFocused();
   await page.screenshot({ path: info.outputPath("replies.png") });
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(
@@ -508,7 +726,6 @@ test("emoji at the caret, live reactions, replies, and incoming-only chimes", as
   expect(stamp!.x + stamp!.width).toBeLessThanOrEqual(actions!.x);
   await page.screenshot({ path: info.outputPath("replies-mobile.png") });
   await page.setViewportSize({ width: 1280, height: 720 });
-  await page.getByRole("button", { name: "Cancel reply" }).click();
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByRole("checkbox", { name: "New messages" }).uncheck();
   await page
@@ -541,6 +758,25 @@ test("emoji at the caret, live reactions, replies, and incoming-only chimes", as
   await raw.press("Control+Enter");
   await expect(reply).toContainText("Ready");
   expect(await tones()).toEqual([]);
+  // Quotes sent by other clients still show their parent, then its deletion.
+  const parentId = await parent
+    .locator("xpath=..")
+    .getAttribute("data-message-id");
+  const roomId = page.url().match(/\/channels\/([0-9a-f-]{36})/)![1];
+  const quoted = await other.request.post(
+    `/api/conversations/${roomId}/messages`,
+    {
+      headers: { Origin: new URL(other.url()).origin },
+      data: { markdown: "Quoting the plan", replyToId: parentId },
+    },
+  );
+  expect(quoted.status()).toBe(201);
+  await expect(
+    page
+      .getByTestId("message")
+      .filter({ hasText: "Quoting the plan" })
+      .locator(".reply-preview"),
+  ).toContainText("Ship 🚀 today?");
   await parent.hover();
   page.once("dialog", (dialog) => void dialog.accept());
   await parent.getByRole("button", { name: "Delete message" }).click();
@@ -714,7 +950,10 @@ test("workspace activity, drafts, threads, private saves and shared pins", async
   );
   await original.hover();
   await original.getByRole("button", { name: "Open thread" }).click();
-  const thread = page.getByRole("dialog", { name: "Thread", exact: true });
+  const thread = page.getByRole("complementary", {
+    name: "Thread",
+    exact: true,
+  });
   const response = thread.getByRole("textbox", {
     name: "Message",
     exact: true,
@@ -723,6 +962,14 @@ test("workspace activity, drafts, threads, private saves and shared pins", async
     name: "Also send to #team-notes",
   });
   await expect(alsoSend).not.toBeChecked();
+  // Replying happens in the thread: its messages offer no Reply to quote.
+  await thread.getByTestId("message").first().hover();
+  await expect(
+    thread.getByRole("button", { name: "Add reaction" }).first(),
+  ).toBeVisible();
+  await expect(
+    thread.getByRole("button", { name: "Reply", exact: true }),
+  ).toHaveCount(0);
   await response.fill("Schedule a walkthrough");
   await response.press("Control+Enter");
   await expect(thread.getByRole("log")).toContainText("Schedule a walkthrough");
@@ -995,7 +1242,10 @@ test("thread-only replies skip unread counts, and a deleted root's earliest repl
   const { conversation } = await dm.json();
   const topic = await post(conversation.id, { markdown: "A direct question" });
   await page.goto(`/dm/${conversation.id}/threads/${topic.id}`);
-  const thread = page.getByRole("dialog", { name: "Thread", exact: true });
+  const thread = page.getByRole("complementary", {
+    name: "Thread",
+    exact: true,
+  });
   await expect(
     thread.getByRole("checkbox", { name: "Also send as direct message" }),
   ).not.toBeChecked();

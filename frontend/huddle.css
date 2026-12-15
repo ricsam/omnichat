@@ -1,4 +1,5 @@
-/* Huddle dialog: the join screen, then the call with its chat. */
+/* Huddle dialog: the join screen, then the call with its chat. A huddle
+   window shows the same, filling the browser window. */
 .huddle::backdrop {
   background: var(--oc-scrim);
   backdrop-filter: blur(4px);
@@ -31,7 +32,7 @@
 }
 .huddle-header h2 {
   min-width: 0;
-  margin: 0;
+  margin: 0 auto 0 0;
   font-size: 21px;
   font-weight: 690;
   letter-spacing: -0.025em;
@@ -42,6 +43,7 @@
   color: var(--oc-link);
 }
 .huddle-close,
+.huddle-move,
 .huddle-device-choices button,
 .huddle-join {
   display: inline-flex;
@@ -54,12 +56,20 @@
   letter-spacing: inherit;
   white-space: nowrap;
 }
-.huddle-close {
+.huddle-close,
+.huddle-move {
   flex: none;
   min-width: var(--tool-size);
   min-height: var(--tool-size);
-  margin-left: auto;
+}
+.huddle-close {
   margin-right: -7px;
+}
+.huddle-summary + .huddle-move {
+  margin-left: 4px;
+}
+.huddle-move + .huddle-close {
+  margin-left: -4px;
 }
 .huddle-header svg,
 .huddle-prejoin svg {
@@ -67,7 +77,47 @@
   stroke-width: 1.8;
 }
 .huddle-close:hover,
+.huddle-move:enabled:hover,
 .huddle-device-choices button:where(:enabled:hover) {
+  background: var(--oc-soft);
+  color: var(--oc-ink);
+}
+/* Moving the call to a new window, and what came of it. */
+.huddle-notes {
+  flex: none;
+}
+.huddle-note {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 12px;
+  padding: 6px 6px 6px 12px;
+  border-radius: var(--oc-radius-control);
+  background: var(--oc-selected);
+  color: var(--oc-ink);
+  font-size: 14px;
+}
+.huddle-note span {
+  flex: 1;
+  min-width: 0;
+  padding: 2px 0;
+  overflow-wrap: anywhere;
+}
+.huddle-note > svg {
+  flex: none;
+  color: var(--oc-link);
+}
+.huddle-note button {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  color: var(--oc-secondary);
+}
+.huddle-note button:hover {
   background: var(--oc-soft);
   color: var(--oc-ink);
 }
@@ -219,7 +269,6 @@
 }
 .huddle-summary {
   flex: none;
-  margin-left: auto;
   color: var(--oc-secondary);
   font: var(--oc-font-label);
   font-variant-numeric: tabular-nums;
@@ -466,6 +515,38 @@
   padding: 10px 12px 12px;
 }
 
+/* A huddle window: no dialog, the huddle is all there is. */
+.huddle.huddle-window {
+  position: fixed;
+  inset: 0;
+  width: auto;
+  max-width: none;
+  height: auto;
+  max-height: none;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+}
+.huddle-window:not(.huddle-connected) {
+  display: grid;
+  grid-template-columns: min(440px, 100%);
+  align-content: center;
+  align-content: safe center;
+  justify-content: center;
+}
+.huddle.huddle-window.huddle-connected {
+  display: flex;
+  flex-direction: column;
+  width: auto;
+  height: auto;
+  max-height: none;
+}
+.huddle-unavailable {
+  padding: 24px;
+  text-align: center;
+}
+
 @media (max-width: 800px) {
   .huddle {
     --tool-size: var(--oc-touch);
@@ -473,6 +554,13 @@
   }
   .huddle::backdrop {
     backdrop-filter: blur(3px);
+  }
+  /* Moving to a new window is for desktops. */
+  .huddle-move {
+    display: none;
+  }
+  .huddle-move + .huddle-close {
+    margin-left: 4px;
   }
   .huddle-device-choices {
     gap: 6px;

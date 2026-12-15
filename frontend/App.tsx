@@ -16,7 +16,6 @@ import type {
   RealtimeEvent,
   User,
 } from "../shared/types";
-import { replyPreview } from "../shared/replies";
 import { api, ApiError, errorMessage, json } from "./api";
 import { Brand, ErrorNotice, useMedia } from "./ui";
 import Login from "./Login";
@@ -24,7 +23,7 @@ import Settings from "./Settings";
 import { usePreference } from "./usePreference";
 import { useNotificationSounds } from "./sounds";
 import { useWorkspaceRoute } from "./routing";
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 import Navigation, { displayName } from "./Navigation";
 import { Details, MembersDialog } from "./Details";
 import ChatHeader from "./ChatHeader";
@@ -39,7 +38,9 @@ import Admin from "./Admin";
 import IncomingHuddles, { type IncomingCall } from "./IncomingHuddle";
 import { RING_MS, ringsFor } from "./huddle-state";
 import type { MessageEvent } from "./message-state";
+import { huddleWindowTarget } from "./huddle-window";
 const Huddle = lazy(() => import("./Huddle"));
+const HuddleWindow = lazy(() => import("./HuddleWindow"));
 
 const day = (date: string) =>
   new Date(date).toLocaleDateString([], {
@@ -53,6 +54,9 @@ export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [startupError, setStartupError] = useState("");
+  // A huddle moved to a window of its own runs just the huddle there.
+  const { pathname, search } = useLocation();
+  const windowed = huddleWindowTarget(pathname, search);
   const loadConfig = useCallback(
     () => api<PublicConfig>("/config").then(setConfig),
     [],
@@ -87,6 +91,25 @@ export default function App() {
       </div>
     );
   if (!user) return <Login config={config!} onLogin={setUser} />;
+  if (windowed)
+    return (
+      <Suspense
+        fallback={
+          <div className="boot-screen">
+            <Brand />
+            <p>Opening the huddle…</p>
+          </div>
+        }
+      >
+        <HuddleWindow
+          config={config!}
+          user={user}
+          conversationId={windowed.conversationId}
+          windowId={windowed.windowId}
+          onLogout={logout}
+        />
+      </Suspense>
+    );
   return (
     <Workspace
       config={config!}
@@ -113,9 +136,6 @@ function Workspace({
   const [loaded, setLoaded] = useState(false);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [users, setUsers] = useState<User[]>([]);
-
-  const [replyId, setReplyId] = useState<string>();
-
   const [error, setError] = useState("");
   const people = useMemo(
     () => new Map(users.map((person) => [person.id, person])),
@@ -151,6 +171,18 @@ function Workspace({
   // answered, which connects as soon as its huddle opens.
   const [incoming, setIncoming] = useState<IncomingCall[]>([]);
   const [answered, setAnswered] = useState<{ id: string; at: number }>();
+  // The browser window a huddle moved to, while it is open.
+  const [huddleWindow, setHuddleWindow] = useState<{
+    conversationId: string;
+    window: Window;
+  }>();
+  useEffect(() => {
+    if (!huddleWindow) return;
+    const timer = setInterval(() => {
+      if (huddleWindow.window.closed) setHuddleWindow(undefined);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [huddleWindow]);
   const resting = !!dndUntil && Date.parse(dndUntil) > Date.now();
   const ringing = useEffectEvent((event: MessageEvent) => {
     if (event.type === "message.deleted") {
@@ -207,9 +239,9 @@ function Workspace({
     if (ringing(event) || event.type !== "message.created") return;
     // The open huddle's chat counts new messages on its Chat button instead.
     if (
-      dialog === "huddle" &&
       event.message.threadOnly &&
-      event.message.conversationId === selectedId
+      ((dialog === "huddle" && event.message.conversationId === selectedId) ||
+        event.message.conversationId === huddleWindow?.conversationId)
     )
       return;
     notify(event.message, event.alertIds);
@@ -237,10 +269,14 @@ function Workspace({
   }, []);
   const timeline = useTimeline(
     selection,
+    // Beside the conversation, a thread or the details leave it in view.
     mobileOpen ||
-      !["room", "home", "message", ...(wide ? ["details"] : [])].includes(
-        dialog ?? "",
-      ),
+      ![
+        "room",
+        "home",
+        "message",
+        ...(mobile ? [] : ["details", "thread"]),
+      ].includes(dialog ?? ""),
     refreshInbox,
     setError,
     route.messageId,
@@ -280,7 +316,6 @@ function Workspace({
     };
   }, [loadConversations]);
   useEffect(() => {
-    setReplyId(undefined);
     setMobileOpen(false);
     setError("");
   }, [selectedId, selection?.joined]);
@@ -333,7 +368,13 @@ function Workspace({
     setMobileOpen(false);
   }
   function openHuddle() {
-    route.open("huddle");
+    // A huddle in its own window: bring that window forward.
+    if (
+      huddleWindow?.conversationId === selectedId &&
+      !huddleWindow.window.closed
+    )
+      huddleWindow.window.focus();
+    else route.open("huddle");
   }
   // Opening a huddle answers it, wherever it was opened from.
   useEffect(() => {
@@ -367,12 +408,9 @@ function Workspace({
     if (!id) return;
     const result = await api<{ message: Message }>(
       `/conversations/${id}/messages`,
-      json("POST", { markdown, attachmentIds, replyToId: replyId, giphyId }),
+      json("POST", { markdown, attachmentIds, giphyId }),
     );
-    if (selectedRef.current === id) {
-      setReplyId((current) => (current === replyId ? undefined : current));
-      timeline.sent(result.message);
-    }
+    if (selectedRef.current === id) timeline.sent(result.message);
   }
   async function togglePin(message: Message) {
     await api(
@@ -399,11 +437,12 @@ function Workspace({
   function failed(e: unknown) {
     setError(errorMessage(e));
   }
-  const original = replyId
-    ? visibleMessages.find((m) => m.id === replyId)
-    : undefined;
+  // A thread or the details open in a panel beside the conversation, one at a
+  // time. Wide screens show a channel's details unless they were closed.
+  const threadOpen = !!(route.threadId && selection);
   const panelOpen =
     !!selection?.joined &&
+    !threadOpen &&
     (dialog === "details" ||
       (wide && selection.kind === "channel" && !route.detailsHidden));
   return (
@@ -439,6 +478,7 @@ function Workspace({
           openMembers={() => route.open("members")}
           callsEnabled={config.callsEnabled}
           joinCall={openHuddle}
+          huddleWindow={huddleWindow?.conversationId === selectedId}
           liveHuddle={visibleMessages.some(
             (message) => message.huddleState?.endedAt === null,
           )}
@@ -604,7 +644,6 @@ function Workspace({
                         openHuddle={
                           config.callsEnabled ? openHuddle : undefined
                         }
-                        onReply={() => setReplyId(message.id)}
                         onReacted={(reactions) => {
                           // An SSE echo or a newer reaction can beat this response.
                           setMessages((list) =>
@@ -669,14 +708,6 @@ function Workspace({
                       onSend={send}
                       enterToSend={enterToSend}
                       giphyEnabled={config.giphyEnabled}
-                      replyTo={
-                        replyId
-                          ? original
-                            ? replyPreview(original)
-                            : null
-                          : undefined
-                      }
-                      cancelReply={() => setReplyId(undefined)}
                       maxUploadBytes={config.maxUploadBytes}
                     />
                     <div className="composer-footnote">
@@ -725,41 +756,9 @@ function Workspace({
               </>
             )}
           </div>
-          {selection && panelOpen && (
-            <Details
-              key={selection.id}
-              conversation={selection}
-              people={people}
-              self={user}
-              messages={visibleMessages}
-              online={online}
-              onPins={() => route.open("pins", dialog === "details" && !wide)}
-              onMute={() =>
-                void api(
-                  `/conversations/${selection.id}/mute`,
-                  json("PUT", { muted: !selection.muted }),
-                )
-                  .then(loadConversations)
-                  .catch(failed)
-              }
-              sheet={!wide}
-              onClose={() => route.setDetails(false)}
-            />
-          )}
         </div>
       </main>
-      {(dialog === "pins" || dialog === "search" || dialog === "saved") && (
-        <Library
-          mode={dialog}
-          conversations={conversations}
-          conversationId={selection?.id}
-          people={people}
-          user={user}
-          onClose={() => route.close()}
-          onJump={route.openMessage}
-        />
-      )}
-      {route.threadId && selection && (
+      {route.threadId && selection ? (
         <Thread
           key={route.threadId}
           conversationId={selection.id}
@@ -777,6 +776,40 @@ function Workspace({
           onSave={activity.toggleSave}
           onPin={togglePin}
           onTyping={onTyping}
+        />
+      ) : (
+        selection &&
+        panelOpen && (
+          <Details
+            key={selection.id}
+            conversation={selection}
+            people={people}
+            self={user}
+            messages={visibleMessages}
+            online={online}
+            // On a phone the details are a sheet the pins replace.
+            onPins={() => route.open("pins", dialog === "details" && mobile)}
+            onMute={() =>
+              void api(
+                `/conversations/${selection.id}/mute`,
+                json("PUT", { muted: !selection.muted }),
+              )
+                .then(loadConversations)
+                .catch(failed)
+            }
+            onClose={() => route.setDetails(false)}
+          />
+        )
+      )}
+      {(dialog === "pins" || dialog === "search" || dialog === "saved") && (
+        <Library
+          mode={dialog}
+          conversations={conversations}
+          conversationId={selection?.id}
+          people={people}
+          user={user}
+          onClose={() => route.close()}
+          onJump={route.openMessage}
         />
       )}
       {(dialog === "channel" || dialog === "dm") && (
@@ -863,6 +896,13 @@ function Workspace({
               }
               onAutoJoined={() => setAnswered(undefined)}
               onLeave={route.close}
+              onMoved={(moved) => {
+                setHuddleWindow({
+                  conversationId: selection.id,
+                  window: moved,
+                });
+                route.close();
+              }}
             />
           </Suspense>
         </div>
@@ -872,7 +912,7 @@ function Workspace({
         conversations={conversations}
         people={people}
         user={user}
-        silent={!sounds.huddles[0] || dialog === "huddle"}
+        silent={!sounds.huddles[0] || dialog === "huddle" || !!huddleWindow}
         ring={() => sounds.play("huddles")}
         onJoin={answer}
         onDecline={decline}
