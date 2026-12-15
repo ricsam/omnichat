@@ -268,7 +268,8 @@ export function createRelay(options: RelayOptions) {
     const age = now() / 1000 - registration.iat;
     if (age > options.maxAgeDays * 86_400)
       return failure(403, "The registration expired");
-    if (age < -CLOCK_SKEW) return failure(400, "Invalid registration");
+    // The phone's clock set `iat`, and phones' clocks may run fast.
+    if (age < -86_400) return failure(400, "Invalid registration");
     if (!verifyRequest(registration.server, timestamp, body, signature))
       return failure(401, "Invalid signature");
     if (replayed(signature)) return failure(409, "Replayed request");

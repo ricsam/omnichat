@@ -190,7 +190,7 @@ The relay checks, in this order:
 2. The timestamp is within 300 seconds of the relay's clock.
 3. The body is valid, with no other fields.
 4. One of the relay's keys opens the registration, and its claims are valid (else `410`).
-5. The registration is at most 60 days old and not from the future.
+5. The registration is at most 60 days old, and its `iat` is at most a day ahead of the relay's clock (phones' clocks can run fast).
 6. The signature verifies with the claims' `server` key.
 7. The request isn't a replay.
 8. Rate limits allow it.

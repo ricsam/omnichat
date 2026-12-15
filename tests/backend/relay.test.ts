@@ -207,7 +207,7 @@ test("unsigned, mis-signed, stale, malformed, replayed and expired requests are 
       post({ ...valid, registration: `test.${"A".repeat(200)}` }),
       post({ ...valid, registration: valid.registration.slice(0, -2) + "AA" }),
       post(body(ios({ iat: START / 1000 - 61 * 86_400 }))),
-      post(body(ios({ iat: START / 1000 + 3600 }))),
+      post(body(ios({ iat: START / 1000 + 2 * 86_400 }))),
       post(body(ios({ server: other.publicKey }))),
       post(body(ios({ app: "org.example.other" }))),
       post(body(ios({ environment: "sandbox" }))),
@@ -226,6 +226,9 @@ test("unsigned, mis-signed, stale, malformed, replayed and expired requests are 
   expect((await relay.fetch(signed)).status).toBe(200);
   expect((await relay.fetch(again)).status).toBe(409);
   expect((await relay.fetch(post(body(ios())))).status).toBe(200);
+  // A phone whose clock runs an hour fast still gets its notifications.
+  const fast = ios({ token: "e5".repeat(32), iat: START / 1000 + 3600 });
+  expect((await relay.fetch(post(body(fast)))).status).toBe(200);
   expect(
     (await relay.fetch(new Request("https://push.example.test/v1/push")))
       .status,
