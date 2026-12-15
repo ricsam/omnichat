@@ -129,37 +129,12 @@
   font-weight: 580;
 }
 
-.composer-reply,
 .pending-gif {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  color: var(--oc-secondary);
-}
-.composer-reply {
-  margin-top: 12px;
-  border-left: 3px solid var(--oc-action);
-  background: var(--oc-soft);
-  border-radius: 6px;
-  padding: 6px 6px 6px 10px;
-  font-size: 13px;
-}
-.composer-reply > div {
-  min-width: 0;
-  flex: 1;
-}
-.composer-reply :is(strong, span) {
-  display: block;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.composer-reply strong {
-  color: var(--oc-link);
-}
-.pending-gif {
   align-items: flex-start;
+  gap: 8px;
   margin-bottom: 10px;
+  color: var(--oc-secondary);
 }
 .gif-button span {
   border: 1.5px solid currentColor;

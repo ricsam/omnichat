@@ -12,7 +12,6 @@ import type {
   PublicConfig,
   User,
 } from "../shared/types";
-import { replyPreview } from "../shared/replies";
 import { api, ApiError, errorMessage, json } from "./api";
 import Composer from "./Composer";
 import {
@@ -145,7 +144,6 @@ export function ThreadBody({
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
-  const [quoteId, setQuoteId] = useState<string>();
   // Replies stay in the thread unless the sender also sends them to the room.
   const [alsoSend, setAlsoSend] = useState(false);
   const log = useRef<HTMLDivElement>(null);
@@ -261,9 +259,6 @@ export function ThreadBody({
     target.scrollIntoView({ block: "center" });
   }, [history, messageId]);
 
-  const quoted =
-    history?.rows.find((m) => m.id === quoteId) ??
-    history?.live.find((m) => m.id === quoteId);
   async function send(
     markdown: string,
     attachmentIds: string[],
@@ -275,12 +270,11 @@ export function ThreadBody({
         markdown,
         attachmentIds,
         giphyId,
-        replyToId: quoteId ?? rootId,
+        replyToId: rootId,
         threadOnly: !alsoSend,
       }),
     );
     receive({ type: "message.created", message: result.message });
-    setQuoteId(undefined);
     setAlsoSend(false);
   }
 
@@ -310,7 +304,6 @@ export function ThreadBody({
           onPin={() =>
             void onPin(item).catch((e) => setActionError(errorMessage(e)))
           }
-          onReply={() => setQuoteId(item.id)}
           onUpdated={(message) => receive({ type: "message.updated", message })}
           onDeleted={() =>
             receive({
@@ -413,8 +406,6 @@ export function ThreadBody({
             giphyEnabled={config.giphyEnabled}
             maxUploadBytes={config.maxUploadBytes}
             members={[...people.values()]}
-            replyTo={quoted ? replyPreview(quoted) : quoteId ? null : undefined}
-            cancelReply={() => setQuoteId(undefined)}
             // Typing shows in the conversation, so announce it only for a
             // reply that will appear there too.
             onTyping={alsoSend ? onTyping : undefined}

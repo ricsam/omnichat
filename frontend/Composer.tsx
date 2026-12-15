@@ -50,14 +50,13 @@ import {
   Link2,
   Quote,
   Paperclip,
-  Reply,
   X,
   SendHorizontal,
   SquareM,
   Type,
   LoaderCircle,
 } from "lucide-react";
-import type { Attachment, ReplyPreview, User } from "../shared/types";
+import type { Attachment, User } from "../shared/types";
 import {
   clearSentDraft,
   createTypingIndicator,
@@ -88,9 +87,6 @@ interface ComposerProps {
     giphyId?: string,
   ) => Promise<void>;
   giphyEnabled: boolean;
-  // A message being quoted, or null when it is no longer available.
-  replyTo?: ReplyPreview | null;
-  cancelReply?: () => void;
   conversationId: string;
   enterToSend: boolean;
   disabled?: boolean;
@@ -157,8 +153,6 @@ function ComposerEditor({
   conversationId,
   enterToSend,
   giphyEnabled,
-  replyTo,
-  cancelReply,
   disabled = false,
   maxUploadBytes,
   draftKey,
@@ -191,9 +185,7 @@ function ComposerEditor({
   const locked = disabled || sending || uploading;
   const mentions = useMemberPicker(members, locked, rememberSelection, insert);
   const canSend =
-    !locked &&
-    replyTo !== null &&
-    (!!markdown.trim() || attachments.length > 0 || !!gif);
+    !locked && (!!markdown.trim() || attachments.length > 0 || !!gif);
 
   useEffect(() => {
     alive.current = true;
@@ -206,11 +198,6 @@ function ComposerEditor({
   useEffect(() => {
     editor.setEditable(!locked && mode === "rich");
   }, [editor, locked, mode]);
-  useEffect(() => {
-    if (!replyTo) return;
-    if (mode === "raw") rawInput.current?.focus();
-    else editor.focus();
-  }, [replyTo?.id, mode, editor]);
 
   function persist(draft: Draft) {
     setDraft(draft);
@@ -284,7 +271,7 @@ function ComposerEditor({
   }
 
   async function send() {
-    if (disabled || busy.current || replyTo === null) return;
+    if (disabled || busy.current) return;
     const text = mode === "raw" ? markdown : editor.read($markdown);
     if (!text.trim() && attachments.length === 0 && !gif) return;
     mentions.close();
@@ -481,29 +468,6 @@ function ComposerEditor({
         if (!locked) void attach(droppedFiles(event.dataTransfer));
       }}
     >
-      {replyTo !== undefined && (
-        <div className="composer-reply">
-          <Reply size={16} />
-          {replyTo ? (
-            <div>
-              <strong>Replying to {replyTo.authorName}</strong>
-              <span>{replyTo.excerpt}</span>
-            </div>
-          ) : (
-            <div role="alert">
-              Original unavailable. Cancel reply to send separately.
-            </div>
-          )}
-          <button
-            type="button"
-            aria-label="Cancel reply"
-            disabled={sending}
-            onClick={cancelReply}
-          >
-            <X size={17} />
-          </button>
-        </div>
-      )}
       {mentions.panel}
       <div className="composer-editor-wrap" hidden={mode !== "rich"}>
         <RichTextPlugin

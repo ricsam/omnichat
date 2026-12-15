@@ -838,6 +838,14 @@ test("workspace activity, drafts, threads, private saves and shared pins", async
     name: "Also send to #team-notes",
   });
   await expect(alsoSend).not.toBeChecked();
+  // Replying happens in the thread: its messages offer no Reply to quote.
+  await thread.getByTestId("message").first().hover();
+  await expect(
+    thread.getByRole("button", { name: "Add reaction" }).first(),
+  ).toBeVisible();
+  await expect(
+    thread.getByRole("button", { name: "Reply", exact: true }),
+  ).toHaveCount(0);
   await response.fill("Schedule a walkthrough");
   await response.press("Control+Enter");
   await expect(thread.getByRole("log")).toContainText("Schedule a walkthrough");
