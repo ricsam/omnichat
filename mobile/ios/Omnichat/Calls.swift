@@ -173,12 +173,15 @@ final class CallCoordinator {
 
     /// A VoIP push. iOS requires a CallKit report for every one before PushKit's completion, or it
     /// stops delivering them: report first, then end the call at once if it isn't a ring for this
-    /// account.
+    /// account. An encrypted ring decrypts first and names its caller at once; one that doesn't
+    /// decrypt for the signed-in account is still reported, then ended.
     func incoming(_ info: [AnyHashable: Any], completion: @escaping @Sendable () -> Void) {
-        let target = NotificationTarget(info)
+        let content = account.pushContent(info) ?? [:]
+        let target = NotificationTarget(content)
         let rings = target?.kind == .ring
+        let caller = rings ? Ringing.caller(named: content["caller"]) : Ringing.unknownCaller
         let call = HuddleCall(id: UUID(), roomID: target?.conversationID ?? "", incoming: true, receivedAt: now(),
-                              phase: .ringing, caller: Ringing.unknownCaller)
+                              phase: .ringing, caller: caller)
         let id = call.id
         if let target, rings {
             call.target = target
@@ -202,7 +205,8 @@ final class CallCoordinator {
     /// A `ring-stop` background push: ends that ring, never a huddle this phone answered.
     /// Returns whether a ring ended.
     func ringStop(_ info: [AnyHashable: Any]) async -> Bool {
-        guard let target = NotificationTarget(info), target.kind == .ringStop,
+        guard let content = account.pushContent(info), let target = NotificationTarget(content),
+              target.kind == .ringStop,
               let call = calls.values.first(where: {
                   $0.phase == .ringing && $0.noticeID == target.messageID && $0.roomID == target.conversationID
               }),

@@ -1,3 +1,4 @@
+import CryptoKit
 import Security
 import XCTest
 @testable import Omnichat
@@ -68,6 +69,7 @@ final class FakeMedia: HuddleMedia {
 @MainActor
 final class CallTests: XCTestCase {
     private var keychain: Keychain!
+    private var pushKeychain: PushKeychain!
     private var account: Account!
     private var system: FakeCallSystem!
     private var media: [FakeMedia] = []
@@ -77,7 +79,8 @@ final class CallTests: XCTestCase {
     override func setUp() async throws {
         StubServer.reset()
         keychain = Keychain(service: "org.omnichat.tests.\(UUID().uuidString)")
-        account = Account(keychain: keychain) { server in
+        pushKeychain = PushKeychain(service: "org.omnichat.tests.push.\(UUID().uuidString)")
+        account = Account(keychain: keychain, pushKeychain: pushKeychain) { server in
             let configuration = URLSessionConfiguration.ephemeral
             configuration.protocolClasses = [StubServer.self]
             return Transport(server, configuration: configuration)
@@ -113,6 +116,7 @@ final class CallTests: XCTestCase {
 
     override func tearDown() async throws {
         try? keychain.clear()
+        try? pushKeychain.clear()
         StubServer.reset()
     }
 
@@ -376,6 +380,79 @@ final class CallTests: XCTestCase {
         #endif
     }
 
+    // MARK: Encrypted pushes
+
+    /// A content key for the signed-in account, as registering stores it.
+    private func contentKey() throws -> PushRecord.Key {
+        let key = PushRecord.Key.random()
+        try pushKeychain.store(PushRecord(origin: StubServer.origin, userID: StubServer.id, keys: [key]))
+        return key
+    }
+
+    /// `info` the way the relay delivers it: only `k` and `e`, encrypted for `key`.
+    private func encrypted(_ info: [AnyHashable: Any], key: PushRecord.Key, caller: String? = nil,
+                           aps: [String: Any] = [:]) throws -> [AnyHashable: Any] {
+        var fields = ["v": "1", "sentAt": "1800000000000"]
+        for case let (name as String, value as String) in info { fields[name] = value }
+        fields["caller"] = caller
+        return ["aps": aps, "k": key.id, "e": try PushFixtures.encrypt(fields, key: key)]
+    }
+
+    func testAnEncryptedRingNamesItsCallerAtOnceAndAnEncryptedRingStopEndsIt() async throws {
+        _ = try await signIn()
+        let key = try contentKey()
+        // Only the ring-stop notices the change, not the ring's own checks.
+        calls = makeCalls(ringCheck: .seconds(30))
+        let id = try XCTUnwrap(push(encrypted(ring(), key: key, caller: "Jamie")))
+        XCTAssertEqual(system.callers[id], "Jamie", "Named before any request")
+        XCTAssertNil(system.ended[id])
+        XCTAssertEqual(calls.calls[id]?.phase, .ringing)
+        await eventually("checked with the signed-in session") { system.callers[id] == "Jamie Chen" }
+        XCTAssertEqual(requests("GET /api/messages/\(StubServer.noticeID)/thread"), 1)
+        StubServer.huddle { $0 = .declinedByMe }
+        let stopped = try await calls.ringStop(encrypted(ring("ring-stop"), key: key, aps: ["content-available": 1]))
+        XCTAssertTrue(stopped)
+        XCTAssertEqual(system.ended[id], .declinedElsewhere)
+        XCTAssertNil(calls.calls[id])
+    }
+
+    func testEveryVoIPPushThatDoesntDecryptIsReportedThenEnded() async throws {
+        _ = try await signIn()
+        let key = try contentKey()
+        var tampered = try encrypted(ring(), key: key, caller: "Mallory")
+        tampered["e"] = String((tampered["e"] as? String ?? "").dropLast(4)) + "AAAA"
+        let pushes: [(String, [AnyHashable: Any])] = [
+            ("another key", try encrypted(ring(), key: .random(), caller: "Mallory")),
+            ("tampered", tampered),
+            ("another user", try encrypted(ring(user: UUID().uuidString), key: key, caller: "Mallory")),
+            ("another server", try encrypted(ring(server: "https://other.example.invalid"), key: key, caller: "Mallory")),
+            ("no payload", ["aps": [String: String](), "k": key.id]),
+            ("no key ID", ["aps": [String: String](), "e": "AAAA"])
+        ]
+        for (reason, info) in pushes {
+            let id = try XCTUnwrap(push(info), reason)
+            XCTAssertEqual(system.callers[id], Ringing.unknownCaller, reason)
+            XCTAssertEqual(system.ended[id], .failed, "\(reason): ended at once")
+        }
+        try pushKeychain.clear()
+        let unkeyed = try XCTUnwrap(push(encrypted(ring(), key: key, caller: "Jamie")))
+        XCTAssertEqual(system.ended[unkeyed], .failed, "No content key on this phone")
+        XCTAssertEqual(system.incoming.count, pushes.count + 1)
+        XCTAssertTrue(calls.calls.isEmpty)
+        XCTAssertEqual(requests("GET /api/messages/\(StubServer.noticeID)/thread"), 0, "Nothing reaches the server")
+        let stopped = try await calls.ringStop(encrypted(ring("ring-stop"), key: key))
+        XCTAssertFalse(stopped)
+    }
+
+    func testCallerNamesFromThePayload() {
+        XCTAssertEqual(Ringing.caller(named: "Huddle with Alice, Carol"), "Huddle with Alice, Carol")
+        XCTAssertEqual(Ringing.caller(named: "  Alice \n"), "Alice")
+        XCTAssertEqual(Ringing.caller(named: " "), Ringing.unknownCaller)
+        XCTAssertEqual(Ringing.caller(named: nil), Ringing.unknownCaller, "Servers before 0.5.0")
+        XCTAssertEqual(Ringing.caller(named: 7), Ringing.unknownCaller)
+        XCTAssertEqual(Ringing.caller(named: String(repeating: "a", count: 500)).count, 200)
+    }
+
     // MARK: Registration and storage
 
     func testVoIPTokenReachesOnlyServersThatRing() async throws {
@@ -387,6 +464,8 @@ final class CallTests: XCTestCase {
         XCTAssertNil(space.voipToken)
 
         await account.logout(switchServer: false)
+        // A server before 0.5.0 with its own APNs key, which rings phones.
+        StubServer.ios { $0 = true }
         StubServer.rings { $0 = true }
         StubServer.deviceBodies { $0 = [] }
         await account.connect(StubServer.origin)
@@ -410,12 +489,14 @@ final class CallTests: XCTestCase {
                        "Deleting never sends the VoIP token")
         XCTAssertNil(try keychain.read()?.pushToken)
         XCTAssertNil(try keychain.read()?.voipToken)
-        XCTAssertEqual(API.device(push, voipToken: nil), ["platform": "ios", "token": push])
+        XCTAssertEqual(try JSONSerialization.jsonObject(with: JSONEncoder().encode(PushDevice.direct(token: push, voip: nil, key: nil)))
+                        as? [String: String], ["platform": "ios", "token": push])
+        XCTAssertNil(try pushKeychain.read(), "Plaintext servers need no content key")
     }
 
     func testRestoreWaitsForTheSameSessionWhenARingStartsTheApp() async throws {
         _ = try await signIn()
-        let restarted = Account(keychain: keychain) { server in
+        let restarted = Account(keychain: keychain, pushKeychain: pushKeychain) { server in
             let configuration = URLSessionConfiguration.ephemeral
             configuration.protocolClasses = [StubServer.self]
             return Transport(server, configuration: configuration)

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- The app's own group comes first: it stays the default for the session, which builds before
+         the Notification Service Extension kept there. Only the push record goes in the shared group.
+         Keep in step with OmnichatPush.entitlements. -->
+    <key>keychain-access-groups</key>
+    <array>
+        <string>$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+        <string>$(OMNICHAT_KEYCHAIN_GROUP)</string>
+    </array>
+</dict>
+</plist>

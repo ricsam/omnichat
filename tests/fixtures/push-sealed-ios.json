@@ -1,0 +1,42 @@
+{
+  "registrations": [
+    {
+      "claims": {
+        "v": 1,
+        "app": "io.github.ricsam.omnichat",
+        "platform": "ios",
+        "environment": "production",
+        "token": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+        "voipToken": "d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4",
+        "server": "HTEhPRIWu906VG-opuCEkk1C_paRwt0rZS2qhcz0Klw",
+        "iat": 1765800000
+      },
+      "sealed": "test.BBfejkeGuIH6XymxU2tFJc1CxxKS6tDM0xHy8GJv_Z_JMKHCxpUDmVWVmOYGerKyZD80nX0sSfLWSKkBrMlMh3H_MZ1lUt8GHQ6zEdztqS36-TKQP_nbMffeJ5ALhEUnorllKg51fcWs2JsgX5EimgrMMmj8bO3SxD4sNT1vN8bBitNozMbOzATNl80_dBD0ggWSMR6mUZBo8ot9tOZQ9mz9IPozuQeS-0f7qK_dtopFIYJfq-tBqxEU1NXMIGlyW1z3wuHf4c9wB1YsiSncEi9eJ5peLn3Bqu-e1wLZ5mm0GXhx3rpa3WA2otJOw_r29zeCzb0KYzEYMBlUZcvu9C_t2SDSQiNQ8zNOvNnyDowOrj4BzPdpDT6n9d5Nbrf5Ldpd6awvCWWhnwCeqw8ERt9lsd4uthkSZJPHphXq6pj7l8gt4bXViQn6erTfpAkJIdoTdftZJ50ISsFKMmxaaoyy28T1ThsgdmAXsi6iyyO1bS4alS65KMS_YVBqqpRbCRiyHpcj0Ks"
+    },
+    {
+      "claims": {
+        "v": 1,
+        "app": "io.github.ricsam.omnichat",
+        "platform": "ios",
+        "environment": "production",
+        "token": "e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5",
+        "server": "HTEhPRIWu906VG-opuCEkk1C_paRwt0rZS2qhcz0Klw",
+        "iat": 1765800000
+      },
+      "sealed": "test.BHDDuk-ENsL8J0U9eZqlR6AWq_L2bOzcANdnzfR7fPXLqOFumw86_56lSa04sFvqMsqG86hyDd_SSx5_HvG39vdAZiN5g5k3FXndMVbvstWjnlQPS1COF1T3Ny_gZN3kLRuVz8RL3qUgqS8fvQhziZs73RTKxZzzNQ7JJ_bJPK6w1FS1llujjPpJ0iQjtlQUDdKHZ0aplUxBy0gmd8YPZyQOs3Wi0oKM3JpaM237bo7qlJR1_lyAVJLRl9fKX8AmJUj2eE5jz2Td1KnXAu64KPi_04pZo5-XYKWTcxS9iVBOJDB96yOJLNLf4EOs2fmvkePBsr_elGERjCmJFcN99PZ5KZqMQk1wa-42Xo0WKTG0_2j_ZGsOUiQZNTft16EywZcpC2eqiFsUC5vVxxLxQ3KxpFalVp7HDQ"
+    },
+    {
+      "claims": {
+        "v": 1,
+        "app": "org.omnichat.ios",
+        "platform": "ios",
+        "environment": "sandbox",
+        "token": "f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6f6",
+        "voipToken": "0707070707070707070707070707070707070707070707070707070707070707",
+        "server": "HTEhPRIWu906VG-opuCEkk1C_paRwt0rZS2qhcz0Klw",
+        "iat": 1765800000
+      },
+      "sealed": "test.BM0typonh2ZLSdFW7vDXQR3O7KlCGStt7nBjrL2ZllJFIR03248x0fVVQ46hZm45pfq1Z73mSNyBasYymtpGznxj5zOtBymvLnyiY8q4K1lucNj0tQRt23L6he8uwpp2xfvlSKF0cVw7hCPyXHtZvGSgifG8TYxWcUpy9zpxhYHuyEXV70uNb_hrtaYAsRHqojmYqkAadngEDERNb_Exqa18WqhsAb7lf-9h5QQap1Qwd6Ei1_Osz9YEBaFGx2lUJA12JbvxfQaNB-JT3Bo966RXW9A8MX5w0oTDcIR1glgnxJJBNLfpsm2NqWfhtVe4rAd_NrT5cRa6tGyJtPZ-ONQJQFM7Uoq-DablQXhMfsWbjn1-_aFrJm10SznOZY6NJGk7SRN87r_OuxLZ6XFVJxg-n8jOQy22j3WYZ7NRqfa_yseIn-6VrW8zJ86VS7Y4q_1-K7y8RIRYi2l7kJE_qzHNZdg2st2T8v_FsF2N41YHfzDNeQb8MP2yFcxc47iojJl0HrT1WUXcArsYYz3saM_jUQbjmh7pWa_A00cdOc5FSxlndcFmxVRbFDASUjmy381I0lQYYc5r_NaQTzyBAt2BAAIrh-bzQKHCWk2ZnqL4jbEVI7qGmw26cGB-EcTd9oLqCvK6Sf1uej1k7-wtc6NmugNnAnufAbqJDICo5sdGDNY0"
+    }
+  ]
+}
