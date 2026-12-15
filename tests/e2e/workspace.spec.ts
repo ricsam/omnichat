@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Cookie, type Page } from "@playwright/test";
 const admin = {
   email: "admin@example.test",
   password: "test-admin-password-omnichat",
@@ -7,14 +7,25 @@ const member = {
   email: "jamie@example.test",
   password: "test-member-password-omnichat",
 };
+// The server allows ten sign-ins per account in five minutes, fewer than this
+// file's tests need: sign each account in through the form once per run, then
+// reuse its session.
+const sessions = new Map<string, Cookie[]>();
 async function login(page: Page, account = admin) {
-  await page.goto("/");
-  await page.getByLabel("Email address").fill(account.email);
-  await page.getByLabel("Password", { exact: true }).fill(account.password);
-  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  const session = sessions.get(account.email);
+  if (session) {
+    await page.context().addCookies(session);
+    await page.goto("/");
+  } else {
+    await page.goto("/");
+    await page.getByLabel("Email address").fill(account.email);
+    await page.getByLabel("Password", { exact: true }).fill(account.password);
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  }
   await expect(
     page.getByRole("button", { name: "Create channel", exact: true }),
   ).toBeVisible();
+  if (!session) sessions.set(account.email, await page.context().cookies());
 }
 
 test("real browser collaboration, Markdown, files, administration and mobile", async ({
@@ -481,6 +492,116 @@ test("pasted and dropped images and files attach to the message", async ({
   expect(errors).toEqual([]);
 });
 
+test("threads and details open beside the conversation, resizable and without blocking it", async ({
+  page,
+}, info) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await page.setViewportSize({ width: 1280, height: 760 });
+  await login(page);
+  await createChannel(page, "side-by-side");
+  const headers = { Origin: new URL(page.url()).origin };
+  const roomId = page.url().match(/\/channels\/([0-9a-f-]{36})/)![1];
+  const post = async (data: object) =>
+    (
+      await (
+        await page.request.post(`/api/conversations/${roomId}/messages`, {
+          headers,
+          data,
+        })
+      ).json()
+    ).message;
+  const root = await post({ markdown: "Which launch date works?" });
+  await post({ markdown: "Tuesday", replyToId: root.id, threadOnly: true });
+  const conversation = page.getByRole("main");
+  const message = conversation
+    .getByTestId("message")
+    .filter({ hasText: "Which launch date" });
+  const details = page.getByRole("complementary", { name: "Channel details" });
+  const thread = page.getByRole("complementary", { name: "Thread" });
+  const reply = thread.getByRole("textbox", { name: "Message", exact: true });
+  // Wide screens show a channel's details beside it; a thread takes its place.
+  await expect(details).toBeVisible();
+  await message.hover();
+  const open = message.getByRole("button", { name: "Open thread" });
+  await open.click();
+  await expect(thread).toContainText("Tuesday");
+  await expect(details).toHaveCount(0);
+  await expect(page.locator("dialog[open]")).toHaveCount(0);
+  // Opening a thread is for replying: its reply box takes the focus.
+  await expect(reply).toBeFocused();
+  // The conversation beside it stays usable.
+  const composer = conversation.getByRole("textbox", {
+    name: "Message",
+    exact: true,
+  });
+  await composer.click();
+  await page.keyboard.type("Side by side");
+  await expect(composer).toHaveText("Side by side");
+  await composer.press("ControlOrMeta+Enter");
+  await expect(conversation.getByTestId("message").last()).toContainText(
+    "Side by side",
+  );
+  await expect(thread).toBeVisible();
+  const box = async () => (await thread.boundingBox())!;
+  const before = await box();
+  expect(Math.round(before.x + before.width)).toBe(1280);
+  expect(Math.round(before.width)).toBe(440);
+  // Drag its edge to resize it.
+  const handle = thread.getByRole("separator", {
+    name: "Resize thread panel",
+  });
+  const grip = (await handle.boundingBox())!;
+  await page.mouse.move(grip.x + grip.width / 2, grip.y + 300);
+  await page.mouse.down();
+  await page.mouse.move(grip.x + grip.width / 2 - 120, grip.y + 320, {
+    steps: 6,
+  });
+  await page.mouse.up();
+  await expect.poll(async () => Math.round((await box()).width)).toBe(560);
+  await expect(handle).toHaveAttribute("aria-valuenow", "560");
+  // The arrow keys resize it too, within what leaves the conversation room.
+  await handle.focus();
+  await handle.press("ArrowRight");
+  await expect.poll(async () => Math.round((await box()).width)).toBe(536);
+  await handle.press("End");
+  await expect
+    .poll(async () => Math.round((await box()).width))
+    .toBe(1280 - 264 - 420);
+  await handle.press("Home");
+  await expect.poll(async () => Math.round((await box()).width)).toBe(300);
+  await handle.press("Shift+ArrowLeft");
+  await expect.poll(async () => Math.round((await box()).width)).toBe(396);
+  await page.screenshot({ path: info.outputPath("thread-panel.png") });
+  // Each panel remembers its own width.
+  await page.reload();
+  await expect(thread).toContainText("Tuesday");
+  await expect.poll(async () => Math.round((await box()).width)).toBe(396);
+  await handle.dblclick();
+  await expect.poll(async () => Math.round((await box()).width)).toBe(440);
+  await handle.press("Escape");
+  await expect(thread).toHaveCount(0);
+  // Escape closes the thread and hands the focus back to what opened it.
+  await message.hover();
+  await open.click();
+  await expect(reply).toBeFocused();
+  await reply.press("Escape");
+  await expect(thread).toHaveCount(0);
+  await expect(open).toBeFocused();
+  await expect(details).toBeVisible();
+  expect(Math.round((await details.boundingBox())!.width)).toBe(300);
+  // On a phone, a thread is a sheet over the conversation.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await message.getByRole("button", { name: "1 reply" }).click();
+  const sheet = page.getByRole("dialog", { name: "Thread" });
+  await expect(sheet).toContainText("Tuesday");
+  expect((await sheet.boundingBox())!.width).toBe(390);
+  await expect(sheet.getByRole("separator")).toHaveCount(0);
+  await sheet.getByRole("button", { name: "Close thread" }).click();
+  await expect(sheet).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 async function createChannel(page: Page, name: string) {
   await page
     .getByRole("button", { name: "Create channel", exact: true })
@@ -829,7 +950,10 @@ test("workspace activity, drafts, threads, private saves and shared pins", async
   );
   await original.hover();
   await original.getByRole("button", { name: "Open thread" }).click();
-  const thread = page.getByRole("dialog", { name: "Thread", exact: true });
+  const thread = page.getByRole("complementary", {
+    name: "Thread",
+    exact: true,
+  });
   const response = thread.getByRole("textbox", {
     name: "Message",
     exact: true,
@@ -1118,7 +1242,10 @@ test("thread-only replies skip unread counts, and a deleted root's earliest repl
   const { conversation } = await dm.json();
   const topic = await post(conversation.id, { markdown: "A direct question" });
   await page.goto(`/dm/${conversation.id}/threads/${topic.id}`);
-  const thread = page.getByRole("dialog", { name: "Thread", exact: true });
+  const thread = page.getByRole("complementary", {
+    name: "Thread",
+    exact: true,
+  });
   await expect(
     thread.getByRole("checkbox", { name: "Also send as direct message" }),
   ).not.toBeChecked();

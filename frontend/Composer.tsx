@@ -94,6 +94,8 @@ interface ComposerProps {
   members?: User[];
   draftKey?: string;
   onTyping?: (typing: boolean) => void;
+  // Put the caret at the end of the draft when the composer appears.
+  autoFocus?: boolean;
 }
 const SYNC_TAG = "composer-sync";
 const theme = {
@@ -159,6 +161,7 @@ function ComposerEditor({
   members,
   initialDraft,
   onTyping,
+  autoFocus = false,
 }: ComposerProps & { initialDraft: Draft }) {
   const [editor] = useLexicalComposerContext();
   const [{ mode, markdown }, setDraft] = useState(initialDraft);
@@ -198,6 +201,23 @@ function ComposerEditor({
   useEffect(() => {
     editor.setEditable(!locked && mode === "rich");
   }, [editor, locked, mode]);
+  useEffect(() => {
+    if (!autoFocus) return;
+    // Don't take the caret from a field the person has moved to meanwhile.
+    const active = document.activeElement;
+    if (
+      active instanceof HTMLElement &&
+      (active.isContentEditable || active.matches("input, textarea, select"))
+    )
+      return;
+    const field = rawInput.current;
+    if (!field) editor.focus(undefined, { defaultSelection: "rootEnd" });
+    else {
+      field.focus();
+      field.setSelectionRange(field.value.length, field.value.length);
+    }
+    // Only when the composer appears, not whenever its mode changes.
+  }, [editor]);
 
   function persist(draft: Draft) {
     setDraft(draft);

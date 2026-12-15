@@ -238,6 +238,27 @@ button.workspace-name:hover svg {
   min-width: 0;
   min-height: 0;
 }
+.chat-main {
+  container: conversation / inline-size;
+}
+/* A panel beside the conversation can leave its header little room: keep
+   the title readable. The members are in the details too. */
+@media (min-width: 801px) {
+  @container conversation (max-width: 500px) {
+    .chat-header {
+      gap: 10px;
+      padding-right: 14px;
+    }
+    .chat-header :is(.participants, .top-separator),
+    .huddle-button span {
+      display: none;
+    }
+    .huddle-button {
+      width: 38px;
+      padding: 0;
+    }
+  }
+}
 .chat-header {
   display: flex;
   align-items: center;
@@ -398,13 +419,14 @@ button.workspace-name:hover svg {
   flex: 1;
   min-height: 0;
 }
+.details-panel {
+  --panel-width: var(--oc-details);
+}
 .details {
-  flex: none;
-  width: var(--oc-details);
+  flex: 1;
   min-height: 0;
   overflow: auto;
-  border-left: var(--border);
-  padding: 23px 24px 12px;
+  padding: 0 24px 12px;
 }
 .detail-top,
 .visibility,
@@ -412,6 +434,17 @@ button.workspace-name:hover svg {
 .details summary {
   display: flex;
   align-items: center;
+}
+/* Lines up with the conversation's header beside it. */
+.detail-top {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  min-height: var(--oc-header);
+  margin: 0 -24px;
+  padding: 0 24px;
+  border-bottom: var(--border);
+  background: var(--oc-canvas);
 }
 .detail-top h2 {
   color: var(--oc-ink);

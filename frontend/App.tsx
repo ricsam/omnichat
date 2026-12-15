@@ -233,10 +233,14 @@ function Workspace({
   }, []);
   const timeline = useTimeline(
     selection,
+    // Beside the conversation, a thread or the details leave it in view.
     mobileOpen ||
-      !["room", "home", "message", ...(wide ? ["details"] : [])].includes(
-        dialog ?? "",
-      ),
+      ![
+        "room",
+        "home",
+        "message",
+        ...(mobile ? [] : ["details", "thread"]),
+      ].includes(dialog ?? ""),
     refreshInbox,
     setError,
     route.messageId,
@@ -391,8 +395,12 @@ function Workspace({
   function failed(e: unknown) {
     setError(errorMessage(e));
   }
+  // A thread or the details open in a panel beside the conversation, one at a
+  // time. Wide screens show a channel's details unless they were closed.
+  const threadOpen = !!(route.threadId && selection);
   const panelOpen =
     !!selection?.joined &&
+    !threadOpen &&
     (dialog === "details" ||
       (wide && selection.kind === "channel" && !route.detailsHidden));
   return (
@@ -705,41 +713,9 @@ function Workspace({
               </>
             )}
           </div>
-          {selection && panelOpen && (
-            <Details
-              key={selection.id}
-              conversation={selection}
-              people={people}
-              self={user}
-              messages={visibleMessages}
-              online={online}
-              onPins={() => route.open("pins", dialog === "details" && !wide)}
-              onMute={() =>
-                void api(
-                  `/conversations/${selection.id}/mute`,
-                  json("PUT", { muted: !selection.muted }),
-                )
-                  .then(loadConversations)
-                  .catch(failed)
-              }
-              sheet={!wide}
-              onClose={() => route.setDetails(false)}
-            />
-          )}
         </div>
       </main>
-      {(dialog === "pins" || dialog === "search" || dialog === "saved") && (
-        <Library
-          mode={dialog}
-          conversations={conversations}
-          conversationId={selection?.id}
-          people={people}
-          user={user}
-          onClose={() => route.close()}
-          onJump={route.openMessage}
-        />
-      )}
-      {route.threadId && selection && (
+      {route.threadId && selection ? (
         <Thread
           key={route.threadId}
           conversationId={selection.id}
@@ -757,6 +733,40 @@ function Workspace({
           onSave={activity.toggleSave}
           onPin={togglePin}
           onTyping={onTyping}
+        />
+      ) : (
+        selection &&
+        panelOpen && (
+          <Details
+            key={selection.id}
+            conversation={selection}
+            people={people}
+            self={user}
+            messages={visibleMessages}
+            online={online}
+            // On a phone the details are a sheet the pins replace.
+            onPins={() => route.open("pins", dialog === "details" && mobile)}
+            onMute={() =>
+              void api(
+                `/conversations/${selection.id}/mute`,
+                json("PUT", { muted: !selection.muted }),
+              )
+                .then(loadConversations)
+                .catch(failed)
+            }
+            onClose={() => route.setDetails(false)}
+          />
+        )
+      )}
+      {(dialog === "pins" || dialog === "search" || dialog === "saved") && (
+        <Library
+          mode={dialog}
+          conversations={conversations}
+          conversationId={selection?.id}
+          people={people}
+          user={user}
+          onClose={() => route.close()}
+          onJump={route.openMessage}
         />
       )}
       {(dialog === "channel" || dialog === "dm") && (

@@ -8,9 +8,10 @@ import {
   X,
 } from "lucide-react";
 import type { Conversation, Message, User } from "../shared/types";
-import { Avatar, Dialog, Modal } from "./ui";
+import { Avatar, Modal } from "./ui";
 import { FileCard } from "./Attachments";
 import type { People } from "./Navigation";
+import SidePanel from "./SidePanel";
 
 type MembersProps = {
   conversation: Conversation;
@@ -73,14 +74,12 @@ export function MembersDialog({
 }
 export function Details({
   messages,
-  sheet,
   onPins,
   onMute,
   onClose,
   ...props
 }: MembersProps & {
   messages: Message[];
-  sheet: boolean;
   onPins: () => void;
   onMute: () => void;
   onClose: () => void;
@@ -99,68 +98,70 @@ export function Details({
       })),
     )
     .slice(0, 6);
-  const content = (
-    <aside className="details" aria-label={title}>
-      <div className="detail-top">
-        <h2>{title}</h2>
-        <button
-          className="icon-button"
-          aria-label="Close details"
-          onClick={onClose}
-        >
-          <X size={18} />
-        </button>
-      </div>
-      <div className="about">
-        <h3>About</h3>
-        {c.description && <p>{c.description}</p>}
-        <div className="visibility">
-          {c.private ? <LockKeyhole size={15} /> : <Globe size={15} />}
-          {c.kind === "dm"
-            ? "Private conversation"
-            : c.private
-              ? "Private channel"
-              : "Public channel"}
-        </div>
-        <div className="detail-controls">
-          <button onClick={onPins}>
-            <Pin size={16} />
-            Pinned messages
-          </button>
-          <button onClick={onMute} aria-pressed={c.muted}>
-            {c.muted ? <Bell size={16} /> : <BellOff size={16} />}
-            {c.muted ? "Unmute" : "Mute"}{" "}
-            {c.kind === "dm" ? "conversation" : "channel"}
+  return (
+    <SidePanel
+      label={title}
+      name="details"
+      userId={props.self.id}
+      className="details-panel"
+      sheetClassName="drawer detail-drawer"
+      onClose={onClose}
+    >
+      <div className="details">
+        <div className="detail-top">
+          <h2>{title}</h2>
+          <button
+            className="icon-button"
+            aria-label="Close details"
+            onClick={onClose}
+          >
+            <X size={18} />
           </button>
         </div>
+        <div className="about">
+          <h3>About</h3>
+          {c.description && <p>{c.description}</p>}
+          <div className="visibility">
+            {c.private ? <LockKeyhole size={15} /> : <Globe size={15} />}
+            {c.kind === "dm"
+              ? "Private conversation"
+              : c.private
+                ? "Private channel"
+                : "Public channel"}
+          </div>
+          <div className="detail-controls">
+            <button onClick={onPins}>
+              <Pin size={16} />
+              Pinned messages
+            </button>
+            <button onClick={onMute} aria-pressed={c.muted}>
+              {c.muted ? <Bell size={16} /> : <BellOff size={16} />}
+              {c.muted ? "Unmute" : "Mute"}{" "}
+              {c.kind === "dm" ? "conversation" : "channel"}
+            </button>
+          </div>
+        </div>
+        <details open>
+          <summary>
+            Members <span>{c.memberIds.length}</span>
+            <ChevronDown size={16} />
+          </summary>
+          <Members {...props} />
+        </details>
+        <details open>
+          <summary title="From loaded messages">
+            Recent files
+            <ChevronDown size={16} />
+          </summary>
+          {recent.length ? (
+            recent.map(({ file, by }) => (
+              <FileCard key={file.id} file={file} by={by} />
+            ))
+          ) : (
+            <p className="muted">No files in the loaded messages.</p>
+          )}
+        </details>
       </div>
-      <details open>
-        <summary>
-          Members <span>{c.memberIds.length}</span>
-          <ChevronDown size={16} />
-        </summary>
-        <Members {...props} />
-      </details>
-      <details open>
-        <summary title="From loaded messages">
-          Recent files
-          <ChevronDown size={16} />
-        </summary>
-        {recent.length ? (
-          recent.map(({ file, by }) => (
-            <FileCard key={file.id} file={file} by={by} />
-          ))
-        ) : (
-          <p className="muted">No files in the loaded messages.</p>
-        )}
-      </details>
-    </aside>
-  );
-  return sheet ? (
-    <Dialog label={title} className="drawer detail-drawer" onClose={onClose}>
-      {content}
-    </Dialog>
-  ) : (
-    content
+    </SidePanel>
   );
 }
