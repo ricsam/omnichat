@@ -197,13 +197,14 @@ class Api(
         return page
     }
 
-    // `threadOnly` keeps a reply in its thread. Servers before 0.3.0 reject the field, and its
-    // absence means the same to every server, so it is sent only when true.
-    suspend fun send(room: String, text: String, reply: String?, threadOnly: Boolean = false): Message {
-        require(!threadOnly || reply != null)
+    // A message in the conversation, or with `root` a reply in that message's thread: replying
+    // happens in threads. `threadOnly` keeps a reply in its thread. Servers before 0.3.0 reject
+    // the field, and its absence means the same to every server, so it is sent only when true.
+    suspend fun send(room: String, text: String, root: String? = null, threadOnly: Boolean = false): Message {
+        require(!threadOnly || root != null)
         val payload = request("conversations/${id(room)}/messages", "POST", buildJsonObject {
             put("markdown", text)
-            reply?.let { put("replyToId", id(it)) }
+            root?.let { put("replyToId", id(it)) }
             if (threadOnly) put("threadOnly", true)
         })
         return decode<Post>(payload).message.also { require(it.conversationId == room && validId(it.id)) }

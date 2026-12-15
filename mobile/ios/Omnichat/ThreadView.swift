@@ -18,7 +18,6 @@ struct ThreadView: View {
     /// The server rejected a thread-only reply: it shows every reply in the conversation.
     @State private var legacyNote = false
     @State private var revision = 0
-    @FocusState private var typing: Bool
 
     init(space: Workspace, route: ThreadRoute) {
         self.space = space
@@ -159,7 +158,7 @@ struct ThreadView: View {
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal)
             }
             ComposerField(draft: Binding(get: { draft }, set: { draft = $0 }), placeholder: "Reply",
-                          sending: sending, typing: $typing) { Task { await send() } }
+                          sending: sending) { Task { await send() } }
             if !space.legacyThreads {
                 Toggle(room.isDM ? "Also send as direct message" : "Also send to #\(room.name)", isOn: $alsoSend)
                     .font(.subheadline).tint(.iris)
@@ -227,7 +226,6 @@ struct ThreadView: View {
             legacyNote = false
             alsoSend = false
             if draft.text == outgoing.text { draft.text = "" }
-            if draft.reply?.id == outgoing.reply?.id { draft.reply = nil }
             log.add(message)
             position.scrollTo(edge: .bottom)
             await load(log.poll)
@@ -236,7 +234,6 @@ struct ThreadView: View {
 
     private func handle(_ action: MessageAction, on message: Message) {
         switch action {
-        case .reply: draft.reply = message; typing = true
         case .thread: break
         case .jump(let id):
             // A quote inside a thread is always of an earlier message in it.
