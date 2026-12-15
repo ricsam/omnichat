@@ -4,7 +4,13 @@ import UserNotifications
 @MainActor @Observable
 final class Account {
     private let keychain: Keychain
+    /// The content keys and signed-in account the Notification Service Extension reads.
+    nonisolated let pushKeychain: PushKeychain
+    /// This build's bundle ID, APNs environment and compiled-in relay.
+    let pushApp: PushApp
     private let makeTransport: (Server) -> Transport
+    /// The time push registrations and content keys go by. Tests replace it.
+    @ObservationIgnored var now: () -> Date = Date.init
     private(set) var workspace: Workspace?
     private(set) var transport: Transport?
     private(set) var config: PublicConfig?
@@ -23,8 +29,11 @@ final class Account {
     /// The current PushKit token, registered as `voipToken` on servers that ring phones.
     @ObservationIgnored private(set) var voipToken: String?
 
-    init(keychain: Keychain = Keychain(), makeTransport: @escaping (Server) -> Transport = { Transport($0) }) {
+    init(keychain: Keychain = Keychain(), pushKeychain: PushKeychain = PushKeychain(), pushApp: PushApp = .current,
+         makeTransport: @escaping (Server) -> Transport = { Transport($0) }) {
         self.keychain = keychain
+        self.pushKeychain = pushKeychain
+        self.pushApp = pushApp
         self.makeTransport = makeTransport
     }
 
@@ -139,7 +148,8 @@ final class Account {
         ringRegistration?(session.pushToken != nil && config.push?.rings == true)
         if session.pushToken != nil {
             if let tap = pendingTap, tap.matches(session) { space.pendingTap = tap }
-            if config.push?.ios == true { Task { await register(space, requestPermission: false) } }
+            // At launch: register again with a fresh `iat` and whatever token iOS has now.
+            if pushMode(config) != .none { Task { await register(space, requestPermission: false) } }
         }
         #endif
         pendingTap = nil
@@ -164,6 +174,8 @@ final class Account {
         reset()
         do {
             try keychain.clear()
+            // The server dropped the registration with the session; its content keys go too.
+            try? pushKeychain.clear()
             error = ChatError.expired.localizedDescription
         } catch {
             restoring = true
@@ -181,6 +193,7 @@ final class Account {
         if let workspace {
             stored = workspace.api.session
             stored?.pushToken = workspace.pushToken
+            stored?.pushRegistration = workspace.pushRegistration
         }
         do { try keychain.clear() }
         catch {
@@ -188,6 +201,8 @@ final class Account {
             self.error = error.localizedDescription
             return
         }
+        // Sign-out deletes every content key.
+        try? pushKeychain.clear()
         reset()
         if switchServer {
             config = nil
@@ -195,7 +210,9 @@ final class Account {
         }
         guard let stored, let server = try? Server(stored.origin) else { return }
         let api = API(transport: makeTransport(server), session: stored)
-        if let token = stored.pushToken { try? await api.push(token, enabled: false) }
+        if let token = stored.pushToken {
+            try? await api.unregisterPush(token, via: stored.pushRegistration?.via)
+        }
         do { try await api.logout() }
         catch ChatError.expired { return }
         catch { self.error = "Signed out on this device. Could not confirm revocation on the server." }
@@ -218,8 +235,19 @@ final class Account {
         #endif
     }
 
+    // MARK: Push
+
+    /// How `config`'s server can send push to this build (docs/push-protocol.md).
+    func pushMode(_ config: PublicConfig) -> PushMode { PushMode(config.push, app: pushApp) }
+
+    /// A push's fields: decrypted with this device's content keys, or as an older server sent them.
+    /// Nil when an encrypted push doesn't decrypt for the signed-in account.
+    func pushContent(_ info: [AnyHashable: Any]) -> [AnyHashable: Any]? {
+        PushContent.content(of: info, record: { try? pushKeychain.read() }, now: now())
+    }
+
     func register(_ space: Workspace, requestPermission: Bool) async {
-        guard workspace === space, !registering, space.config.push?.ios == true else { return }
+        guard workspace === space, !registering, pushMode(space.config) != .none else { return }
         registering = true
         do {
             let center = UNUserNotificationCenter.current()
@@ -242,7 +270,7 @@ final class Account {
     }
 
     /// The VoIP token to register next to `token`: only for servers that ring phones.
-    private func ringToken(for space: Workspace) -> String? {
+    func ringToken(for space: Workspace) -> String? {
         space.config.push?.rings == true ? voipToken ?? space.voipToken : nil
     }
 
@@ -252,17 +280,7 @@ final class Account {
         defer { if workspace === space { registering = false } }
         do {
             guard let token else { throw ChatError.notifications }
-            let voip = ringToken(for: space)
-            try await space.api.push(token, voipToken: voip, enabled: true)
-            guard workspace === space else {
-                try? await space.api.push(token, enabled: false)
-                return
-            }
-            do { try remember(space, push: token, voip: voip) }
-            catch {
-                try? await space.api.push(token, enabled: false)
-                throw error
-            }
+            try await submit(space, push: token, voip: ringToken(for: space))
         } catch { space.notice = error.localizedDescription }
     }
 
@@ -272,13 +290,119 @@ final class Account {
         voipToken = token
         guard let space = workspace, !registering, let push = space.pushToken,
               space.config.push?.rings == true, space.voipToken != token else { return }
-        do {
-            try await space.api.push(push, voipToken: token, enabled: true)
-            guard workspace === space, space.pushToken == push else { return }
-            try remember(space, push: push, voip: token)
-        } catch {
-            // Registering again on the next start or opt-in retries it.
+        registering = true
+        defer { if workspace === space { registering = false } }
+        // Registering again on the next start or opt-in retries a failure.
+        try? await submit(space, push: push, voip: token)
+    }
+
+    /// The app returned to the foreground. With push on, the server's settings are fetched again: a
+    /// registration a day old, or one for another server key or delivery, is registered again.
+    func foreground() async {
+        guard let space = workspace, !restoring, !registering, space.pushToken != nil else { return }
+        guard let config = try? await space.api.transport.configuration(), workspace === space else { return }
+        space.config = config
+        guard pushDue(space) else { return }
+        await refresh(space)
+    }
+
+    /// Whether to register again with a fresh `iat`: when the last registration is a day old, or the
+    /// server now delivers another way or signs with another key.
+    func pushDue(_ space: Workspace) -> Bool {
+        let mode = pushMode(space.config)
+        guard space.pushToken != nil, mode != .none else { return false }
+        guard let last = space.pushRegistration else { return true }
+        return last.via != mode.via || last.serverKey != mode.serverKey
+            || now().timeIntervalSince(last.at) >= PushRegistration.refresh
+    }
+
+    /// Registers the tokens already registered again. A failure is retried on the next launch or
+    /// return to the foreground.
+    func refresh(_ space: Workspace) async {
+        guard workspace === space, !registering, let token = space.pushToken else { return }
+        registering = true
+        defer { if workspace === space { registering = false } }
+        try? await submit(space, push: token, voip: ringToken(for: space))
+    }
+
+    /// Registers this device with the server the way its settings allow (docs/push-protocol.md): raw
+    /// tokens on older servers, tokens with a content key for its own APNs key, or a registration
+    /// sealed for the relay with a content key. Keeps it with the session once the server has it.
+    func submit(_ space: Workspace, push token: String, voip: String?) async throws {
+        let mode = pushMode(space.config)
+        let date = now()
+        let via: PushRegistration.Via, key: PushRecord.Key?, device: PushDevice
+        switch mode {
+        case .relay(let relay, let serverKey):
+            let content = try contentKey(for: space, mode: mode, at: date)
+            let claims = RelayClaims(app: pushApp.bundleID, environment: pushApp.environment, token: token,
+                                     voipToken: voip, server: serverKey, sealed: date)
+            (via, key) = (.relay, content)
+            device = .relay(try relay.seal(JSONEncoder().encode(claims)), token: token, rings: voip != nil, key: content)
+        case .direct:
+            (via, key) = (.direct, try contentKey(for: space, mode: mode, at: date))
+            device = .direct(token: token, voip: voip, key: key)
+        case .legacy:
+            (via, key) = (.legacy, nil)
+            device = .direct(token: token, voip: voip, key: nil)
+        case .none:
+            throw ChatError.notifications
         }
+        try await space.api.update("PUT", "/push/device", device)
+        guard workspace === space else {
+            try? await space.api.unregisterPush(token, via: via)
+            return
+        }
+        do {
+            try remember(space, push: token, voip: voip,
+                         registration: PushRegistration(via: via, at: date, keyID: key?.id, serverKey: mode.serverKey))
+        } catch {
+            try? await space.api.unregisterPush(token, via: via)
+            throw error
+        }
+        if let key {
+            confirm(key, for: space.api.session, at: date)
+        } else {
+            // Plaintext from now on: no content key is needed any more.
+            try? pushKeychain.clear()
+        }
+    }
+
+    /// The content key to register: the one already registered while the registration is refreshed,
+    /// else a new one, stored before the server can encrypt for it. A new opt-in, session or
+    /// upgrade from a build before encrypted push starts over; a new server key keeps the old key
+    /// until the server has the new one.
+    private func contentKey(for space: Workspace, mode: PushMode, at date: Date) throws -> PushRecord.Key {
+        let session = space.api.session
+        let stored: PushRecord?
+        do { stored = try pushKeychain.read() } catch { throw ChatError.keychain }
+        if var record = stored, record.origin == session.origin, record.userID == session.userID,
+           let registered = space.pushRegistration, let current = registered.keyID {
+            if registered.serverKey == mode.serverKey, let key = record.key(current, at: date), key.retired == nil {
+                return key
+            }
+            // An earlier attempt may already have stored the new key.
+            if let pending = record.keys.last(where: { $0.retired == nil && $0.id != current }) { return pending }
+            let key = PushRecord.Key.random()
+            record.keys.append(key)
+            try store(record)
+            return key
+        }
+        let key = PushRecord.Key.random()
+        try store(PushRecord(origin: session.origin, userID: session.userID, keys: [key]))
+        return key
+    }
+
+    private func store(_ record: PushRecord) throws {
+        do { try pushKeychain.store(record) } catch { throw ChatError.keychain }
+    }
+
+    /// The server encrypts for `key` now. The other keys still decrypt for a day; older ones go.
+    private func confirm(_ key: PushRecord.Key, for session: Session, at date: Date) {
+        guard var record = try? pushKeychain.read(), record.origin == session.origin, record.userID == session.userID,
+              record.keys.contains(where: { $0.id == key.id }) else { return }
+        record.confirm(key.id, at: date)
+        try? pushKeychain.store(record)
     }
 
     func disablePush(_ space: Workspace) async {
@@ -286,22 +410,26 @@ final class Account {
         registering = true
         defer { if workspace === space { registering = false } }
         do {
-            try await space.api.push(token, enabled: false)
+            try await space.api.unregisterPush(token, via: space.pushRegistration?.via)
             guard workspace === space else { return }
-            try remember(space, push: nil, voip: nil)
+            try remember(space, push: nil, voip: nil, registration: nil)
+            // Opting out deletes every content key.
+            try? pushKeychain.clear()
             ringRegistration?(false)
             UIApplication.shared.unregisterForRemoteNotifications()
             UNUserNotificationCenter.current().removeAllDeliveredNotifications()
         } catch { space.notice = error.localizedDescription }
     }
 
-    /// Keeps the registered tokens with the session in the Keychain.
-    private func remember(_ space: Workspace, push: String?, voip: String?) throws {
+    /// Keeps the registered tokens, and how they are registered, with the session in the Keychain.
+    private func remember(_ space: Workspace, push: String?, voip: String?, registration: PushRegistration?) throws {
         var record = space.api.session
         record.pushToken = push
         record.voipToken = voip
+        record.pushRegistration = registration
         try keychain.store(record)
         space.pushToken = push
         space.voipToken = voip
+        space.pushRegistration = registration
     }
 }

@@ -88,7 +88,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         Task { await account.registered(nil) }
     }
 
-    /// `ring-stop` arrives as a background notification to the regular token.
+    /// `ring-stop` arrives as a background notification to the regular token, encrypted or (servers
+    /// before 0.5.0) as plaintext.
     func application(_ application: UIApplication,
                      didReceiveRemoteNotification info: [AnyHashable: Any]) async -> UIBackgroundFetchResult {
         #if OMNICHAT_PUSH
@@ -98,12 +99,17 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         #endif
     }
 
+    /// The Notification Service Extension put the decrypted fields in `userInfo`. If it couldn't, for
+    /// example before the phone's first unlock, the app decrypts them here.
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter,
                                             didReceive response: UNNotificationResponse,
                                             withCompletionHandler completion: @escaping () -> Void) {
         defer { completion() }
+        let keys = account.pushKeychain
         guard response.actionIdentifier == UNNotificationDefaultActionIdentifier,
-              let target = NotificationTarget(response.notification.request.content.userInfo) else { return }
+              let content = PushContent.content(of: response.notification.request.content.userInfo,
+                                                record: { try? keys.read() }, now: .now),
+              let target = NotificationTarget(content) else { return }
         Task { @MainActor in self.account.receive(target) }
     }
 }
@@ -120,7 +126,7 @@ extension AppDelegate: @preconcurrency PKPushRegistryDelegate {
         Task { await account.voipTokenChanged(nil) }
     }
 
-    /// Reported to CallKit before this returns, as iOS requires for every VoIP push.
+    /// Reported to CallKit before this returns, as iOS requires for every VoIP push, decrypted or not.
     func pushRegistry(_ registry: PKPushRegistry, didReceiveIncomingPushWith payload: PKPushPayload,
                       for type: PKPushType, completion: @escaping () -> Void) {
         nonisolated(unsafe) let completion = completion

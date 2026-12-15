@@ -61,7 +61,8 @@ final class Workspace: Identifiable {
     let id: UUID
     let api: API
     let me: User
-    let config: PublicConfig
+    /// Fetched at sign-in, and again when the app returns to the foreground with push on.
+    var config: PublicConfig
     var rooms: [Conversation] = []
     var users: [String: User] = [:]
     var saved = Set<String>()
@@ -80,6 +81,8 @@ final class Workspace: Identifiable {
     var pushToken: String?
     /// The PushKit token registered with `pushToken`, on servers that ring phones for huddles.
     var voipToken: String?
+    /// How `pushToken` is registered, and since when.
+    var pushRegistration: PushRegistration?
     var pendingTap: NotificationTarget?
     private var revision = 0
 
@@ -90,6 +93,7 @@ final class Workspace: Identifiable {
         self.config = config
         self.pushToken = api.session.pushToken
         self.voipToken = api.session.voipToken
+        self.pushRegistration = api.session.pushRegistration
     }
 
     func title(_ room: Conversation) -> String {
