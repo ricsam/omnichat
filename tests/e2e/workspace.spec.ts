@@ -181,7 +181,28 @@ test("real browser collaboration, Markdown, files, administration and mobile", a
   await page
     .getByRole("button", { name: "New direct message", exact: true })
     .click();
-  await page.getByRole("dialog").getByRole("checkbox").check();
+  const picker = page.getByRole("dialog", { name: "Start a conversation" });
+  const findPerson = picker.getByRole("searchbox", { name: "Search people" });
+  await expect(findPerson).toBeFocused();
+  await findPerson.fill("nobody here");
+  await expect(picker.getByRole("checkbox")).toHaveCount(0);
+  await expect(picker.getByRole("status")).toHaveText(
+    "No one matches “nobody here”.",
+  );
+  // Escape clears the search before it closes the dialog.
+  await findPerson.press("Escape");
+  await expect(findPerson).toHaveValue("");
+  await expect(picker.getByRole("checkbox")).toHaveCount(1);
+  // Enter picks the best match instead of submitting.
+  await findPerson.fill("CHEN");
+  await findPerson.press("Enter");
+  await expect(findPerson).toHaveValue("");
+  await expect(
+    picker.getByRole("checkbox", { name: /Jamie Chen/ }),
+  ).toBeChecked();
+  await expect(
+    picker.getByRole("list", { name: "Selected people" }),
+  ).toContainText("Jamie Chen");
   await page
     .getByRole("button", { name: "Start conversation", exact: true })
     .click();

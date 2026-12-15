@@ -6,6 +6,7 @@ import type { Conversation, Message, User } from "../shared/types";
 import { api, ApiError, errorMessage } from "./api";
 import { displayName, type People } from "./Navigation";
 import { Avatar, ErrorNotice, Modal } from "./ui";
+import { fold } from "./search";
 import "./library.css";
 
 interface LibraryProps {
@@ -42,12 +43,6 @@ const timestamp = new Intl.DateTimeFormat(undefined, {
   dateStyle: "medium",
   timeStyle: "short",
 });
-
-const fold = (word: string) =>
-  word
-    .normalize("NFD")
-    .replace(/\p{M}+/gu, "")
-    .toLowerCase();
 
 // Keep previews inert, including links, images and GIFs. Show some context
 // around a match even when it's far down a long message.

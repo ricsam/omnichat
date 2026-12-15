@@ -6,7 +6,7 @@
   height: 100dvh;
   overflow: hidden;
 }
-.workspace :is(.nav-scroll, .message-scroll, .details, .member-picker) {
+.workspace :is(.nav-scroll, .message-scroll, .details, .member-options) {
   scrollbar-width: thin;
   scrollbar-color: var(--oc-line) transparent;
   overscroll-behavior: contain;
