@@ -24,7 +24,7 @@ import Settings from "./Settings";
 import { usePreference } from "./usePreference";
 import { useNotificationSounds } from "./sounds";
 import { useWorkspaceRoute } from "./routing";
-import { Link } from "react-router";
+import { Link, useLocation } from "react-router";
 import Navigation, { displayName } from "./Navigation";
 import { Details, MembersDialog } from "./Details";
 import ChatHeader from "./ChatHeader";
@@ -39,7 +39,9 @@ import Admin from "./Admin";
 import IncomingHuddles, { type IncomingCall } from "./IncomingHuddle";
 import { RING_MS, ringsFor } from "./huddle-state";
 import type { MessageEvent } from "./message-state";
+import { huddleWindowTarget } from "./huddle-window";
 const Huddle = lazy(() => import("./Huddle"));
+const HuddleWindow = lazy(() => import("./HuddleWindow"));
 
 const day = (date: string) =>
   new Date(date).toLocaleDateString([], {
@@ -53,6 +55,9 @@ export default function App() {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
   const [startupError, setStartupError] = useState("");
+  // A huddle moved to a window of its own runs just the huddle there.
+  const { pathname, search } = useLocation();
+  const windowed = huddleWindowTarget(pathname, search);
   const loadConfig = useCallback(
     () => api<PublicConfig>("/config").then(setConfig),
     [],
@@ -87,6 +92,25 @@ export default function App() {
       </div>
     );
   if (!user) return <Login config={config!} onLogin={setUser} />;
+  if (windowed)
+    return (
+      <Suspense
+        fallback={
+          <div className="boot-screen">
+            <Brand />
+            <p>Opening the huddle…</p>
+          </div>
+        }
+      >
+        <HuddleWindow
+          config={config!}
+          user={user}
+          conversationId={windowed.conversationId}
+          windowId={windowed.windowId}
+          onLogout={logout}
+        />
+      </Suspense>
+    );
   return (
     <Workspace
       config={config!}
@@ -151,6 +175,18 @@ function Workspace({
   // answered, which connects as soon as its huddle opens.
   const [incoming, setIncoming] = useState<IncomingCall[]>([]);
   const [answered, setAnswered] = useState<{ id: string; at: number }>();
+  // The browser window a huddle moved to, while it is open.
+  const [huddleWindow, setHuddleWindow] = useState<{
+    conversationId: string;
+    window: Window;
+  }>();
+  useEffect(() => {
+    if (!huddleWindow) return;
+    const timer = setInterval(() => {
+      if (huddleWindow.window.closed) setHuddleWindow(undefined);
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [huddleWindow]);
   const resting = !!dndUntil && Date.parse(dndUntil) > Date.now();
   const ringing = useEffectEvent((event: MessageEvent) => {
     if (event.type === "message.deleted") {
@@ -207,9 +243,9 @@ function Workspace({
     if (ringing(event) || event.type !== "message.created") return;
     // The open huddle's chat counts new messages on its Chat button instead.
     if (
-      dialog === "huddle" &&
       event.message.threadOnly &&
-      event.message.conversationId === selectedId
+      ((dialog === "huddle" && event.message.conversationId === selectedId) ||
+        event.message.conversationId === huddleWindow?.conversationId)
     )
       return;
     notify(event.message, event.alertIds);
@@ -333,7 +369,13 @@ function Workspace({
     setMobileOpen(false);
   }
   function openHuddle() {
-    route.open("huddle");
+    // A huddle in its own window: bring that window forward.
+    if (
+      huddleWindow?.conversationId === selectedId &&
+      !huddleWindow.window.closed
+    )
+      huddleWindow.window.focus();
+    else route.open("huddle");
   }
   // Opening a huddle answers it, wherever it was opened from.
   useEffect(() => {
@@ -439,6 +481,7 @@ function Workspace({
           openMembers={() => route.open("members")}
           callsEnabled={config.callsEnabled}
           joinCall={openHuddle}
+          huddleWindow={huddleWindow?.conversationId === selectedId}
           liveHuddle={visibleMessages.some(
             (message) => message.huddleState?.endedAt === null,
           )}
@@ -863,6 +906,13 @@ function Workspace({
               }
               onAutoJoined={() => setAnswered(undefined)}
               onLeave={route.close}
+              onMoved={(moved) => {
+                setHuddleWindow({
+                  conversationId: selection.id,
+                  window: moved,
+                });
+                route.close();
+              }}
             />
           </Suspense>
         </div>
@@ -872,7 +922,7 @@ function Workspace({
         conversations={conversations}
         people={people}
         user={user}
-        silent={!sounds.huddles[0] || dialog === "huddle"}
+        silent={!sounds.huddles[0] || dialog === "huddle" || !!huddleWindow}
         ring={() => sounds.play("huddles")}
         onJoin={answer}
         onDecline={decline}

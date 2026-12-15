@@ -8,7 +8,7 @@ import { join, resolve } from "node:path";
 import { createServer } from "node:net";
 import { createSocket } from "node:dgram";
 import { spawn, execFileSync } from "node:child_process";
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 
 const root = resolve(import.meta.dirname, "../..");
 const directory = await mkdtemp(join(tmpdir(), "omnichat-media-"));
@@ -428,6 +428,134 @@ try {
   await expect
     .poll(async () => (await history()).map((m) => m.replyCount))
     .toEqual([1]);
+
+  // Move to new window. Alice moves with her microphone on, her camera off,
+  // her screen shared and the chat open.
+  await cam.click();
+  const alice = async () => {
+    const everyone = await service.listParticipants(room);
+    const present = everyone.filter((p) => p.identity === ids[0]);
+    return {
+      participants: everyone.length,
+      present: present.length,
+      sid: present[0]?.sid,
+      tracks: present[0]?.tracks
+        .map((t) => `${t.source}:${t.muted ? "muted" : "on"}`)
+        .sort(),
+    };
+  };
+  await expect
+    .poll(async () => (await alice()).tracks?.filter((t) => /^[12]:/.test(t)), {
+      timeout: 10000,
+    })
+    .toEqual(["1:muted", "2:on"]);
+  const before = await alice();
+  // A blocked window leaves the call where it is.
+  const move = pages[0].getByRole("button", {
+    name: "Move to new window",
+    exact: true,
+  });
+  await pages[0].evaluate(() => {
+    window.__open = window.open;
+    window.open = () => null;
+  });
+  await move.click();
+  await expect(pages[0].locator(".huddle-note")).toHaveText(
+    "Your browser blocked the new window. Allow pop-ups for this site, then try again.",
+  );
+  await pages[0].evaluate(() => (window.open = window.__open));
+  expect(await alice()).toEqual(before);
+  const [popup] = await Promise.all([
+    pages[0].waitForEvent("popup"),
+    move.click(),
+  ]);
+  popup.on("pageerror", (e) => errors.push(e.message));
+  await expect(controls(popup)).toBeVisible({ timeout: 30000 });
+  // LiveKit replaced Alice's connection with the new window's, publishing
+  // as before; a shared screen needs a new pick in the new window.
+  await expect
+    .poll(
+      async () => {
+        const now = await alice();
+        return { ...now, sid: now.sid !== before.sid };
+      },
+      { timeout: 20000 },
+    )
+    .toEqual({ participants: 3, present: 1, sid: true, tracks: ["2:on"] });
+  const moved = await alice();
+  await expect(
+    controls(popup).getByRole("button", { name: "Microphone", exact: true }),
+  ).toHaveAttribute("data-lk-enabled", "true");
+  await expect(
+    controls(popup).getByRole("button", { name: "Camera", exact: true }),
+  ).toHaveAttribute("data-lk-enabled", "false");
+  await expect(popup.locator(".huddle-note")).toContainText(
+    "Screen sharing stopped when the huddle moved.",
+  );
+  await expect(popup.locator(".huddle-chat")).toBeVisible();
+  await expect(popup.locator(".huddle-chat")).toContainText(
+    "Notes from the huddle",
+  );
+  await expect(popup).toHaveTitle("Huddle in #media-lab · Omnichat");
+  // The old window closed its huddle quietly, and the huddle kept its notice.
+  await expect(pages[0].locator(".huddle")).toHaveCount(0);
+  await expect(pages[0]).toHaveURL(`${origin}/channels/${conversation.id}`);
+  await expect(pages[0].getByText(/You have left the huddle/)).toHaveCount(0);
+  expect(await history()).toHaveLength(1);
+  for (const page of pages)
+    await expect(page.locator(".huddle-card.live")).toHaveCount(1);
+  // Its Huddle button shows the huddle window instead of a join screen.
+  const show = pages[0].getByRole("button", { name: "Huddle", exact: true });
+  await expect(show).toHaveAttribute("title", "Show the huddle window");
+  await show.click();
+  await expect(pages[0].locator(".huddle")).toHaveCount(0);
+  // The huddle chat goes on in the new window, and the old one doesn't chime.
+  await pages[0].evaluate(() => (window.__tones.length = 0));
+  await controls(pages[1])
+    .getByRole("button", { name: "Chat, 1 new", exact: true })
+    .click();
+  const reply = pages[1]
+    .locator(".huddle-chat")
+    .getByRole("textbox", { name: "Message", exact: true });
+  await reply.fill("Following along in the new window");
+  await reply.press("Control+Enter");
+  await expect(popup.locator(".huddle-chat")).toContainText(
+    "Following along in the new window",
+    { timeout: 10000 },
+  );
+  await pages[0].waitForTimeout(1000);
+  expect(await pages[0].evaluate(() => window.__tones)).toEqual([]);
+  expect(await popup.evaluate(() => window.__tones)).toEqual([]);
+  // A link never joins by itself: the new window's link, opened again by the
+  // same window, finds its handoff used up.
+  const [again] = await Promise.all([
+    pages[0].waitForEvent("popup"),
+    pages[0].evaluate((url) => void window.open(url, "_blank"), popup.url()),
+  ]);
+  again.on("pageerror", (e) => errors.push(e.message));
+  const devicesOff = async (page) => {
+    await expect(
+      page.getByRole("button", { name: "Join huddle", exact: true }),
+    ).toBeEnabled({ timeout: 15000 });
+    for (const name of ["Microphone off", "Camera off"])
+      await expect(
+        page.getByRole("button", { name, exact: true }),
+      ).toHaveAttribute("aria-pressed", "false");
+    await page.waitForTimeout(2000);
+    await expect(controls(page)).toHaveCount(0);
+  };
+  await devicesOff(again);
+  expect(await alice()).toEqual(moved);
+  await expect(controls(popup)).toBeVisible();
+  await again.close();
+  evidence.move = {
+    from: before.tracks,
+    to: moved.tracks,
+    participants: moved.participants,
+  };
+  console.log(
+    "Moved a huddle to a new window: same person, same devices, one notice, no chime.",
+  );
   await pages[2]
     .getByRole("button", { name: "Leave huddle", exact: true })
     .click();
@@ -436,12 +564,25 @@ try {
       timeout: 15000,
     })
     .toBe(2);
+  // A huddle window link with an ID nobody offered shows the join screen with
+  // devices off, and joins nobody.
+  const direct = await contexts[2].newPage();
+  direct.on("pageerror", (e) => errors.push(e.message));
+  await direct.goto(
+    `${origin}/channels/${conversation.id}/huddle?window=${randomUUID()}`,
+  );
+  await devicesOff(direct);
+  await expect(direct).toHaveTitle("Huddle in #media-lab · Omnichat");
+  expect(
+    (await service.listParticipants(room)).map((p) => p.identity).sort(),
+  ).toEqual(ids.slice(0, 2).sort());
+  await direct.close();
   if (errors.length) throw new Error(`Browser errors: ${errors.join("; ")}`);
   console.log(
     "PASS:",
     JSON.stringify({
       ...evidence,
-      stats: await Promise.all(pages.slice(0, 2).map(stats)),
+      stats: await Promise.all([popup, pages[1]].map(stats)),
       leaveReducedParticipantsTo: 2,
     }),
   );
@@ -456,9 +597,15 @@ try {
   // Leaving closes the call; the huddle goes on while anyone is in it.
   await expect(pages[1].locator(".huddle-controls")).toHaveCount(0);
   await expect(pages[1].locator(".huddle-card")).toHaveClass(/live/);
-  await controls(pages[0])
+  // Leaving in the huddle window closes it.
+  const closed = popup.waitForEvent("close");
+  await controls(popup)
     .getByRole("button", { name: "Leave", exact: true })
-    .click();
+    .click()
+    .catch((error) => {
+      if (!popup.isClosed()) throw error;
+    });
+  await closed;
   await expect(pages[1].locator(".huddle-card")).not.toHaveClass(/live/, {
     timeout: 15000,
   });
@@ -467,13 +614,17 @@ try {
   expect([...ended.huddleState.participantIds].sort()).toEqual([...ids].sort());
   await pages[1]
     .locator(".huddle-card")
-    .getByRole("button", { name: "1 message", exact: true })
+    .getByRole("button", { name: "2 messages", exact: true })
     .click();
-  await expect(pages[1].getByRole("dialog", { name: "Thread" })).toContainText(
+  for (const text of [
     "Notes from the huddle",
-  );
+    "Following along in the new window",
+  ])
+    await expect(
+      pages[1].getByRole("log", { name: "Thread messages" }),
+    ).toContainText(text);
   console.log(
-    "Leave closed each call, the huddle ended with the last person, and its chat stayed readable.",
+    "Leave closed each call and the huddle window, the huddle ended with the last person, and its chat stayed readable.",
   );
 
   // A direct message huddle rings until the other person answers or declines.
