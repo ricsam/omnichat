@@ -162,7 +162,7 @@ struct HuddleCard: View {
                         .foregroundStyle(Color.onIris)
                 }
                 .buttonStyle(.borderedProminent).tint(Color.iris)
-                .accessibilityHint("Joins the huddle with audio on this phone")
+                .accessibilityHint("Joins the huddle on this phone, with your microphone on and your camera off")
             }
         }
         if joinable, let url = space.huddleURL(message.conversationId) {
@@ -170,7 +170,7 @@ struct HuddleCard: View {
                 Label("Open in browser", systemImage: "safari").font(.subheadline.bold())
             }
             .buttonStyle(.bordered)
-            .accessibilityHint("Opens the huddle in your web browser, for video and screen sharing")
+            .accessibilityHint("Opens the huddle in your web browser, to share your screen")
         }
         if let chat, state.live || count > 0 {
             Button(action: chat) {

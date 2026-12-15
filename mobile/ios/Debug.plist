@@ -16,10 +16,9 @@
     <!-- Keep the keys below the same as in Info.plist, which Release builds use. -->
     <key>NSMicrophoneUsageDescription</key>
     <string>Omnichat uses the microphone when you join a huddle, so others can hear you.</string>
-    <!-- The LiveKit SDK contains camera code, which App Store processing flags without a purpose
-         string. The app never asks for the camera: huddle video opens in the browser. -->
+    <!-- Asked the first time you turn on your camera in a huddle. -->
     <key>NSCameraUsageDescription</key>
-    <string>Omnichat doesn't use the camera. Huddle video opens in your browser.</string>
+    <string>Omnichat uses the camera when you turn it on in a huddle, so others can see you.</string>
     <!-- Build settings (see README): the push relay compiled into this build, empty for none, and
          the Keychain group the app shares with its Notification Service Extension. -->
     <key>OmnichatPushRelayURL</key>

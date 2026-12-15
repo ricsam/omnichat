@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 
 /// `POST /api/conversations/:id/call`: a short-lived LiveKit token for the conversation's room.
 struct CallGrant: Decodable, Sendable {
@@ -15,6 +16,7 @@ struct CallConnected: Decodable, Sendable {
 
 enum CallError: LocalizedError, Equatable {
     case notConfigured, incomplete, insecureMedia, connection, announce, microphone
+    case camera, cameraFailed, cameraSwitch, noCamera
 
     var errorDescription: String? {
         switch self {
@@ -24,6 +26,10 @@ enum CallError: LocalizedError, Equatable {
         case .connection: "Could not connect to the huddle. Check your connection and try again."
         case .announce: "Connected, but the huddle couldn't be announced in chat."
         case .microphone: "You joined muted: Omnichat can't use the microphone. Allow it in Settings > Apps > Omnichat to talk."
+        case .camera: "Others can't see you: Omnichat can't use the camera. Allow it in Settings > Apps > Omnichat."
+        case .cameraFailed: "Omnichat couldn't start the camera. Close other apps that use it and try again."
+        case .cameraSwitch: "Omnichat couldn't switch cameras."
+        case .noCamera: "This device has no camera."
         }
     }
 }
@@ -91,17 +97,32 @@ enum HuddleProtocol {
 enum MediaEvent: Sendable {
     /// Someone joined or left.
     case participants
+    /// A camera or shared screen started or stopped showing, or someone's microphone changed.
+    case media
+    /// Who is speaking changed.
+    case speaking
     /// The connection is gone for good (LiveKit gave up reconnecting, or this person joined elsewhere).
     case disconnected
 }
 
-/// A huddle's audio: LiveKit in the app, a fake in tests.
+/// A huddle's audio and video: LiveKit in the app, a fake in tests.
 @MainActor protocol HuddleMedia: AnyObject {
     /// Who is connected, by user ID (LiveKit identities are Omnichat user IDs), this phone included.
     var participants: [String] { get }
+    /// The cameras and shared screens that show now, this phone's camera included.
+    var feeds: [VideoFeed] { get }
+    /// Others whose microphone is off, and who is speaking now (this phone included), by user ID.
+    var silent: Set<String> { get }
+    var speaking: Set<String> { get }
     var onEvent: ((MediaEvent) -> Void)? { get set }
-    /// Connects and listens to everyone's audio, without video or screen sharing.
+    /// Connects and receives everyone's audio, and their cameras and shared screens.
     func connect(url: URL, token: String) async throws
     func setMicrophone(_ enabled: Bool) async throws
+    /// Starts the camera, publishing it the first time with the `facing` camera, or pauses it.
+    func setCamera(_ enabled: Bool, facing: CameraState.Facing) async throws
+    /// Switches the running camera.
+    func switchCamera(to facing: CameraState.Facing) async throws
+    /// A view showing a feed's video, while it shows; nil when it can't (tests).
+    func view(_ feed: VideoFeed) -> AnyView?
     func disconnect() async
 }
