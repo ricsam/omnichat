@@ -17,14 +17,14 @@ The [Helm repository](https://ricsam.github.io/omnichat/) and [Linux AMD64 image
 ```sh
 helm repo add omnichat https://ricsam.github.io/omnichat/
 helm repo update omnichat
-helm show readme omnichat/omnichat --version 0.4.0
+helm show readme omnichat/omnichat --version 0.5.0
 ```
 
 Follow the [chart guide](charts/omnichat/README.md) to create the `chat` namespace and external Secrets, configure HTTPS and select storage in `my-values.yaml`. On an empty database you need bootstrap credentials. Keep secret values outside Helm. Then preview and install:
 
 ```sh
-helm template team omnichat/omnichat --version 0.4.0 -n chat -f my-values.yaml
-helm upgrade --install team omnichat/omnichat --version 0.4.0 \
+helm template team omnichat/omnichat --version 0.5.0 -n chat -f my-values.yaml
+helm upgrade --install team omnichat/omnichat --version 0.5.0 \
   -n chat -f my-values.yaml --wait
 ```
 
@@ -54,7 +54,7 @@ Channels and direct messages have stable `/channels/<id>` and `/dm/<id>` links. 
 
 Build the [SwiftUI iOS app](mobile/ios/README.md) or the [Kotlin Android app](mobile/android/README.md). Enter the HTTPS origin of a trusted Omnichat installation, e.g. `https://chat.example.org`, on first launch. The apps do not require a fixed domain or a hosted Omnichat service. Sign out to change servers. Only enter credentials on a server you trust; the operator controls your account and data.
 
-Use server 0.2.0 or later for local login. To use single sign-on, deploy server 0.2.1 or later advertising `mobileOidc` and enable your [OpenID Connect provider](#oidc-setup). Pick the provider on the app’s sign-in screen and authenticate in the system browser. The browser and apps use the same provider configuration, callback and account. The 0.1.0 artifacts predate the native clients. Chat works without configuring push. To opt in to remote notifications, the operator must configure [APNs or Firebase Cloud Messaging](docs/push.md) for the corresponding app build. **Do not distribute app-provider signing credentials to unrelated servers.** Selecting an arbitrary compatible server enables chat, but does not grant that server push rights for someone else’s app. There is no central push relay.
+Use server 0.2.0 or later for local login. To use single sign-on, deploy server 0.2.1 or later advertising `mobileOidc` and enable your [OpenID Connect provider](#oidc-setup). Pick the provider on the app’s sign-in screen and authenticate in the system browser. The browser and apps use the same provider configuration, callback and account. The 0.1.0 artifacts predate the native clients. Chat works without push. With server 0.5.0 or later, the official apps from the App Store and Google Play get push notifications from any Omnichat server through the [push relay](docs/push.md#the-push-relay) at `push.omnichat.fyi`. The relay is on by default and needs no account or credentials. Notifications show the sender and text, but they are encrypted between your server and the phone: the relay, Apple and Google can't read them. Operators can turn the relay off. If you build your own app, configure [direct APNs or Firebase Cloud Messaging](docs/push.md#direct-push-for-your-own-app-build) for it, or run your own relay. **Do not distribute app-provider signing credentials to unrelated servers.**
 
 The apps show threads in their own view, with replies kept in the thread unless you also send them to the conversation, and show whether a huddle is in progress or ended. They join huddles with audio: through CallKit on iOS and as a phone call with an ongoing notification on Android. Video and screen sharing open in the browser, and joining on the phone moves you out of a huddle you were in on another device. With push enabled, a new huddle in a direct message rings the phone (CallKit on iOS, a full-screen incoming call on Android) until you answer or decline it, on the phone or in a browser, or 30 seconds pass. Threads and huddle state need server 0.3.0 or later, and rings server 0.4.0 or later; on older servers the apps keep the features those servers have.
 
@@ -83,6 +83,7 @@ Alternatively, `docker compose up --build` starts the app with a persistent volu
 - [Deployment, LiveKit networking, backup/restore](docs/deployment.md)
 - [Architecture and boundaries](docs/architecture.md)
 - [API and environment contract](docs/api.md)
+- [Native push](docs/push.md) and the [push protocol](docs/push-protocol.md)
 - [Security policy and limitations](SECURITY.md)
 - [Verification results and remaining acceptance checks](docs/verification.md)
 - [Contributing](CONTRIBUTING.md)

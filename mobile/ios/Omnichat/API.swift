@@ -179,17 +179,10 @@ struct API: Sendable {
         return result.message
     }
 
-    /// Registers or deletes this device's push token. With a VoIP token the server rings this phone
-    /// for direct message huddles; only servers that advertise `push.rings` accept the field.
-    func push(_ token: String, voipToken: String? = nil, enabled: Bool) async throws {
-        try await update(enabled ? "PUT" : "DELETE", "/push/device",
-                         Self.device(token, voipToken: enabled ? voipToken : nil))
-    }
-
-    static func device(_ token: String, voipToken: String?) -> [String: String] {
-        var body = ["platform": "ios", "token": token]
-        body["voipToken"] = voipToken
-        return body
+    /// Deletes this device's push registration: by the token's hash when it was sealed for the relay,
+    /// so that the server never learns the token, else by the token.
+    func unregisterPush(_ token: String, via: PushRegistration.Via?) async throws {
+        try await update("DELETE", "/push/device", PushDevice.revocation(token: token, via: via))
     }
 
     func logout() async throws {

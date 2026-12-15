@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <!-- Push builds (OMNICHAT_PUSH = YES). Distribution signing turns development into production. -->
+    <key>aps-environment</key>
+    <string>development</string>
+    <!-- As in Omnichat.entitlements: the app's own group first, then the one shared with the
+         Notification Service Extension. -->
+    <key>keychain-access-groups</key>
+    <array>
+        <string>$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+        <string>$(OMNICHAT_KEYCHAIN_GROUP)</string>
+    </array>
+</dict>
+</plist>

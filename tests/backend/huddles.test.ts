@@ -333,8 +333,13 @@ function fakePush() {
   const sent: (PushData & { platform: string; token: string })[] = [];
   const provider = (platform: "ios" | "android"): Provider => ({
     scope: `${platform}:test`,
-    async send(token, data, current) {
-      if (current()) sent.push({ ...data, platform, token });
+    target:
+      platform === "ios"
+        ? { topic: "org.example.chat", environment: "sandbox" }
+        : { packageName: "org.example.chat" },
+    async send(token, message, current) {
+      if (current() && "plain" in message)
+        sent.push({ ...message.plain, platform, token });
     },
   });
   return { sent, push: { ios: provider("ios"), android: provider("android") } };

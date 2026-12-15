@@ -54,7 +54,15 @@ expect "image: \"ghcr.io/ricsam/omnichat-server:$app_version\"" \
   'runAsNonRoot: true' 'readOnlyRootFilesystem: true' 'automountServiceAccountToken: false' \
   'path: /api/health' 'MAX_UPLOAD_BYTES: "26214400"' 'secretKeyRef:' 'key: "APP_SECRET"' \
   'kind: Ingress' 'secretName: "omnichat-tls"'
-exclude 'kind: Secret' 'storageClassName:' 'BOOTSTRAP_ADMIN_' 'LIVEKIT_' 'GIPHY_API_KEY' 'PUSH_'
+expect 'PUSH_RELAY_ENABLED: "true"' 'PUSH_RELAY_URL: "https://push.omnichat.fyi"'
+exclude 'kind: Secret' 'storageClassName:' 'BOOTSTRAP_ADMIN_' 'LIVEKIT_' 'GIPHY_API_KEY' 'PUSH_APNS_' 'PUSH_FCM_'
+
+# The relay is on by default; turning it off keeps every notification inside.
+render --set push.relay.enabled=false
+expect 'PUSH_RELAY_ENABLED: "false"'
+exclude 'PUSH_RELAY_URL'
+render --set push.relay.url=https://push.example.net
+expect 'PUSH_RELAY_URL: "https://push.example.net"'
 
 # Opt in independently. Reference only named keys, not every key in the Secret.
 render --set secrets.apns.existingSecret=omnichat-apns
@@ -117,6 +125,10 @@ reject secrets.fcm.existingSecret --set secrets.fcm.existingSecret=bad/name
 reject secrets.apns --set secrets.apns.privateKey=inline
 reject secrets.fcm --set secrets.fcm.serviceAccount=inline
 reject secrets.bootstrap.passwordKey --set secrets.bootstrap.existingSecret=bootstrap --set secrets.bootstrap.passwordKey=
+reject push.relay.url --set push.relay.url=http://push.example.net
+reject push.relay.url --set push.relay.url=https://push.example.net/v1
+reject push.relay.enabled --set-string push.relay.enabled=yes
+reject push.relay --set push.relay.token=inline
 reject livekit.url --set livekit.enabled=true --set livekit.url=ws://calls.example.com
 reject livekit.url --set livekit.enabled=true --set livekit.url=wss://user@calls.example.com
 reject livekit.existingSecret --set livekit.enabled=true --set livekit.url=wss://calls.example.com

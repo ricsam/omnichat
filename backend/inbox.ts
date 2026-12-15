@@ -13,7 +13,7 @@ import {
   type RateLimiter,
 } from "./security";
 import { idSchema, json } from "./validation";
-import { notifyDevices } from "./push";
+import { notifyDevices, pushEnabled } from "./push";
 import { inConversation, threadAlertIds } from "./threads";
 
 // A read high-water mark cannot move backwards when two tabs race. Don't mark
@@ -127,7 +127,7 @@ export function publishMessage(
     { type: "message.created", message, ...(alertIds && { alertIds }) },
     message.conversationId,
   );
-  if (!store.config.push.ios && !store.config.push.android) return;
+  if (!pushEnabled(store.config)) return;
   // Push is a best-effort side effect. Never let provider failures roll back or
   // report a failed send after a message is committed.
   const recipients = store.db

@@ -9,6 +9,21 @@ plugins {
 val withFcm = providers.gradleProperty("withFcm").orNull == "true"
 if (withFcm) apply(plugin = "com.google.gms.google-services")
 
+// The push relay this build trusts (docs/push-protocol.md): its exact origin, and its public key as
+// "<key ID>:<base64url of the 65-byte uncompressed P-256 point>". Official builds pass the official
+// values; without them the app uses only servers' own Firebase accounts.
+val pushRelayUrl = providers.gradleProperty("pushRelayUrl").orNull.orEmpty()
+val pushRelayKey = providers.gradleProperty("pushRelayKey").orNull.orEmpty()
+require(pushRelayUrl.isEmpty() == pushRelayKey.isEmpty()) { "Pass both pushRelayUrl and pushRelayKey, or neither" }
+require(pushRelayUrl.isEmpty() || Regex("https?://[a-z0-9.-]+(:[0-9]{1,5})?").matches(pushRelayUrl)) {
+    "pushRelayUrl must be the relay's exact origin, such as https://push.omnichat.fyi"
+}
+require(pushRelayKey.isEmpty() || Regex("[A-Za-z0-9_-]{1,16}:B[A-Za-z0-9_-]{86}").matches(pushRelayKey)) {
+    "pushRelayKey must be <key ID>:<base64url of the 65-byte uncompressed P-256 public key>"
+}
+// Tests can write this app's sealed registrations for the relay's TypeScript tests.
+val writePushFixture = providers.gradleProperty("writePushFixture").orNull == "true"
+
 android {
     namespace = "io.github.ricsam.omnichat"
     compileSdk = 35
@@ -19,6 +34,9 @@ android {
         targetSdk = 35
         versionCode = 1
         versionName = "0.1.0"
+        // Both are validated above, so they need no escaping.
+        buildConfigField("String", "PUSH_RELAY_URL", "\"$pushRelayUrl\"")
+        buildConfigField("String", "PUSH_RELAY_KEY", "\"$pushRelayKey\"")
     }
 
     sourceSets.named("main") {
@@ -35,7 +53,10 @@ android {
     // The LiveKit SDK brings WebRTC for four ABIs. Compressed, a universal APK is about half the
     // size and Android extracts only the device's ABI. With per-ABI App Bundles, turn this off.
     packaging { jniLibs { useLegacyPackaging = true } }
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -43,6 +64,16 @@ android {
 }
 
 kotlin { jvmToolchain(17) }
+
+// The push vectors shared with the server and the iOS app, at the repository root.
+val pushFixtures = rootDir.resolve("../../tests/fixtures")
+tasks.withType<Test>().configureEach {
+    systemProperty("omnichat.fixtures", pushFixtures.absolutePath)
+    if (writePushFixture) systemProperty("omnichat.writePushFixture", "true")
+    inputs.file(pushFixtures.resolve("push-vectors.json"))
+    inputs.files(pushFixtures.resolve("push-sealed-android.json")).withPropertyName("sealedFixture")
+    inputs.property("writePushFixture", writePushFixture)
+}
 
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2025.05.01"))

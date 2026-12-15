@@ -2,3 +2,15 @@
 # the Android tests, {"alg":"HS256"}.{"sub":"x"} with the signature "signature".
 e74389320871b1f51fa500c480f1ebf0c50523bc:mobile/android/app/src/test/java/io/github/ricsam/omnichat/ApiTest.kt:generic-api-key:331
 e74389320871b1f51fa500c480f1ebf0c50523bc:mobile/android/app/src/test/java/io/github/ricsam/omnichat/CallTest.kt:generic-api-key:104
+# Known false positives: the public test vectors of docs/push-protocol.md in
+# tests/fixtures/push-vectors.json and tests/backend/push-vectors.ts. They are
+# RFC 9180's published HPKE values and test-only relay, ephemeral and content
+# keys derived from fixed seeds, never keys of a real relay or phone.
+121ad6fb06d5587e0d1a660cc72b977392bffe52:tests/backend/push-vectors.ts:generic-api-key:57
+121ad6fb06d5587e0d1a660cc72b977392bffe52:tests/fixtures/push-vectors.json:generic-api-key:12
+121ad6fb06d5587e0d1a660cc72b977392bffe52:tests/fixtures/push-vectors.json:generic-api-key:27
+121ad6fb06d5587e0d1a660cc72b977392bffe52:tests/fixtures/push-vectors.json:generic-api-key:28
+121ad6fb06d5587e0d1a660cc72b977392bffe52:tests/fixtures/push-vectors.json:generic-api-key:37
+121ad6fb06d5587e0d1a660cc72b977392bffe52:tests/fixtures/push-vectors.json:generic-api-key:59
+121ad6fb06d5587e0d1a660cc72b977392bffe52:tests/fixtures/push-vectors.json:generic-api-key:73
+121ad6fb06d5587e0d1a660cc72b977392bffe52:tests/fixtures/push-vectors.json:generic-api-key:79

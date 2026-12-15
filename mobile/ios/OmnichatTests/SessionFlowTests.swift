@@ -41,9 +41,16 @@ final class StubServer: URLProtocol {
     static let connectedStatuses = Locked([Int]())
     static let rings = Locked(false)
     static let callsEnabled = Locked(true)
+    /// `push.ios`, and further members of `push` in `/api/config`, such as `,"encrypted":true`.
+    static let ios = Locked(false)
+    static let pushConfig = Locked("")
     /// "METHOD /path" of every request, and the body of each push device registration.
     static let requests = Locked([String]())
     static let deviceBodies = Locked([[String: String]]())
+    /// Every push device request, with its body as JSON.
+    static let devices = Locked([(method: String, body: [String: Any])]())
+    /// Registrations fail with 503, as when the server is busy.
+    static let failDevices = Locked(false)
 
     static func reset() {
         huddle { $0 = .live }
@@ -51,8 +58,12 @@ final class StubServer: URLProtocol {
         connectedStatuses { $0 = [] }
         rings { $0 = false }
         callsEnabled { $0 = true }
+        ios { $0 = false }
+        pushConfig { $0 = "" }
         requests { $0 = [] }
         deviceBodies { $0 = [] }
+        devices { $0 = [] }
+        failDevices { $0 = false }
     }
 
     static func notice(_ mode: Huddle) -> String {
@@ -92,7 +103,7 @@ final class StubServer: URLProtocol {
         switch (request.httpMethod, url.path) {
         case ("GET", "/api/config") where cookie == nil:
             let rings = Self.rings.current ? #","rings":true"# : ""
-            respond(200, #"{"name":"Test workspace","callsEnabled":\#(Self.callsEnabled.current),"push":{"ios":false\#(rings)},"mobileOidc":true,"providers":[{"id":"\#(Self.providerID)","label":"Test SSO"}]}"#)
+            respond(200, #"{"name":"Test workspace","callsEnabled":\#(Self.callsEnabled.current),"push":{"ios":\#(Self.ios.current)\#(rings)\#(Self.pushConfig.current)},"mobileOidc":true,"providers":[{"id":"\#(Self.providerID)","label":"Test SSO"}]}"#)
         case ("POST", "/api/auth/oidc/mobile/exchange") where cookie == nil:
             // The synthetic provider uses the start challenge as its opaque code. Verify it
             // against the secret verifier independently at the receiving end of URLSession.
@@ -158,8 +169,12 @@ final class StubServer: URLProtocol {
         case ("POST", let path) where cookie == Self.cookie && path.hasPrefix("/api/conversations/") && path.contains("/call"):
             call(path)
         case (let method?, "/api/push/device") where cookie == Self.cookie && (method == "PUT" || method == "DELETE"):
-            guard let fields = Self.json(request) as? [String: String] else { return respond(400, invalidFields) }
-            Self.deviceBodies { $0.append(fields) }
+            guard let fields = Self.json(request), Self.validDevice(fields, method: method) else {
+                return respond(400, invalidFields)
+            }
+            if method == "PUT", Self.failDevices.current { return respond(503, #"{"error":"Unavailable"}"#) }
+            Self.devices { $0.append((method, fields)) }
+            if let flat = fields as? [String: String] { Self.deviceBodies { $0.append(flat) } }
             respond(200, #"{"ok":true}"#)
         case ("GET", "/api/users") where cookie == Self.cookie:
             respond(200, #"{"users":[\#(Self.user),\#(Self.jamie)]}"#)
@@ -227,6 +242,30 @@ final class StubServer: URLProtocol {
         respond(200, #"{"root":\#(Self.root),"messages":[\#(page.joined(separator: ","))],"hasMore":\#(more)}"#)
     }
 
+    /// The server's strict schemas for `/api/push/device` (backend/push.ts): raw tokens, a sealed
+    /// registration, or (DELETE only) a token hash.
+    private static func validDevice(_ fields: [String: Any], method: String) -> Bool {
+        let hex = { (value: Any?) in
+            (value as? String).map { $0.count.isMultiple(of: 2) && $0.count >= 32 && $0.allSatisfy(\.isHexDigit) } ?? false
+        }
+        let key = { (value: Any?) -> Bool in
+            guard let key = value as? [String: Any], key.count == 2, let id = key["id"] as? String,
+                  let secret = key["secret"] as? String else { return false }
+            return PushRelay.validKeyID(id) && Data(base64URL: secret)?.count == 32
+        }
+        guard fields["platform"] as? String == "ios" else { return false }
+        let names = Set(fields.keys)
+        if names.isSubset(of: ["platform", "token", "voipToken", "key"]), hex(fields["token"]) {
+            return (fields["voipToken"] == nil || hex(fields["voipToken"])) && (fields["key"] == nil || key(fields["key"]))
+        }
+        let hash = (fields["tokenHash"] as? String).map { $0.count == 64 && $0.allSatisfy { "0123456789abcdef".contains($0) } } ?? false
+        if names.isSubset(of: ["platform", "relay", "tokenHash", "rings", "key"]), names.contains("relay") {
+            return hash && key(fields["key"]) && (fields["rings"] == nil || fields["rings"] is Bool)
+                && (fields["relay"] as? String)?.wholeMatch(of: /[A-Za-z0-9_-]{1,16}\.[A-Za-z0-9_-]{100,}/) != nil
+        }
+        return method == "DELETE" && names == ["platform", "tokenHash"] && hash
+    }
+
     private static func json(_ request: URLRequest) -> [String: Any]? {
         guard let data = request.httpBody ?? request.httpBodyStream.flatMap(read) else { return nil }
         return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
@@ -258,7 +297,7 @@ final class StubServer: URLProtocol {
 @MainActor
 final class SessionFlowTests: XCTestCase {
     private func account(_ keychain: Keychain) -> Account {
-        Account(keychain: keychain) { server in
+        Account(keychain: keychain, pushKeychain: PushKeychain(service: "org.omnichat.tests.push.\(UUID().uuidString)")) { server in
             let configuration = URLSessionConfiguration.ephemeral
             configuration.protocolClasses = [StubServer.self]
             return Transport(server, configuration: configuration)

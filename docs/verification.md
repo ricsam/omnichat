@@ -32,11 +32,33 @@ The server's ring pushes are tested offline with fake LiveKit and push providers
 
 The Android app passes 53 JVM tests, lint without errors, debug and unsigned release builds, and the FCM build's tests, lint and debug build (`ghcr.io/cirruslabs/android-sdk:35` with Temurin JDK 17). The iOS app builds unsigned for the Simulator, with `OMNICHAT_PUSH`, and unsigned for devices in Release, and passes 57 XCTests on an iOS 26.3 Simulator (Xcode 26.3; one Keychain test skips in fully unsigned runs). These use fakes for CallKit, LiveKit and the server, so they do not exercise real audio, CallKit, full-screen calls, PushKit or FCM delivery, the lock screen or background audio. Test those on physical devices with a provisioned build and a server with LiveKit and push configured.
 
+## Encrypted push and the relay
+
+The protocol ([push-protocol.md](push-protocol.md)) is implemented three times and checked against shared vectors in `tests/fixtures/push-vectors.json`:
+
+- **Server and relay (TypeScript):** HPKE reproduces RFC 9180's DHKEM(P-256) vectors for AES-128-GCM and AES-256-GCM in both directions. `bun test tests/backend/push-crypto.test.ts tests/backend/relay.test.ts tests/backend/push-content.test.ts tests/backend/push.test.ts` also covers:
+  - payload encryption, padding and key binding, and request signatures
+  - the relay's refusals: signature, clock, replay, expiry, foreign apps and environments
+  - rate limits, and the APNs and FCM envelopes
+  - a server delivering through the relay end to end, including a ring that names the caller
+  - direct delivery with content keys, and the notification text each recipient sees
+- **iOS (CryptoKit):** 83 XCTests, including both RFC vectors, the sealed registrations and every payload with its APNs envelope.
+- **Android (JCA):** 69 JVM tests, including both RFC vectors and byte-for-byte reproductions of the sealed registrations.
+- **Interoperability:** both apps write registrations sealed with their own HPKE code to `tests/fixtures/push-sealed-ios.json` and `push-sealed-android.json`, and the relay tests open them.
+
+The official relay at `push.omnichat.fyi` was checked with production credentials:
+
+- APNs rejected a fake device token as unregistered, which also confirms the relay's provider token.
+- A validate-only FCM send was accepted for authentication.
+- A staging server signed a request for a registration sealed with the official relay key, and deleted the registration when the relay reported the fake token gone.
+
+Real delivery to phones, the Notification Service Extension and the rings need physical devices with a TestFlight or Firebase build.
+
 ## Still requires deployment acceptance
 
 - Actual external identity provider login and its admission/MFA policy.
 - TLS, ingress SSE behavior/body limits, persistent storage, backup restoration and cluster scheduling.
-- Physical devices, different browsers/mobile media, cross-network ICE/NAT and restrictive-network TURN.
+- Physical devices, different browsers/mobile media, cross-network ICE/NAT and restrictive-network TURN, and push delivery on real phones.
 - Operational capacity/load tests, independent security audit and production monitoring.
 - Active-call removal on account suspension is **not implemented**; use LiveKit administration for immediate eviction.
 

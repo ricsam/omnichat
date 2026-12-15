@@ -9,12 +9,14 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 import java.time.Instant
@@ -97,6 +99,8 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
     // Whether this device's push registration asked the server to ring it for huddles.
     var ringsEnabled by mutableStateOf(false)
         private set
+    // An encrypted push registration is renewed once after each launch (docs/push-protocol.md).
+    private var launchRefresh = true
     // The huddle this phone is in, and whether its call screen shows over everything else.
     val calls get() = app.calls
     var callOpen by mutableStateOf(false)
@@ -144,6 +148,7 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
         api = client
         pushEnabled = client.session?.pushToken != null
         ringsEnabled = client.session?.pushRings == true
+        launchRefresh = true
         threadOnlyReplies = true
         me = user
         loading = false
@@ -301,10 +306,10 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
         clear(changeServer)
         if (previous != null) {
             if (left != null) attempt { left.join() }
-            val token = previous.session?.pushToken
-            if (token != null) attempt { previous.register(token, false) }
+            val revocation = previous.session?.let(::revocationBody)
+            if (revocation != null) attempt { previous.unregisterPush(revocation) }
             val loggedOut = attempt { previous.logout() }
-            if (token != null) attempt { Push.delete() }
+            if (revocation != null) attempt { Push.delete() }
             if (!loggedOut) notice = "Signed out on this device. Couldn’t confirm server sign-out."
         }
     }
@@ -350,6 +355,15 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
     fun showAccount() = action {
         panel = Panel.ACCOUNT
         preferences = client.preferences()
+        // The push choices follow the server's current settings.
+        val config = try {
+            Api(client.origin).workspace()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+        if (config != null) workspace = config
     }
 
     fun toggleDnd() = action {
@@ -631,19 +645,24 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
 
     private fun notificationsAllowed() = app.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
 
-    private suspend fun saveToken(value: String?, rings: Boolean = false) {
-        val next = checkNotNull(client.session).copy(pushToken = value, pushRings = value != null && rings)
+    private suspend fun save(next: Session) {
         store.save(next)
         api = Api(client.origin, next)
-        pushEnabled = value != null
+        pushEnabled = next.pushToken != null
         ringsEnabled = next.pushRings
     }
 
-    // Ask to ring only a server that advertises rings, and only with a push provider in this build.
-    private fun rings() = workspace?.rings(Push.available) == true
+    // How this server's push reaches this build (none, its own Firebase account or the relay
+    // compiled in), and whether to ask it to ring: only with a push provider in this build.
+    val pushMode get() = workspace?.pushMode() ?: PushMode.NONE
+
+    private fun rings(config: Workspace?, mode: PushMode) = config?.rings(Push.available, mode) == true
 
     // Whether enabling push here would register for rings: the microphone is asked for then too.
-    val ringsOffered get() = rings()
+    val ringsOffered get() = rings(workspace, pushMode)
+
+    private fun wanted(config: Workspace, mode: PushMode, token: String) =
+        PushState(mode, token, rings(config, mode), config.push.relay?.serverKey.takeIf { mode == PushMode.RELAY })
 
     // Start or join a conversation's huddle, from the user's tap. The microphone is on when
     // Android allows it. Joining another huddle leaves the current one.
@@ -697,45 +716,84 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun enablePush(expected: Person) = action {
-        if (me !== expected || !Push.available || workspace?.push?.android != true || pushEnabled) return@action
+        val config = workspace ?: return@action
+        val mode = config.pushMode()
+        if (me !== expected || !Push.available || mode == PushMode.NONE || pushEnabled) return@action
         if (!notificationsAllowed()) {
             notice = "Allow notifications in Android settings first."
             return@action
         }
         client.me()
         val token = withTimeoutOrNull(20_000) { Push.fresh() } ?: throw IOException()
-        val rings = rings()
         try {
-            client.register(token, true, rings)
-            saveToken(token, rings)
+            // A new opt-in gets a new content key: opting out deleted the previous ones.
+            val session = checkNotNull(client.session).withoutPush()
+            val start = if (mode == PushMode.LEGACY) session else session.rotated(ContentKey.generate(System.currentTimeMillis()))
+            register(start, wanted(config, mode, token), saveFirst = false)
         } catch (e: Exception) {
             attempt { Push.delete() }
             throw e
         }
     }
 
-    fun disablePush() = action {
-        val token = client.session?.pushToken ?: return@action
-        saveToken(null)
-        val removed = attempt { client.register(token, false) }
+    // Puts this phone's registration on the server, then remembers it. A refresh saves a new
+    // content key first: the server may take it even if its answer is lost.
+    private suspend fun register(start: Session, wanted: PushState, saveFirst: Boolean) {
+        if (saveFirst) save(start)
+        val now = System.currentTimeMillis()
+        val body = withContext(Dispatchers.Default) {
+            registration(wanted, start.pushKey, BuildConfig.APPLICATION_ID, RelayConfig.compiled, now)
+        }
+        client.registerPush(body)
+        save(start.registered(wanted, now))
+        launchRefresh = false
+    }
+
+    fun disablePush() = action { turnOffPush() }
+
+    // Opt-out deletes the registration's content keys at once, and the registration if it can.
+    private suspend fun turnOffPush() {
+        val session = client.session ?: return
+        val revocation = revocationBody(session) ?: return
+        save(session.withoutPush())
+        val removed = attempt { client.unregisterPush(revocation) }
         attempt { Push.delete() }
         if (!removed) notice = "Notifications are off here. Couldn’t confirm removal on the server."
     }
 
-    private fun reconcilePush() {
-        if (!Push.available || !notificationsAllowed() || workspace?.push?.android != true) {
-            disablePush()
-            return
-        }
-        action {
-            val token = withTimeoutOrNull(10_000) { Push.current() } ?: throw IOException()
-            val rings = rings()
-            // Also when the server started (or stopped) advertising rings since registration.
-            if (client.session?.registered(token, rings) != true) {
-                client.me()
-                client.register(token, true, rings)
-                saveToken(token, rings)
+    // On each return to the foreground and when FCM changes the token: follow the server's push
+    // settings and register again when due (docs/push-protocol.md "Registering"). Failures are
+    // quiet, short of an expired session: the next foreground tries again.
+    private fun reconcilePush() = action {
+        if (!Push.available || !notificationsAllowed()) return@action turnOffPush()
+        val active = client
+        try {
+            val config = Api(active.origin).workspace()
+            workspace = config
+            val mode = config.pushMode()
+            if (mode == PushMode.NONE) return@action turnOffPush()
+            val token = withTimeoutOrNull(10_000) { Push.current() } ?: return@action
+            val session = checkNotNull(active.session)
+            val wanted = wanted(config, mode, token)
+            val now = System.currentTimeMillis()
+            when (session.refresh(wanted, now, launchRefresh)) {
+                Refresh.NONE -> Unit
+                Refresh.REGISTER -> {
+                    active.me()
+                    register(session, wanted, saveFirst = false)
+                }
+                Refresh.NEW_KEY -> {
+                    active.me()
+                    register(session.rotated(ContentKey.generate(now)), wanted, saveFirst = true)
+                }
             }
+            launchRefresh = false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: HttpFailure) {
+            if (e.status == 401) throw e
+        } catch (_: Exception) {
+            // Offline, or the server refused: keep what it has until the next try.
         }
     }
 }

@@ -144,11 +144,13 @@ class HuddleTest {
         val legacy = json.decodeFromString<Workspace>("""{"name":"Team","push":{"ios":true,"android":true}}""")
         assertFalse(legacy.callsEnabled)
         assertFalse(legacy.push.rings)
-        assertFalse(legacy.rings(pushAvailable = true))
+        assertFalse(legacy.rings(pushAvailable = true, legacy.pushMode(relay = null)))
         val ringing = json.decodeFromString<Workspace>("""{"name":"Team","callsEnabled":true,"push":{"ios":false,"android":true,"rings":true}}""")
         assertTrue(ringing.callsEnabled)
-        assertTrue(ringing.rings(pushAvailable = true))
-        assertFalse(ringing.rings(pushAvailable = false))
-        assertFalse(ringing.copy(push = Capabilities(android = false, rings = true)).rings(pushAvailable = true))
+        assertTrue(ringing.rings(pushAvailable = true, ringing.pushMode(relay = null)))
+        assertFalse(ringing.rings(pushAvailable = false, ringing.pushMode(relay = null)))
+        // A server that can't reach this app doesn't ring it either.
+        val unreachable = ringing.copy(push = Capabilities(android = false, rings = true))
+        assertFalse(unreachable.rings(pushAvailable = true, unreachable.pushMode(relay = null)))
     }
 }

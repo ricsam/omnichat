@@ -91,6 +91,11 @@ class SessionStore(context: Context) {
         if (target.matches(session)) show()
     }
 
+    // Runs `block` with the stored session under the store's lock: a sign-out or opt-out, which
+    // cancels every notification under the same lock, can't slip in before it posts one.
+    @Synchronized
+    fun <T> locked(block: (Session?) -> T): T = block(runCatching { read() }.getOrNull())
+
     // The opted-in, unexpired session a push belongs to, if it is still the current one.
     @Synchronized
     fun matching(target: PushTarget): Session? = runCatching { read() }.getOrNull()?.takeIf(target::matches)

@@ -13,6 +13,12 @@ data:
   APP_URL: {{ .Values.app.url | quote }}
   WORKSPACE_NAME: {{ .Values.app.workspaceName | quote }}
   MAX_UPLOAD_BYTES: {{ .Values.app.maxUploadBytes | int64 | quote }}
+  {{- with .Values.push.relay }}
+  PUSH_RELAY_ENABLED: {{ ternary "true" "false" .enabled | quote }}
+  {{- if .enabled }}
+  PUSH_RELAY_URL: {{ .url | quote }}
+  {{- end }}
+  {{- end }}
   {{- if .Values.livekit.enabled }}
   LIVEKIT_URL: {{ .Values.livekit.url | quote }}
   {{- if .Values.livekit.internalUrl }}

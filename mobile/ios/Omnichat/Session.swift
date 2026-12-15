@@ -1,6 +1,29 @@
 import Foundation
 import Security
 
+/// How the server holds this device's push registration, and since when.
+struct PushRegistration: Codable, Equatable, Sendable {
+    enum Via: String, Codable, Sendable {
+        /// Raw tokens on a server before 0.5.0, which sends plaintext notifications.
+        case legacy
+        /// Raw tokens with a content key, for the server's own APNs key.
+        case direct
+        /// Sealed for the push relay: the server has the token's hash, never the token.
+        case relay
+    }
+
+    /// After a day, returning to the foreground registers again with a fresh `iat`.
+    static let refresh: TimeInterval = 24 * 60 * 60
+
+    var via: Via
+    /// When the server last accepted it.
+    var at: Date
+    /// The content key the server encrypts for (direct and relay).
+    var keyID: String?
+    /// The server key sealed into a relay registration: a new one means registering again.
+    var serverKey: String?
+}
+
 /// One record binds the session and any notification consent to the same server and user.
 struct Session: Codable, Equatable, Sendable {
     let origin: String
@@ -9,6 +32,8 @@ struct Session: Codable, Equatable, Sendable {
     var pushToken: String?
     /// The PushKit token registered with `pushToken` on servers that ring phones for huddles.
     var voipToken: String?
+    /// How `pushToken` is registered. Nil in records from builds before encrypted push: a raw token.
+    var pushRegistration: PushRegistration?
 
     static func validToken(_ token: String) -> Bool {
         token.utf8.count == 43 && token.allSatisfy {

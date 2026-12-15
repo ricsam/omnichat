@@ -1,10 +1,30 @@
 import Foundation
 
 struct PublicConfig: Decodable, Sendable {
-    struct Push: Decodable {
+    /// How the server sends push (docs/push-protocol.md). Servers before 0.5.0 only have `ios` and `rings`.
+    struct Push: Decodable, Sendable {
+        struct Relay: Decodable, Equatable, Sendable { let url: String; let serverKey: String }
+        struct APNs: Decodable, Equatable, Sendable { let topic: String; let environment: String }
+        /// The server has its own APNs key, for the app `apns` names (or any, before 0.5.0).
         let ios: Bool
         /// Phones can register to ring for direct message huddles. Older servers omit it.
         let rings: Bool?
+        /// Registrations may carry a content key: notifications are encrypted for the phone.
+        let encrypted: Bool?
+        /// The relay the server delivers through, and the key it signs with.
+        let relay: Relay?
+        let apns: APNs?
+
+        /// A field this app doesn't understand only loses that way of pushing, never the server.
+        init(from decoder: Decoder) throws {
+            enum Field: String, CodingKey { case ios, rings, encrypted, relay, apns }
+            let fields = try decoder.container(keyedBy: Field.self)
+            ios = try fields.decode(Bool.self, forKey: .ios)
+            rings = try? fields.decodeIfPresent(Bool.self, forKey: .rings)
+            encrypted = try? fields.decodeIfPresent(Bool.self, forKey: .encrypted)
+            relay = try? fields.decodeIfPresent(Relay.self, forKey: .relay)
+            apns = try? fields.decodeIfPresent(APNs.self, forKey: .apns)
+        }
     }
     struct Provider: Decodable, Identifiable { let id: String; let label: String }
     let name: String

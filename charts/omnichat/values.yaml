@@ -4,7 +4,7 @@ replicaCount: 1
 image:
   # Public Linux AMD64 build. Override for mirrors or a different architecture.
   repository: ghcr.io/ricsam/omnichat-server
-  tag: "0.4.0"
+  tag: "0.5.0"
   # Optional sha256:<hex> digest takes precedence over tag.
   digest: ""
   pullPolicy: IfNotPresent
@@ -33,12 +33,24 @@ secrets:
   giphy:
     existingSecret: ""
     key: GIPHY_API_KEY
-  # Optional native push. Independently enable each by referencing an
-  # external Secret containing the exact PUSH_APNS_* or PUSH_FCM_* keys.
+  # Optional direct push, only for your own build of the apps. Independently
+  # enable each by referencing an external Secret containing the exact
+  # PUSH_APNS_* or PUSH_FCM_* keys. The official apps use push.relay instead.
   apns:
     existingSecret: ""
   fcm:
     existingSecret: ""
+
+# Native push for the official Omnichat apps (App Store and Google Play)
+# through the push relay, which holds their APNs key and Firebase account.
+# Each notification is encrypted for the phone: the relay, Apple and Google
+# see no names, text or Omnichat IDs. Nothing is sent until someone turns on
+# push in the app. With the relay off, the official apps get no push from
+# this server. See docs/push.md.
+push:
+  relay:
+    enabled: true
+    url: https://push.omnichat.fyi
 
 # Connect to a separate LiveKit server. The URL must be reachable by browsers.
 livekit:

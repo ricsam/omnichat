@@ -46,6 +46,15 @@ enum Ringing {
         return name(notice.author.id) ?? notice.author.name
     }
 
-    /// Before the notice is fetched.
+    /// Before the notice is fetched, for a ring that doesn't name its caller (servers before 0.5.0).
     static let unknownCaller = "Omnichat huddle"
+
+    /// The caller an encrypted ring names (`Alice`, or `Huddle with Alice, Carol`), shown until the
+    /// notice is fetched.
+    static func caller(named value: Any?) -> String {
+        guard let name = (value as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty else {
+            return unknownCaller
+        }
+        return String(name.prefix(200))
+    }
 }
