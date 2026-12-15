@@ -186,7 +186,8 @@ export function createRelay(options: RelayOptions) {
     return false;
   }
 
-  async function deliver(registration: Claims, push: EncryptedPush) {
+  /** Why this relay can't deliver to a registration at all, if it can't. */
+  function unservable(registration: Claims, pushClass: string) {
     if (registration.platform === "ios") {
       const apns = options.apns;
       if (!apns) return failure(503, "iOS delivery is not configured");
@@ -195,9 +196,20 @@ export function createRelay(options: RelayOptions) {
         registration.environment !== apns.environment
       )
         return failure(410, "This relay cannot reach that app");
+      if (pushClass === "call" && !registration.voipToken)
+        return failure(400, "The phone has no VoIP token");
+      return;
+    }
+    if (!options.fcm) return failure(503, "Android delivery is not configured");
+    if (registration.app !== options.fcm.packageName)
+      return failure(410, "This relay cannot reach that app");
+  }
+
+  async function deliver(registration: Claims, push: EncryptedPush) {
+    if (registration.platform === "ios") {
+      const apns = options.apns!;
       const token =
-        push.class === "call" ? registration.voipToken : registration.token;
-      if (!token) return failure(400, "The phone has no VoIP token");
+        push.class === "call" ? registration.voipToken! : registration.token;
       const outcome = await run(
         () => true,
         (current) =>
@@ -205,10 +217,7 @@ export function createRelay(options: RelayOptions) {
       );
       return reply(outcome);
     }
-    const fcm = options.fcm;
-    if (!fcm) return failure(503, "Android delivery is not configured");
-    if (registration.app !== fcm.packageName)
-      return failure(410, "This relay cannot reach that app");
+    const fcm = options.fcm!;
     const outcome = await run(
       () => true,
       (current) =>
@@ -261,6 +270,8 @@ export function createRelay(options: RelayOptions) {
     if (!verifyRequest(registration.server, timestamp, body, signature))
       return failure(401, "Invalid signature");
     if (replayed(signature)) return failure(409, "Replayed request");
+    const refused = unservable(registration, parsed.class);
+    if (refused) return refused;
     const device = createHash("sha256")
       .update(`${registration.platform}:${registration.token}`)
       .digest("hex");

@@ -12,7 +12,8 @@ import {
   type Network,
   type PushData,
 } from "../../backend/push-providers";
-import { serverSigningKey } from "../../backend/push-crypto";
+import { decryptPayload, serverSigningKey } from "../../backend/push-crypto";
+import { TEST_CONTENT_KEY } from "./push-vectors";
 import { decrypt, digest } from "../../backend/security";
 import type { Message } from "../../shared/types";
 import {
@@ -672,6 +673,72 @@ test("thread-only replies push only to the thread's participants and mentioned m
     expect(roots(ping)).toEqual([root.id]);
     expect(roots(shared)).toEqual([undefined]);
     expect(roots(root)).toEqual([undefined]);
+  } finally {
+    f.cleanup();
+  }
+});
+
+test("direct delivery encrypts for registrations with a content key", async () => {
+  const sent: { token: string; data: Record<string, string> }[] = [];
+  let status = 200;
+  let error: string | undefined;
+  const push = fcmConfig(async (url, init) => {
+    if (url === oauth) return access();
+    const { token, data } = JSON.parse(String(init.body)).message;
+    sent.push({ token, data });
+    return Response.json(
+      error
+        ? {
+            error: {
+              details: [
+                {
+                  "@type":
+                    "type.googleapis.com/google.firebase.fcm.v1.FcmError",
+                  errorCode: error,
+                },
+              ],
+            },
+          }
+        : {},
+      { status },
+    );
+  });
+  const f = await fixture({ push, appUrl: data.server });
+  const { runtime } = f;
+  try {
+    const { alice, cookie, message } = await conversation(runtime);
+    const key = {
+      id: TEST_CONTENT_KEY.id,
+      secret: TEST_CONTENT_KEY.secret.toString("base64url"),
+    };
+    expect((await device(runtime, cookie, { ...android, key })).status).toBe(
+      200,
+    );
+    expect(
+      (
+        await device(runtime, cookie, {
+          ...android,
+          key: { ...key, id: "bad id" },
+        })
+      ).status,
+    ).toBe(400);
+    await notifyDevices(runtime.store, message, [alice.id]);
+    expect(sent).toHaveLength(1);
+    expect(Object.keys(sent[0].data).sort()).toEqual(["c", "e", "k"]);
+    expect(sent[0].data.c).toBe("alert");
+    expect(decryptPayload(TEST_CONTENT_KEY, sent[0].data.e)).toMatchObject({
+      server: data.server,
+      userId: alice.id,
+      kind: "mention",
+      conversationId: message.conversationId,
+      messageId: message.id,
+      body: "Administrator: Secret @Alice",
+    });
+    // A token from another Firebase project can never be reached: forget it.
+    status = 403;
+    error = "SENDER_ID_MISMATCH";
+    await notifyDevices(runtime.store, message, [alice.id]);
+    expect(rows(runtime)).toHaveLength(0);
   } finally {
     f.cleanup();
   }
