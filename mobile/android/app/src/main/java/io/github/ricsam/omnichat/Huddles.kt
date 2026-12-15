@@ -72,8 +72,8 @@ fun huddleChat(message: Message): String? {
     return if (count > 0) "$count ${if (count == 1) "message" else "messages"}" else "Chat"
 }
 
-// A live huddle's call actions on its notice, when the server has calls: Join with native audio,
-// or Leave while this phone is in it, and Open in browser for video and screen sharing.
+// A live huddle's call actions on its notice, when the server has calls: Join with native audio
+// and video, or Leave while this phone is in it, and Open in browser to share a screen.
 class CallActions(val join: Boolean, val leave: Boolean, val browser: Boolean)
 
 fun callActions(state: HuddleState, callsEnabled: Boolean, here: Boolean) =
