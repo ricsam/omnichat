@@ -2,14 +2,14 @@
 
 Run [Omnichat](https://github.com/ricsam/omnichat) on Kubernetes with one application pod, a ClusterIP Service and optional Ingress. SQLite and uploaded files share one persistent volume at `/data`. The Deployment uses `Recreate`: upgrades interrupt service briefly. Do not add a second writer or an autoscaler.
 
-**Version 0.4.0** uses the public Linux AMD64 image `ghcr.io/ricsam/omnichat-server:0.4.0`. No registry credentials are required. If you use another architecture, build from the matching source and override `image.repository` and `image.tag`. Image digest: `sha256:804f3223424895e6215e0e06b2aec07417209a0b0f1e65a683cce9dcb3188cb5`.
+**Version 0.5.0** uses the public Linux AMD64 image `ghcr.io/ricsam/omnichat-server:0.5.0`. No registry credentials are required. If you use another architecture, build from the matching source and override `image.repository` and `image.tag`. Image digest: `sha256:f79306d7c17e7a27269e8cb323c351e1828ab9b4b85cc6b9b437321412f885e8`.
 
 Add the [Helm repository](https://ricsam.github.io/omnichat/) and fetch the versioned chart:
 
 ```sh
 helm repo add omnichat https://ricsam.github.io/omnichat/
 helm repo update omnichat
-helm pull omnichat/omnichat --version 0.4.0
+helm pull omnichat/omnichat --version 0.5.0
 ```
 
 ## Before installing
@@ -49,7 +49,7 @@ ingress:
 Run next to the downloaded package or set `chart=./charts/omnichat` from the source root. The first three Helm commands inspect local files only. Review the rendered resources before installing.
 
 ```sh
-chart=./omnichat-0.4.0.tgz
+chart=./omnichat-0.5.0.tgz
 helm show values "$chart"
 helm lint "$chart" -f my-values.yaml
 helm template team "$chart" -n chat -f my-values.yaml
