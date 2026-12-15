@@ -245,6 +245,18 @@ test("provider outcomes map to statuses the server acts on", async () => {
     outcomes.apns = outcome;
     expect((await relay.fetch(post(body(ios())))).status).toBe(status);
   }
+  // A network error talking to APNs is a failed delivery, not a relay error.
+  const broken = setup({
+    apns: {
+      topic: APP,
+      environment: "production",
+      post: async () => {
+        throw new Error("connection reset");
+      },
+    },
+  });
+  expect((await broken.relay.fetch(post(body(ios())))).status).toBe(502);
+  expect(broken.relay.counts).toEqual({ "provider-error": 1 });
   const { relay: iosOnly } = setup({ fcm: undefined });
   expect((await iosOnly.fetch(post(body(android())))).status).toBe(503);
 });

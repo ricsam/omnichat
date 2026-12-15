@@ -289,11 +289,25 @@ export function createRelay(options: RelayOptions) {
       count("limited");
       return failure(429, "Too many notifications");
     }
-    return deliver(registration, {
-      class: parsed.class,
-      key: parsed.key,
-      payload: parsed.payload,
-    });
+    try {
+      return await deliver(registration, {
+        class: parsed.class,
+        key: parsed.key,
+        payload: parsed.payload,
+      });
+    } catch (error) {
+      // A network failure or timeout talking to APNs or FCM. Log only its
+      // kind: messages can quote requests.
+      count("provider-error");
+      console.warn(
+        JSON.stringify({
+          relay: "provider-error",
+          platform: registration.platform,
+          error: error instanceof Error ? error.name : "unknown",
+        }),
+      );
+      return failure(502, "Delivery failed");
+    }
   }
 
   return {
