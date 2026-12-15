@@ -1,11 +1,13 @@
 import {
   useEffect,
+  useEffectEvent,
   useId,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
   type ChangeEvent,
+  type DragEvent,
   type KeyboardEvent,
 } from "react";
 import { LexicalComposer } from "@lexical/react/LexicalComposer";
@@ -18,12 +20,13 @@ import { LinkPlugin } from "@lexical/react/LexicalLinkPlugin";
 import { OnChangePlugin } from "@lexical/react/LexicalOnChangePlugin";
 import { MarkdownShortcutPlugin } from "@lexical/react/LexicalMarkdownShortcutPlugin";
 import { LexicalErrorBoundary } from "@lexical/react/LexicalErrorBoundary";
-import { $createQuoteNode } from "@lexical/rich-text";
+import { $createQuoteNode, DRAG_DROP_PASTE } from "@lexical/rich-text";
 import {
   INSERT_UNORDERED_LIST_COMMAND,
   INSERT_ORDERED_LIST_COMMAND,
 } from "@lexical/list";
 import { TOGGLE_LINK_COMMAND } from "@lexical/link";
+import { mergeRegister } from "@lexical/utils";
 import {
   $createParagraphNode,
   $getRoot,
@@ -31,8 +34,11 @@ import {
   $isRangeSelection,
   $setSelection,
   type RangeSelection,
+  COMMAND_PRIORITY_EDITOR,
+  COMMAND_PRIORITY_HIGH,
   FORMAT_TEXT_COMMAND,
   CLEAR_HISTORY_COMMAND,
+  PASTE_COMMAND,
 } from "lexical";
 import { $setBlocksType } from "@lexical/selection";
 import {
@@ -70,6 +76,7 @@ import {
   visualState,
 } from "./composer-markdown";
 import { useMemberPicker } from "./composer-mentions";
+import { droppedFiles, namePasted, pastedFiles } from "./composer-files";
 import EmojiButton from "./EmojiButton";
 import { GiphyPicker, GiphyImage } from "./Giphy";
 import { createPortal } from "react-dom";
@@ -314,6 +321,10 @@ function ComposerEditor({
   async function upload(event: ChangeEvent<HTMLInputElement>) {
     const files = Array.from(event.target.files ?? []);
     event.target.value = "";
+    await attach(files);
+  }
+
+  async function attach(files: File[]) {
     if (!files.length || busy.current || disabled) return;
     busy.current = true;
     setUploading(true);
@@ -360,6 +371,50 @@ function ComposerEditor({
     }
   }
 
+  // Pasted images and files, and files dropped on the composer, attach like
+  // the ones picked with the paperclip. Pasted text still pastes as text.
+  const attachPasted = useEffectEvent((files: File[]) => {
+    void attach(namePasted(files));
+  });
+  const attachDropped = useEffectEvent((files: File[]) => {
+    void attach(files);
+  });
+  useEffect(
+    () =>
+      mergeRegister(
+        editor.registerCommand(
+          PASTE_COMMAND,
+          (event) => {
+            const files = pastedFiles(
+              "clipboardData" in event
+                ? event.clipboardData
+                : "dataTransfer" in event
+                  ? event.dataTransfer
+                  : null,
+            );
+            if (!files.length) return false;
+            event.preventDefault();
+            attachPasted(files);
+            return true;
+          },
+          COMMAND_PRIORITY_HIGH,
+        ),
+        // Lexical turns a drop of files on the editor into this command.
+        editor.registerCommand(
+          DRAG_DROP_PASTE,
+          (files) => {
+            attachDropped(files);
+            return true;
+          },
+          COMMAND_PRIORITY_EDITOR,
+        ),
+      ),
+    [editor],
+  );
+  const [dropping, setDropping] = useState(false);
+  const carriesFiles = (event: DragEvent) =>
+    event.dataTransfer.types.includes("Files");
+
   function addLink() {
     setError(undefined);
     const url = window.prompt(
@@ -403,7 +458,29 @@ function ComposerEditor({
   }
 
   return (
-    <section className="composer" aria-label="Message composer">
+    <section
+      className={`composer${dropping ? " composer-dropping" : ""}`}
+      aria-label="Message composer"
+      onDragOver={(event) => {
+        if (!carriesFiles(event)) return;
+        // Take files here rather than letting the browser open them, but
+        // not while a message or an upload is on its way.
+        event.preventDefault();
+        event.dataTransfer.dropEffect = locked ? "none" : "copy";
+        setDropping(!locked);
+      }}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+          setDropping(false);
+      }}
+      onDrop={(event) => {
+        setDropping(false);
+        // The editor attaches what is dropped on it by itself.
+        if (event.defaultPrevented || !carriesFiles(event)) return;
+        event.preventDefault();
+        if (!locked) void attach(droppedFiles(event.dataTransfer));
+      }}
+    >
       {replyTo !== undefined && (
         <div className="composer-reply">
           <Reply size={16} />
@@ -459,6 +536,12 @@ function ComposerEditor({
           value={markdown}
           disabled={locked}
           onChange={(event) => edit(event.target.value, rawQuery(event.target))}
+          onPaste={(event) => {
+            const files = pastedFiles(event.clipboardData);
+            if (!files.length) return;
+            event.preventDefault();
+            void attach(namePasted(files));
+          }}
         />
       )}
       <HistoryPlugin />

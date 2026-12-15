@@ -34,7 +34,7 @@ Remove the bootstrap Secret reference after first sign-in and upgrade again. Per
 
 - Public and private channels, direct and group messages, persistent history, and live updates.
 - Markdown messages with a Lexical visual editor, formatting shortcuts, and raw Markdown mode. Source that cannot round-trip safely stays in raw mode. Click the send shortcut or open **Settings → Keyboard** to switch from ⌘ / Ctrl + Enter to Enter for this account in this browser. Shift + Enter always inserts a new line.
-- Member-only file downloads, authenticated raster previews and a recent-files list drawn from the open conversation’s loaded history.
+- Attach files with the paperclip, by pasting a screenshot, copied image or file, or by dropping files on the message box. Member-only file downloads, authenticated raster previews and a recent-files list drawn from the open conversation’s loaded history.
 - Discussion threads, searchable emoji and shared reaction counts. Reply to a message with **Open thread**: thread replies stay out of the main chat unless you check **Also send to #channel** (**Also send as direct message** in a DM). Edit or delete messages and load earlier history.
 - Unread and @mention counts, jump to first unread, typing indicators and online presence. Use **@** to pick a member, **Details** to mute a conversation or **Settings → Notifications** for Do Not Disturb.
 - **Search messages** finds words across joined conversations. Pin for everyone, save privately for later, and keep unsent text drafts on this browser, separately for each conversation and thread.

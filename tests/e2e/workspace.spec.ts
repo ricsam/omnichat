@@ -408,6 +408,79 @@ test("the send hint opens Keyboard and both editors honor the saved shortcut", a
   await expect(page.getByTestId("message").last()).toContainText("Raw line");
 });
 
+test("pasted and dropped images and files attach to the message", async ({
+  page,
+  context,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await context.grantPermissions(["clipboard-read", "clipboard-write"]);
+  await login(page);
+  await createChannel(page, "screenshots");
+  const rich = page.getByRole("textbox", { name: "Message", exact: true });
+  const pending = page.getByLabel("Pending attachments");
+  const pasted = /Pasted image \d{4}-\d{2}-\d{2} at \d{2}\.\d{2}\.\d{2}\.png/;
+  // A screenshot on the system clipboard attaches instead of pasting.
+  await page.evaluate(async () => {
+    const png = atob(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+    );
+    const pixel = new Blob([Uint8Array.from(png, (c) => c.charCodeAt(0))], {
+      type: "image/png",
+    });
+    await navigator.clipboard.write([
+      new ClipboardItem({ "image/png": pixel }),
+    ]);
+  });
+  await rich.click();
+  await rich.press("ControlOrMeta+V");
+  await expect(pending).toContainText(pasted);
+  await expect(rich).toHaveText("");
+  // Copied text still pastes as text.
+  await page.evaluate(() => navigator.clipboard.writeText("Fresh from QA"));
+  await rich.press("ControlOrMeta+V");
+  await expect(rich).toHaveText("Fresh from QA");
+  // A file dropped on the editor attaches too.
+  const drag = await page.evaluateHandle(() => {
+    const data = new DataTransfer();
+    data.items.add(
+      new File(["# Checklist"], "checklist.md", { type: "text/markdown" }),
+    );
+    return data;
+  });
+  await rich.dispatchEvent("dragover", { dataTransfer: drag });
+  await expect(page.locator(".composer")).toHaveClass(/composer-dropping/);
+  await rich.dispatchEvent("drop", { dataTransfer: drag });
+  await expect(page.locator(".composer")).not.toHaveClass(/composer-dropping/);
+  await expect(pending).toContainText("checklist.md");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  const sent = page.getByTestId("message").last();
+  await expect(sent).toContainText("Fresh from QA");
+  await expect(sent.getByRole("link", { name: /checklist\.md/ })).toBeVisible();
+  await expect(
+    sent.getByRole("link", { name: pasted }).locator("img"),
+  ).toHaveAttribute("src", /\/preview$/);
+  // The Markdown editor takes pasted files as well.
+  await page.getByRole("button", { name: "Switch to Markdown mode" }).click();
+  const raw = page.getByLabel("Message Markdown source");
+  await page.evaluate(async () => {
+    const text = new Blob(["col\n1"], { type: "text/plain" });
+    const file = new File([text], "export.csv", { type: "text/csv" });
+    const data = new DataTransfer();
+    data.items.add(file);
+    document.querySelector("textarea.composer-raw")!.dispatchEvent(
+      new ClipboardEvent("paste", {
+        clipboardData: data,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+  await expect(pending).toContainText("export.csv");
+  await expect(raw).toHaveValue("");
+  expect(errors).toEqual([]);
+});
+
 async function createChannel(page: Page, name: string) {
   await page
     .getByRole("button", { name: "Create channel", exact: true })
