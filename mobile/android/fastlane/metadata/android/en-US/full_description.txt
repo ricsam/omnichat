@@ -8,7 +8,7 @@ WHAT YOU CAN DO
 • Reply in threads, keep replies in the thread or also send them to the conversation
 • React to messages with emoji
 • See unread messages and @mentions at a glance, and pick up where you left off
-• Join huddles with audio, also with the screen off; open video and screen sharing in your browser
+• Talk in huddles with voice and video, see the screens others share, and keep talking with the screen off
 • Answer incoming huddles in direct messages like a phone call
 • Get notifications with the sender and the text, encrypted between your team's server and your phone
 • Mute conversations and pause notifications with Do Not Disturb

@@ -15,7 +15,8 @@ This policy covers the Omnichat apps for Android and iOS ("the apps") and the Om
 - **Server and account.** The server address you enter, and your name, email address and account ID as your server returns them.
 - **Signing in.** Your password goes only to your server when you sign in, and the apps don't store it. Single sign-on happens in your browser, with your organization's identity provider. The apps keep your server session (a cookie), the server address, your account ID and when the session expires, encrypted with a key in the Android Keystore or the iOS Keychain, in storage that is never backed up.
 - **Messages and drafts.** The apps load conversations from your server while you use them. Message history and unsent drafts are not saved on the phone.
-- **Microphone.** Used only when you start, join or answer a huddle. The audio goes to the huddle (LiveKit) server your Omnichat server uses and is not recorded by the apps. On Android the app also asks for the microphone when you turn on notifications that ring, so that answering a huddle works. The apps never use the camera.
+- **Microphone.** Used only when you start, join or answer a huddle. The audio goes to the huddle (LiveKit) server your Omnichat server uses and is not recorded by the apps. On Android the app also asks for the microphone when you turn on notifications that ring, so that answering a huddle works.
+- **Camera.** Used only when you turn it on in a huddle you are in, and only while the app is open: it is off when you join or answer, and pauses when you leave the app or lock the phone. The app asks for camera access the first time you turn it on. The video goes to the same huddle (LiveKit) server, which passes it to the others in the huddle; the apps don't record or store it.
 - **Links.** "Open in browser" opens pages of your server in your browser, where your browser's own settings apply.
 
 ## Notifications
@@ -38,7 +39,7 @@ Turning notifications off, or signing out, deletes the content keys on your phon
 
 ## Huddles
 
-Huddle audio travels between participants through the LiveKit server that your Omnichat server is configured to use, chosen by the operator. Video and screen sharing open in your browser.
+Huddle audio and video travel between participants through the LiveKit server that your Omnichat server is configured to use, chosen by the operator. The apps show the cameras and shared screens of others in the huddle; sharing your own screen opens in your browser.
 
 ## Data we collect
 
