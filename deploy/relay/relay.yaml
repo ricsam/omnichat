@@ -1,0 +1,175 @@
+# The Omnichat push relay (docs/push-protocol.md), as the official instance
+# at https://push.omnichat.fyi runs it. Credentials live only in the Secret
+# omnichat-push-relay, created separately (README.md). Apply with:
+#   kubectl apply -f deploy/relay/relay.yaml
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: omnichat-push
+  labels:
+    app.kubernetes.io/part-of: omnichat
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: omnichat-push-relay
+  namespace: omnichat-push
+  labels:
+    app.kubernetes.io/name: omnichat-push-relay
+    app.kubernetes.io/part-of: omnichat
+spec:
+  # Stateless: every limit lives in memory, so two replicas only share load
+  # and keep the relay up during a node drain or a rollout.
+  replicas: 2
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxUnavailable: 0
+      maxSurge: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: omnichat-push-relay
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: omnichat-push-relay
+        app.kubernetes.io/part-of: omnichat
+      annotations:
+        # Bump after changing the Secret, to restart the relay with it.
+        omnichat/secret-revision: "1"
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 20
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app.kubernetes.io/name: omnichat-push-relay
+      containers:
+        - name: relay
+          image: ghcr.io/ricsam/omnichat-server:0.5.0-rc.1
+          imagePullPolicy: IfNotPresent
+          command: ["bun", "backend/relay/main.ts"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          env:
+            - name: NODE_ENV
+              value: production
+            - name: HOST
+              value: 0.0.0.0
+            - name: PORT
+              value: "3000"
+          envFrom:
+            # RELAY_HPKE_KEY_ID, RELAY_HPKE_PRIVATE_KEY, the PUSH_APNS_* group
+            # and the PUSH_FCM_* group (see README.md).
+            - secretRef:
+                name: omnichat-push-relay
+          ports:
+            - name: http
+              containerPort: 3000
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 20
+            timeoutSeconds: 3
+            failureThreshold: 3
+          resources:
+            requests:
+              cpu: 20m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 16Mi
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: omnichat-push-relay
+  namespace: omnichat-push
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: omnichat-push-relay
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: omnichat-push-relay
+  namespace: omnichat-push
+  labels:
+    app.kubernetes.io/name: omnichat-push-relay
+spec:
+  selector:
+    app.kubernetes.io/name: omnichat-push-relay
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: omnichat-push-relay
+  namespace: omnichat-push
+spec:
+  ingressClassName: traefik
+  rules:
+    - host: push.omnichat.fyi
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: omnichat-push-relay
+                port:
+                  name: http
+---
+# Only Traefik reaches the relay. Egress stays open: APNs and FCM.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: omnichat-push-relay-ingress
+  namespace: omnichat-push
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: omnichat-push-relay
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+      ports:
+        - port: 3000
+          protocol: TCP

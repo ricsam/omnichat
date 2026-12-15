@@ -131,6 +131,26 @@
         }
       }
     },
+    "push": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["relay"],
+      "properties": {
+        "relay": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["enabled", "url"],
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "url": {
+              "type": "string",
+              "pattern": "^https://[^/@?#\\s]+$",
+              "description": "Exact HTTPS origin of the push relay."
+            }
+          }
+        }
+      }
+    },
     "livekit": {
       "type": "object",
       "additionalProperties": false,

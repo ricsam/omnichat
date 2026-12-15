@@ -62,6 +62,8 @@ Check `https://chat.example.com/api/health` on your host and sign in at `app.url
 
 ## Upgrades and recovery
 
+**Upgrading from 0.4.0:** Version 0.5.0 delivers push to the official iOS and Android apps through the push relay at `push.omnichat.fyi`, which is on by default (`push.relay`). It also encrypts each notification for the phone, so that notifications can show the sender and text. No new Secrets are required, and the server needs outbound HTTPS to the relay. On first start the server migrates SQLite to schema version 7, which records how each registration is delivered. Back up `/data` first; to roll back, restore the backup. Direct APNs and FCM credentials keep working. Apps from before 0.5.0 keep getting the generic plaintext alerts until they update. See [push notifications](#push-notifications).
+
 **Upgrading from 0.3.0:** Version 0.4.0 rings phones for new huddles in direct messages, and the iOS and Android apps of this release join huddles with audio and show threads and huddle state. On first start the server migrates SQLite to schema version 6, which records whether a push registration rings and keeps an iPhone's VoIP token encrypted like its other device token. Existing registrations don't ring until the app registers again. Back up `/data` first; to roll back, restore the backup. No new Secrets or values are required: rings use the existing APNs and FCM credentials, and iOS rings are VoIP pushes to `<bundle ID>.voip` signed with the same key. LiveKit's `wss://` address must be reachable from phones as well as browsers. See [huddle rings](https://github.com/ricsam/omnichat/blob/main/docs/push.md#huddle-rings).
 
 **Upgrading from 0.2.x:** Version 0.3.0 keeps thread replies in their thread unless the sender also sends them to the conversation, ends a huddle once everyone has left, saves the huddle chat in the notice's thread and rings the other members of a direct message huddle. On first start the server migrates SQLite to schema version 5. Replies sent before the upgrade stay in the conversation history, and earlier huddle notices become ended huddles of unknown length. Back up `/data` first: do not roll back to 0.2.x on the migrated database, restore the backup instead. No new Secrets or values are required. With huddles enabled, the server asks LiveKit RoomService who is in a live huddle when people join or leave and every 15 seconds, with the `ListRooms` and `ListParticipants` access that huddle notices already need. If RoomService is unreachable, a huddle stays open until it is reachable again. The iOS and Android apps keep working, but they show huddle notices without their live or ended state and cannot show replies kept in a thread.
@@ -96,12 +98,26 @@ livekit:
 
 GIFs are disabled by default. To enable them, provision a separate Secret (for example `omnichat-giphy`) containing a [GIPHY Web API key](https://developers.giphy.com/docs/api/) under `GIPHY_API_KEY`. Set `secrets.giphy.existingSecret` to its name and optionally `secrets.giphy.key` to a custom key name. Signed-in users can read this browser key. Their browsers send searches and GIF lookups directly to GIPHY and load images from its media hosts. Leave `secrets.giphy.existingSecret` empty to disable these requests.
 
-Native push is off by default. Use a server image with push support and your own matching mobile builds. To enable either provider, provision an external Secret with the **exact keys** below and set the corresponding reference in your values file. Leave the reference empty to disable it. Never put provider credentials in Helm values or mobile builds.
+### Push notifications
+
+The official Omnichat apps get push through the push relay at `push.omnichat.fyi`, which is on by default. The relay holds the apps' APNs key and Firebase account. The server needs outbound HTTPS to it, but no Secret or account.
+
+- **What leaves your server:** each notification is encrypted for the phone that registered for it. The relay, Apple and Google see an opaque registration, whether it is an alert, a ring or a ring cancel, its size in 256-byte steps and its timing. They see no names, text or Omnichat IDs. The relay sees this server's signing key and IP address.
+- **When:** nothing is sent until a user turns on push in the app.
+- **Turning it off:** to keep every notification inside your network, turn the relay off. The official apps then get no push from this server.
+
+```yaml
+push:
+  relay:
+    enabled: false
+```
+
+If you build and distribute your own app, give the server that app's credentials instead (direct push), or run your own relay (`deploy/relay`) and set `push.relay.url`. For direct push, provision an external Secret with the **exact keys** below and set the corresponding reference in your values file. Leave a reference empty to disable it. Never put provider credentials in Helm values or mobile builds.
 
 - `secrets.apns.existingSecret`: `PUSH_APNS_TEAM_ID`, `PUSH_APNS_KEY_ID`, `PUSH_APNS_BUNDLE_ID`, `PUSH_APNS_ENVIRONMENT` (`sandbox` or `production`) and `PUSH_APNS_PRIVATE_KEY` (Apple `.p8` PEM).
 - `secrets.fcm.existingSecret`: `PUSH_FCM_PACKAGE_NAME` (Android application ID) and `PUSH_FCM_SERVICE_ACCOUNT_JSON` (Google service account JSON for the same Firebase project).
 
-Users must opt in on their devices. The pod sends metadata directly to Apple or Google; see the [push guide](https://github.com/ricsam/omnichat/blob/main/docs/push.md) for egress, privacy and signing requirements. Keep `APP_SECRET` stable; it also protects device tokens at rest.
+Users must opt in on their devices. See the [push guide](https://github.com/ricsam/omnichat/blob/main/docs/push.md) for egress, privacy and signing requirements. Keep `APP_SECRET` stable: it protects device registrations at rest and derives the key that signs requests to the relay. A new `APP_SECRET` means every phone must register again.
 
 ConfigMap changes restart the pod. For externally updated Secret contents, increment `secretRevision` and upgrade. This is not a way to rotate `APP_SECRET` safely.
 
