@@ -16,7 +16,6 @@ import type {
   RealtimeEvent,
   User,
 } from "../shared/types";
-import { replyPreview } from "../shared/replies";
 import { api, ApiError, errorMessage, json } from "./api";
 import { Brand, ErrorNotice, useMedia } from "./ui";
 import Login from "./Login";
@@ -113,9 +112,6 @@ function Workspace({
   const [loaded, setLoaded] = useState(false);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [users, setUsers] = useState<User[]>([]);
-
-  const [replyId, setReplyId] = useState<string>();
-
   const [error, setError] = useState("");
   const people = useMemo(
     () => new Map(users.map((person) => [person.id, person])),
@@ -280,7 +276,6 @@ function Workspace({
     };
   }, [loadConversations]);
   useEffect(() => {
-    setReplyId(undefined);
     setMobileOpen(false);
     setError("");
   }, [selectedId, selection?.joined]);
@@ -367,12 +362,9 @@ function Workspace({
     if (!id) return;
     const result = await api<{ message: Message }>(
       `/conversations/${id}/messages`,
-      json("POST", { markdown, attachmentIds, replyToId: replyId, giphyId }),
+      json("POST", { markdown, attachmentIds, giphyId }),
     );
-    if (selectedRef.current === id) {
-      setReplyId((current) => (current === replyId ? undefined : current));
-      timeline.sent(result.message);
-    }
+    if (selectedRef.current === id) timeline.sent(result.message);
   }
   async function togglePin(message: Message) {
     await api(
@@ -399,9 +391,6 @@ function Workspace({
   function failed(e: unknown) {
     setError(errorMessage(e));
   }
-  const original = replyId
-    ? visibleMessages.find((m) => m.id === replyId)
-    : undefined;
   const panelOpen =
     !!selection?.joined &&
     (dialog === "details" ||
@@ -604,7 +593,6 @@ function Workspace({
                         openHuddle={
                           config.callsEnabled ? openHuddle : undefined
                         }
-                        onReply={() => setReplyId(message.id)}
                         onReacted={(reactions) => {
                           // An SSE echo or a newer reaction can beat this response.
                           setMessages((list) =>
@@ -669,14 +657,6 @@ function Workspace({
                       onSend={send}
                       enterToSend={enterToSend}
                       giphyEnabled={config.giphyEnabled}
-                      replyTo={
-                        replyId
-                          ? original
-                            ? replyPreview(original)
-                            : null
-                          : undefined
-                      }
-                      cancelReply={() => setReplyId(undefined)}
                       maxUploadBytes={config.maxUploadBytes}
                     />
                     <div className="composer-footnote">

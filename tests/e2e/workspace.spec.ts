@@ -399,7 +399,7 @@ async function createChannel(page: Page, name: string) {
   await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
 }
 
-test("emoji at the caret, live reactions, replies, and incoming-only chimes", async ({
+test("emoji at the caret, live reactions, quotes, and incoming-only chimes", async ({
   page,
   browser,
 }, info) => {
@@ -476,9 +476,15 @@ test("emoji at the caret, live reactions, replies, and incoming-only chimes", as
   await original.getByRole("button", { name: /👍 2/ }).click();
   await expect(parent.getByRole("button", { name: /👍 1: You/ })).toBeVisible();
   expect(await tones()).toEqual([]);
+  // Conversations reply in threads: a message offers Open thread, not Reply.
   await original.hover();
-  await original.getByRole("button", { name: "Reply", exact: true }).click();
-  await expect(other.getByText("Replying to Alex Morgan")).toBeVisible();
+  await expect(
+    original.getByRole("button", { name: "Open thread", exact: true }),
+  ).toBeVisible();
+  await expect(
+    original.getByRole("button", { name: "Reply", exact: true }),
+  ).toHaveCount(0);
+  await expect(other.locator(".composer-reply")).toHaveCount(0);
   await other.getByRole("button", { name: "Switch to Markdown mode" }).click();
   const raw = other.getByLabel("Message Markdown source");
   await raw.fill("Yes !");
@@ -492,12 +498,9 @@ test("emoji at the caret, live reactions, replies, and incoming-only chimes", as
   await raw.press("Control+Enter");
   const reply = page.getByTestId("message").last();
   await expect(reply).toContainText("Yes 🎉!");
-  await expect(reply.locator(".reply-preview")).toContainText("Ship 🚀 today?");
+  await expect(reply.locator(".reply-preview")).toHaveCount(0);
   await expect.poll(tones).toEqual(["tone:660", "tone:880"]);
   expect(await durationMs("tone:660")).toBeCloseTo(395, 0);
-  await reply.hover();
-  await reply.getByRole("button", { name: "Reply", exact: true }).click();
-  await expect(rich).toBeFocused();
   await page.screenshot({ path: info.outputPath("replies.png") });
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(
@@ -508,7 +511,6 @@ test("emoji at the caret, live reactions, replies, and incoming-only chimes", as
   expect(stamp!.x + stamp!.width).toBeLessThanOrEqual(actions!.x);
   await page.screenshot({ path: info.outputPath("replies-mobile.png") });
   await page.setViewportSize({ width: 1280, height: 720 });
-  await page.getByRole("button", { name: "Cancel reply" }).click();
   await page.getByRole("button", { name: "Settings", exact: true }).click();
   await page.getByRole("checkbox", { name: "New messages" }).uncheck();
   await page
@@ -541,6 +543,25 @@ test("emoji at the caret, live reactions, replies, and incoming-only chimes", as
   await raw.press("Control+Enter");
   await expect(reply).toContainText("Ready");
   expect(await tones()).toEqual([]);
+  // Quotes sent by other clients still show their parent, then its deletion.
+  const parentId = await parent
+    .locator("xpath=..")
+    .getAttribute("data-message-id");
+  const roomId = page.url().match(/\/channels\/([0-9a-f-]{36})/)![1];
+  const quoted = await other.request.post(
+    `/api/conversations/${roomId}/messages`,
+    {
+      headers: { Origin: new URL(other.url()).origin },
+      data: { markdown: "Quoting the plan", replyToId: parentId },
+    },
+  );
+  expect(quoted.status()).toBe(201);
+  await expect(
+    page
+      .getByTestId("message")
+      .filter({ hasText: "Quoting the plan" })
+      .locator(".reply-preview"),
+  ).toContainText("Ship 🚀 today?");
   await parent.hover();
   page.once("dialog", (dialog) => void dialog.accept());
   await parent.getByRole("button", { name: "Delete message" }).click();

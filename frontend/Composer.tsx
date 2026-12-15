@@ -81,8 +81,9 @@ interface ComposerProps {
     giphyId?: string,
   ) => Promise<void>;
   giphyEnabled: boolean;
+  // A message being quoted, or null when it is no longer available.
   replyTo?: ReplyPreview | null;
-  cancelReply: () => void;
+  cancelReply?: () => void;
   conversationId: string;
   enterToSend: boolean;
   disabled?: boolean;
