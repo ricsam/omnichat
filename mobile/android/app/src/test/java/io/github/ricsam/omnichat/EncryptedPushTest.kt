@@ -90,6 +90,10 @@ class EncryptedPushTest {
         val thread = targets.getValue("mention in a thread-only reply")
         assertEquals("Thread in #general", thread.heading)
         assertEquals("a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d", thread.destination.threadRootId)
+        // A conversation's notification and a thread's in it are separate: each opens its own place.
+        assertEquals(channel.conversationId, channel.notificationTag)
+        assertEquals("${channel.conversationId}/a1b2c3d4-e5f6-4a7b-8c9d-0e1f2a3b4c5d", thread.notificationTag)
+        assertEquals("9e8d7c6b-5a49-4382-a1b0-c9d8e7f6a5b4", targets.getValue("direct message").notificationTag)
         assertEquals("Lunch at 12?\nI booked the usual place.", targets.getValue("direct message").message)
         val ring = targets.getValue("ring in a group direct message")
         assertEquals(PushTarget.RING, ring.kind)

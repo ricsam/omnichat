@@ -81,14 +81,16 @@ class MessagingService : FirebaseMessagingService() {
     private fun channel(manager: NotificationManager) =
         manager.createNotificationChannel(NotificationChannel(CHANNEL_ID, "Messages", NotificationManager.IMPORTANCE_DEFAULT))
 
-    // One notification per conversation. With the server's text (encrypted pushes), it lists the
-    // conversation's latest messages until it is dismissed or tapped; plaintext pushes say only "New
-    // message" or "Huddle started". Private: a secure lock screen hides the text.
+    // One notification per conversation, and one per thread for replies kept in their thread. With
+    // the server's text (encrypted pushes), it lists the latest messages until it is dismissed or
+    // tapped; plaintext pushes say only "New message" or "Huddle started". Private: a secure lock
+    // screen hides the text.
     private fun alert(target: PushTarget) {
         val manager = getSystemService(NotificationManager::class.java)
         channel(manager)
         val route = Intent(this, NotificationEntry::class.java)
             .setAction(target.messageId)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             .putExtra("server", target.server)
             .putExtra("userId", target.userId)
             .putExtra("conversationId", target.conversationId)
@@ -106,13 +108,13 @@ class MessagingService : FirebaseMessagingService() {
             .setContentIntent(tap)
             .setAutoCancel(true)
         if (target.body != null) {
-            val shown = manager.activeNotifications.firstOrNull { it.tag == target.conversationId && it.id == ALERT_ID }
+            val shown = manager.activeNotifications.firstOrNull { it.tag == target.notificationTag && it.id == ALERT_ID }
             val lines = (shown?.notification?.extras?.getStringArrayList(LINES).orEmpty() + target.message).takeLast(MAX_LINES)
             builder.addExtras(Bundle().apply { putStringArrayList(LINES, ArrayList(lines)) })
             if (lines.size == 1) builder.setStyle(Notification.BigTextStyle().bigText(target.message))
             else builder.setStyle(Notification.InboxStyle().also { style -> lines.forEach { style.addLine(it) } }).setNumber(lines.size)
         }
-        manager.notify(target.conversationId, ALERT_ID, builder.build())
+        manager.notify(target.notificationTag, ALERT_ID, builder.build())
     }
 
     // An alert for this session that didn't decrypt: say only that there is something new, if
