@@ -132,7 +132,12 @@ final class StubServer: URLProtocol {
             respond(200, #"{"messages":[\#(Self.message)],"hasMore":false,"hasNewer":false}"#)
         case ("POST", "/api/conversations/\(Self.room)/messages") where cookie == Self.cookie:
             let fields = Self.json(request) ?? [:]
-            if fields.count == 2, fields["markdown"] as? String == "A reply", fields["replyToId"] as? String == Self.parentID {
+            if fields.count == 1, fields["markdown"] as? String == "Hello again" {
+                respond(201, #"{"message":{"id":"8a7b6c5d-4e3f-4a2b-9c1d-0e9f8a7b6c5d","conversationId":"\#(Self.room)","author":\#(Self.user),"markdown":"Hello again","attachments":[],"reactions":[],"createdAt":"2026-01-01T10:01:00.555Z"}}"#)
+            } else if fields.count == 1, fields["markdown"] as? String == "Elsewhere" {
+                // A broken server places the message in another conversation.
+                respond(201, #"{"message":{"id":"5b4a3c2d-1e0f-4a9b-8c7d-6e5f4a3b2c1d","conversationId":"\#(Self.legacyRoom)","author":\#(Self.user),"markdown":"Elsewhere","attachments":[],"reactions":[],"createdAt":"2026-01-01T10:01:30.555Z"}}"#)
+            } else if fields.count == 2, fields["markdown"] as? String == "A reply", fields["replyToId"] as? String == Self.parentID {
                 respond(201, #"{"message":{"id":"b9d01851-1e75-4912-9f7e-41f8da7595d3","conversationId":"\#(Self.room)","author":\#(Self.user),"markdown":"A reply","attachments":[],"reactions":[],"createdAt":"2026-01-01T10:01:00.555Z","threadRootId":"\#(Self.parentID)","replyTo":{"id":"\#(Self.parentID)","authorName":"Alex","excerpt":"Hello"}}}"#)
             } else if fields.count == 3, fields["markdown"] as? String == "In thread",
                       fields["replyToId"] as? String == Self.parentID, fields["threadOnly"] as? Bool == true {
@@ -348,7 +353,7 @@ final class SessionFlowTests: XCTestCase {
         XCTAssertNil(space.dndUntil)
     }
 
-    func testHistoryAndReplyUseTheCurrentConversationAndSession() async throws {
+    func testHistoryAndPostsUseTheCurrentConversationAndSession() async throws {
         let keychain = Keychain(service: "org.omnichat.tests.\(UUID().uuidString)")
         defer { try? keychain.clear() }
         let client = account(keychain)
@@ -357,15 +362,25 @@ final class SessionFlowTests: XCTestCase {
         await client.login(email: "alex@example.invalid", password: "example")
         let api = try XCTUnwrap(client.workspace?.api)
         let page = try await api.get(MessagePage.self, "/conversations/\(StubServer.room)/messages", query: Window.latest.query)
-        let parent = try XCTUnwrap(page.messages.first)
-        let outgoing = Draft(text: "A reply", reply: parent)
+        XCTAssertEqual(page.messages.map(\.id), [StubServer.parentID])
+        // Replying happens in threads: a message in the conversation is only its text.
+        let outgoing = Draft(text: "Hello again")
         let result = try await api.post(outgoing, to: StubServer.room)
         XCTAssertEqual(result.markdown, outgoing.text)
-        XCTAssertEqual(result.replyTo?.id, parent.id)
+        XCTAssertNil(result.replyTo)
+        XCTAssertNil(result.threadRootId)
         do {
-            _ = try await api.post(outgoing, to: UUID().uuidString)
-            XCTFail("A reply must stay in the same room")
+            _ = try await api.post(Draft(text: "Elsewhere"), to: StubServer.room)
+            XCTFail("A message must stay in the conversation it was sent to")
         } catch ChatError.invalidResponse { }
+        // A thread root that isn't a message ID is refused before anything is sent.
+        let posts = { StubServer.requests.current.filter { $0 == "POST /api/conversations/\(StubServer.room)/messages" }.count }
+        let sent = posts()
+        do {
+            _ = try await api.post(Draft(text: "In thread"), to: StubServer.room, thread: "../admin", threadOnly: true)
+            XCTFail("A thread root must be a message ID")
+        } catch ChatError.invalidResponse { }
+        XCTAssertEqual(posts(), sent)
     }
 
     func test401ClearsSessionAndUnrelatedLate401CannotClearNewLogin() async throws {

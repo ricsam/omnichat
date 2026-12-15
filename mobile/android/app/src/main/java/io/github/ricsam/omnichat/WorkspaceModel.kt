@@ -75,7 +75,6 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
         private set
     var draft by mutableStateOf("")
         private set
-    var reply by mutableStateOf<Message?>(null)
     // A message to point out in the conversation, such as the one a notification named.
     var highlight by mutableStateOf<String?>(null)
         private set
@@ -86,7 +85,6 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
         private set
     var threadDraft by mutableStateOf("")
         private set
-    var threadQuote by mutableStateOf<Message?>(null)
     // Thread replies stay in the thread unless also sent to the conversation.
     var alsoSend by mutableStateOf(false)
     var threadNote by mutableStateOf<String?>(null)
@@ -262,13 +260,11 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
         unreadMarker = null
         drafts.clear()
         draft = ""
-        reply = null
         highlight = null
         anchor = null
         thread = null
         threadDrafts.clear()
         threadDraft = ""
-        threadQuote = null
         alsoSend = false
         threadNote = null
         threadOnlyReplies = true
@@ -344,14 +340,12 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
         highlight = null
         anchor = null
         draft = ""
-        reply = null
     }
 
     private fun closeThread() {
         thread?.let { if (threadDraft.isEmpty()) threadDrafts.remove(it.rootId) else threadDrafts[it.rootId] = threadDraft }
         thread = null
         threadDraft = ""
-        threadQuote = null
         alsoSend = false
         threadNote = null
     }
@@ -389,7 +383,6 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
         anchor = at
         unreadMarker = selected.firstUnreadId
         draft = drafts[selected.id].orEmpty()
-        reply = null
         panel = Panel.ROOM
     }
 
@@ -407,11 +400,10 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
     fun send() = action {
         val id = checkNotNull(room).id
         if (draft.isBlank()) return@action
-        val message = client.send(id, draft, reply?.id)
+        val message = client.send(id, draft)
         history = history.copy(messages = (history.messages + message).distinctBy { it.id })
         draft = ""
         drafts.remove(id)
-        reply = null
     }
 
     fun toggleMute() = action {
@@ -510,7 +502,7 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
         if (threadDraft.isBlank()) return@action
         val only = keepsInThread(threadOnlyReplies, alsoSend)
         val message = try {
-            client.send(open.roomId, threadDraft, threadQuote?.id ?: open.rootId, only)
+            client.send(open.roomId, threadDraft, open.rootId, only)
         } catch (e: HttpFailure) {
             if (!predatesThreadOnly(e, only)) throw e
             // This server shows every reply in the conversation. Keep the draft and let the
@@ -524,7 +516,6 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
         thread = open.with(next)
         threadDraft = ""
         threadDrafts.remove(open.rootId)
-        threadQuote = null
         alsoSend = false
         threadNote = null
         merge(next.root)

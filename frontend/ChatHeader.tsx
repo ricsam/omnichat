@@ -22,6 +22,7 @@ export default function ChatHeader({
   openMembers,
   callsEnabled,
   joinCall,
+  huddleWindow,
   liveHuddle,
   detailsOpen,
   toggleDetails,
@@ -36,6 +37,8 @@ export default function ChatHeader({
   openMembers: () => void;
   callsEnabled: boolean;
   joinCall: () => void;
+  // This conversation's huddle runs in a window of its own: the button shows it.
+  huddleWindow?: boolean;
   // Someone is in a huddle here right now.
   liveHuddle: boolean;
   detailsOpen: boolean;
@@ -48,6 +51,7 @@ export default function ChatHeader({
     : !callsEnabled
       ? "An administrator must configure LiveKit to enable huddles"
       : "";
+  const join = liveHuddle && !reason && !huddleWindow;
   return (
     <header className="chat-header">
       {(mobile || !navOpen) && (
@@ -129,15 +133,17 @@ export default function ChatHeader({
             disabled={!!reason}
             title={
               reason ||
-              (liveHuddle
-                ? "Join the huddle in progress"
-                : "Join a voice or video huddle")
+              (huddleWindow
+                ? "Show the huddle window"
+                : liveHuddle
+                  ? "Join the huddle in progress"
+                  : "Join a voice or video huddle")
             }
-            aria-label={liveHuddle && !reason ? "Join huddle" : "Huddle"}
+            aria-label={join ? "Join huddle" : "Huddle"}
             onClick={joinCall}
           >
             <Headphones size={18} />
-            <span>{liveHuddle && !reason ? "Join huddle" : "Huddle"}</span>
+            <span>{join ? "Join huddle" : "Huddle"}</span>
           </button>
           {reason && (
             <span className="unavailable" role="tooltip">
