@@ -78,6 +78,12 @@ spec:
           ports:
             - name: http
               containerPort: 3000
+          # Traefik keeps routing to a stopping pod for a moment: keep
+          # answering until it has noticed, so a rollout drops nothing.
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sleep", "5"]
           readinessProbe:
             httpGet:
               path: /healthz
