@@ -259,13 +259,9 @@ class Api(
         put("dndUntil", until)
     }))
 
-    // `rings` asks a server that advertises push.rings to ring this device for direct message
-    // huddles. Older servers reject the whole body with it, and revocation never needs it.
-    suspend fun register(token: String, enable: Boolean, rings: Boolean = false) {
-        request("push/device", if (enable) "PUT" else "DELETE", buildJsonObject {
-            put("platform", "android")
-            put("token", token)
-            if (enable && rings) put("rings", true)
-        })
-    }
+    // PUT and DELETE /api/push/device with bodies from registrationBody and revocationBody: a
+    // sealed relay registration, a token, or a token as before 0.5.0 (PushRegistration.kt).
+    suspend fun registerPush(body: JsonObject) { request("push/device", "PUT", body) }
+
+    suspend fun unregisterPush(body: JsonObject) { request("push/device", "DELETE", body) }
 }

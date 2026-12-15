@@ -166,9 +166,12 @@ class ApiTest {
         server.enqueue(MockResponse().setBody("{}"))
         client.read(room, msg)
         assertEquals("/api/conversations/$room/read", take().path)
+        // Servers before 0.5.0 (legacy push) take the token itself, and revoke by it.
+        val legacy = PushState(PushMode.LEGACY, "device", rings = false)
         for (enabled in listOf(true, false)) {
             server.enqueue(MockResponse().setBody("{}"))
-            client.register("device", enabled)
+            if (enabled) client.registerPush(registrationBody(legacy, null, null))
+            else client.unregisterPush(checkNotNull(revocationBody(session.registered(legacy, 1))))
             val req = take()
             assertEquals(if (enabled) "PUT" else "DELETE", req.method)
             assertEquals("/api/push/device", req.path)
@@ -316,7 +319,9 @@ class ApiTest {
             Triple(false, true, """{"platform":"android","token":"device"}"""),
         )) {
             server.enqueue(MockResponse().setBody("""{"ok":true}"""))
-            signedIn.register("device", enable, rings)
+            val wanted = PushState(PushMode.LEGACY, "device", rings)
+            if (enable) signedIn.registerPush(registrationBody(wanted, null, null))
+            else signedIn.unregisterPush(checkNotNull(revocationBody(session.registered(wanted, 1))))
             val request = take()
             assertEquals(if (enable) "PUT" else "DELETE", request.method)
             assertEquals("/api/push/device", request.path)
@@ -324,8 +329,32 @@ class ApiTest {
         }
         server.enqueue(MockResponse().setBody("""{"name":"Team","callsEnabled":true,"push":{"ios":false,"android":true,"rings":true}}"""))
         val config = public.workspace()
-        assertTrue(config.callsEnabled && config.rings(pushAvailable = true))
+        assertEquals(PushMode.LEGACY, config.pushMode(relay = null))
+        assertTrue(config.callsEnabled && config.rings(pushAvailable = true, config.pushMode(relay = null)))
+        assertFalse(config.rings(pushAvailable = false, PushMode.LEGACY))
+        assertFalse(config.rings(pushAvailable = true, PushMode.NONE))
         assertNull(take().getHeader("Cookie"))
+    }
+
+    @Test fun encryptedPushRegistrationsTravelAsBuilt() = runBlocking {
+        // Through the relay (servers from 0.5.0): the sealed registration and the token's hash.
+        val key = ContentKey.generate(1)
+        val wanted = PushState(PushMode.RELAY, "fcm-token-for-the-relay:APA91b", rings = true, serverKey = base64url(ByteArray(32)))
+        val relay = RelayConfig.parse("https://push.example.test", "test:BOF2eEyd1EOX4gD06fF1AaFcVgACfrgC05tEvhsn3ahCXT5gA9S-TqE2REzOQbB9F3m9C23SpjaQE2XhOmZ-eVc")
+        val body = registration(wanted, key, BuildConfig.APPLICATION_ID, relay, System.currentTimeMillis())
+        server.enqueue(MockResponse().setBody("""{"ok":true}"""))
+        signedIn.registerPush(body)
+        val put = take()
+        assertEquals("PUT", put.method)
+        assertEquals("/api/push/device", put.path)
+        assertEquals(cookie, put.getHeader("Cookie"))
+        assertEquals(body.toString(), put.body.readUtf8())
+        server.enqueue(MockResponse().setBody("""{"ok":true}"""))
+        signedIn.unregisterPush(checkNotNull(revocationBody(session.rotated(key).registered(wanted, 1))))
+        val delete = take()
+        assertEquals("DELETE", delete.method)
+        assertEquals("/api/push/device", delete.path)
+        assertEquals("""{"platform":"android","tokenHash":"${sha256Hex(wanted.token)}"}""", delete.body.readUtf8())
     }
 
     private val grant = """{"token":"eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ4In0.c2lnbmF0dXJl","url":"wss://livekit.example.org","room":"omnichat-$room"}"""

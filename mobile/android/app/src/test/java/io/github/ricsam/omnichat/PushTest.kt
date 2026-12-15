@@ -34,6 +34,11 @@ class PushTest {
         assertEquals("Huddle started", parse(mapOf("kind" to "ring"))!!.text)
         assertEquals("New message", parse(mapOf("kind" to "message"))!!.text)
         assertEquals("New message", parse(mapOf("kind" to "mention"))!!.text)
+        // Plaintext pushes carry no text of their own, even if a sender adds some.
+        val plain = parse(mapOf("kind" to "ring", "title" to "Alice", "body" to "Hi", "caller" to "Alice"))!!
+        assertEquals("Omnichat", plain.heading)
+        assertEquals("Huddle started", plain.message)
+        assertNull(plain.title ?: plain.body ?: plain.caller)
     }
 
     @Test fun threadRootIsOptionalAndInvalidValuesAreIgnored() {
@@ -58,19 +63,24 @@ class PushTest {
 
     @Test fun registrationRingsFollowTheServerAndAreRemembered() {
         val session = Session(server, user, "a".repeat(43), Long.MAX_VALUE, "device")
-        // Old encrypted records have no ring flag: re-register once the server offers rings.
+        // Old encrypted records have no ring flag or push mode: a legacy registration. Register
+        // again once the server offers rings, or for a new token.
         val record = """{"server":"$server","userId":"$user","cookie":"${"a".repeat(43)}","expiresAt":${Long.MAX_VALUE},"pushToken":"device"}"""
         val old = Json.decodeFromString<Session>(record)
         assertEquals(session, old)
         assertFalse(old.pushRings)
-        assertTrue(old.registered("device", rings = false))
-        assertFalse(old.registered("device", rings = true))
-        assertFalse(old.registered("other", rings = false))
-        val ringing = old.copy(pushRings = true)
-        assertTrue(ringing.registered("device", rings = true))
-        assertFalse(ringing.registered("device", rings = false))
+        assertNull(old.pushMode ?: old.pushKey)
+        fun legacy(token: String, rings: Boolean) = PushState(PushMode.LEGACY, token, rings)
+        // Legacy registrations don't expire: launches and days change nothing.
+        assertEquals(Refresh.NONE, old.refresh(legacy("device", rings = false), Long.MAX_VALUE / 2, launch = true))
+        assertEquals(Refresh.REGISTER, old.refresh(legacy("device", rings = true), 0, launch = false))
+        assertEquals(Refresh.REGISTER, old.refresh(legacy("other", rings = false), 0, launch = false))
+        val ringing = old.registered(legacy("device", rings = true), 5)
+        assertTrue(ringing.pushRings)
+        assertEquals(Refresh.NONE, ringing.refresh(legacy("device", rings = true), 6, launch = true))
+        assertEquals(Refresh.REGISTER, ringing.refresh(legacy("device", rings = false), 6, launch = false))
         assertEquals(ringing, Json.decodeFromString<Session>(Json.encodeToString(ringing)))
         assertFalse(ringing.toString().contains("device"))
-        assertFalse(session.copy(pushToken = null).registered("device", rings = false))
+        assertNull(session.withoutPush().pushToken)
     }
 }

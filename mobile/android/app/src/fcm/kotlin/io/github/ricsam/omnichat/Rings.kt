@@ -47,6 +47,8 @@ import android.app.Person as CallPerson
 private const val CHANNEL = "huddle-calls"
 private const val RING_ID = 2
 private const val RECEIVED_AT = "receivedAt"
+// The caller the ring shows, so the incoming huddle screen names them at once.
+private const val CALLER = "caller"
 private const val SHOW = "io.github.ricsam.omnichat.RING_SHOW/"
 private const val ANSWER = "io.github.ricsam.omnichat.RING_ANSWER/"
 private const val DECLINE = "io.github.ricsam.omnichat.RING_DECLINE/"
@@ -80,7 +82,7 @@ internal object Ringer {
         })
     }
 
-    fun intent(context: Context, target: Class<*>, action: String, ring: PushTarget, receivedAt: Long): Intent =
+    fun intent(context: Context, target: Class<*>, action: String, ring: PushTarget, receivedAt: Long, caller: String): Intent =
         Intent(context, target).setAction(action + ring.messageId)
             .putExtra("server", ring.server)
             .putExtra("userId", ring.userId)
@@ -88,6 +90,7 @@ internal object Ringer {
             .putExtra("messageId", ring.messageId)
             .putExtra("kind", ring.kind)
             .putExtra(RECEIVED_AT, receivedAt)
+            .putExtra(CALLER, caller)
 
     // An incoming call: rings insistently, as a ringtone, until answered, declined, stopped or 30
     // seconds after the push arrived. Showing it again changes the caller without ringing anew.
@@ -97,9 +100,9 @@ internal object Ringer {
         if (remaining <= 0) return
         channel(context)
         val flags = PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
-        val screen = PendingIntent.getActivity(context, 0, intent(context, IncomingCallActivity::class.java, SHOW, ring, receivedAt), flags)
-        val answer = PendingIntent.getActivity(context, 0, intent(context, IncomingCallActivity::class.java, ANSWER, ring, receivedAt), flags)
-        val decline = PendingIntent.getBroadcast(context, 0, intent(context, RingReceiver::class.java, DECLINE, ring, receivedAt), flags)
+        val screen = PendingIntent.getActivity(context, 0, intent(context, IncomingCallActivity::class.java, SHOW, ring, receivedAt, caller), flags)
+        val answer = PendingIntent.getActivity(context, 0, intent(context, IncomingCallActivity::class.java, ANSWER, ring, receivedAt, caller), flags)
+        val decline = PendingIntent.getBroadcast(context, 0, intent(context, RingReceiver::class.java, DECLINE, ring, receivedAt, caller), flags)
         val icon = Icon.createWithResource(context, R.drawable.mark)
         val builder = Notification.Builder(context, CHANNEL)
             .setSmallIcon(R.drawable.mark)
@@ -133,13 +136,15 @@ internal object Ringer {
         if (app.rings.stop(noticeId)) cancel(context, noticeId)
     }
 
-    // A ring push: ring at once as "Omnichat huddle", then check the notice and name the caller.
-    // Runs on the messaging service's thread, within its time limit.
+    // A ring push: ring at once, as the caller an encrypted push names (else "Omnichat huddle"),
+    // then check the notice and name the caller from it. Runs on the messaging service's thread,
+    // within its time limit.
     fun ring(context: Context, app: OmnichatApp, ring: PushTarget, session: Session) {
         val origin = Origin.parse(session.server) ?: return
         val receivedAt = SystemClock.elapsedRealtime()
         if (!app.rings.ring(ring.messageId)) return
-        app.rings.ifRinging(ring.messageId) { show(context, ring, RING_PLACEHOLDER, receivedAt) }
+        val named = ring.caller ?: RING_PLACEHOLDER
+        app.rings.ifRinging(ring.messageId) { show(context, ring, named, receivedAt) }
         val check = runBlocking {
             withTimeoutOrNull(8_000) {
                 try {
@@ -153,8 +158,8 @@ internal object Ringer {
             }
         } ?: return // Unknown for now: the screen checks again, and the ring times out by itself.
         if (check.end != null) return stop(context, app, ring.messageId)
-        val caller = ringCaller(check.notice, check.room, check.people, session.userId)
-        app.rings.ifRinging(ring.messageId) { show(context, ring, caller, receivedAt) }
+        val caller = ringCaller(check.notice, check.room, check.people, session.userId).takeIf { it != RING_PLACEHOLDER } ?: named
+        if (caller != named) app.rings.ifRinging(ring.messageId) { show(context, ring, caller, receivedAt) }
     }
 
     // Best effort, like the web client: the ring has stopped either way.
@@ -278,8 +283,10 @@ class IncomingCallActivity : ComponentActivity() {
             ring = next
             receivedAt = at
             seen = null
-            posted = null
-            caller = RING_PLACEHOLDER
+            // What the ring notification shows: the caller an encrypted push named, until a check.
+            val named = intent.getStringExtra(CALLER)?.takeIf { it.isNotBlank() }
+            posted = named
+            caller = named ?: RING_PLACEHOLDER
             detail = "Incoming huddle"
         }
         if (answer) answerOnResume = true

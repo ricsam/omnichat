@@ -221,7 +221,7 @@ fun Account(model: WorkspaceModel, user: Person) {
                 Text(if (prefs.paused) "Resume notifications" else "Do not disturb for 1 hour")
             }
         }
-        val available = Push.available && model.workspace?.push?.android == true
+        val available = Push.available && model.pushMode != PushMode.NONE
         if (available || model.pushEnabled) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text("Push on this device", Modifier.weight(1f))
@@ -249,8 +249,11 @@ fun Account(model: WorkspaceModel, user: Person) {
                 }
             }
         } else {
-            Caption(if (!Push.available) "This app was built without Google push services."
-                else "Your server hasn’t enabled Android push.", lines = 4)
+            Caption(when {
+                !Push.available -> "This app was built without Google push services."
+                model.workspace?.push?.relay != null -> "Your server sends push through a relay that this app doesn’t use."
+                else -> "Your server hasn’t enabled Android push."
+            }, lines = 4)
         }
         HorizontalDivider()
         Text("Session", style = MaterialTheme.typography.titleMedium)
@@ -259,8 +262,20 @@ fun Account(model: WorkspaceModel, user: Person) {
         TextButton({ model.signOut(false) }, enabled = !model.busy) { Text("Sign out", color = MaterialTheme.colorScheme.error) }
     }
     if (consent) {
+        val server = model.origin?.value
+        // Who carries the notifications and who can read them, as the server reaches this app.
+        val delivery = when (model.pushMode) {
+            PushMode.RELAY -> "Notifications from $server for ${user.email} go through the Omnichat push relay, and " +
+                "Google Firebase Cloud Messaging delivers them. Their content is encrypted for this phone: the relay " +
+                "and Google can’t read it."
+            PushMode.DIRECT -> "Google Firebase Cloud Messaging will deliver notifications from $server for " +
+                "${user.email}, encrypted for this phone: Google can’t read their content. This shares a device " +
+                "token with $server."
+            else -> "Google Firebase Cloud Messaging will deliver generic alerts. This shares a device token with " +
+                "$server for ${user.email}."
+        }
         AlertDialog(onDismissRequest = { consent = false }, title = { Text("Enable push notifications?") },
-            text = { Text("Google Firebase Cloud Messaging will deliver generic alerts. This shares a device token with ${model.origin?.value} for ${user.email}. You can turn it off here at any time." +
+            text = { Text("$delivery You can turn it off here at any time." +
                 if (model.ringsOffered) " Huddles in direct messages will ring this phone; answering joins with the microphone on." else "") },
             confirmButton = {
                 TextButton({

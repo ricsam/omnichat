@@ -5,8 +5,23 @@ import kotlinx.serialization.Serializable
 import java.time.Instant
 
 // `rings` (from servers after 0.3.0): devices may register to ring for direct message huddles.
+// From 0.5.0 (docs/push-protocol.md): `encrypted` servers take content keys, `relay` names the push
+// relay a server delivers through and the server's signing key, and `fcm` the only app its own
+// Firebase account reaches.
 @Serializable
-data class Capabilities(val android: Boolean = false, val rings: Boolean = false)
+data class Capabilities(
+    val android: Boolean = false,
+    val rings: Boolean = false,
+    val encrypted: Boolean = false,
+    val relay: RelayInfo? = null,
+    val fcm: FcmTarget? = null,
+)
+
+@Serializable
+data class RelayInfo(val url: String? = null, val serverKey: String? = null)
+
+@Serializable
+data class FcmTarget(val packageName: String? = null)
 
 @Serializable
 data class LoginProvider(val id: String, val label: String)
@@ -19,8 +34,12 @@ data class Workspace(
     val mobileOidc: Boolean = false,
     val callsEnabled: Boolean = false,
 ) {
+    // How this server's push reaches this build, if at all.
+    fun pushMode(relay: RelayConfig? = RelayConfig.compiled, app: String = BuildConfig.APPLICATION_ID) =
+        pushMode(push, app, relay)
+
     // Older servers reject a registration that asks for rings: ask only when advertised.
-    fun rings(pushAvailable: Boolean) = pushAvailable && push.android && push.rings
+    fun rings(pushAvailable: Boolean, mode: PushMode) = pushAvailable && push.rings && mode != PushMode.NONE
 }
 
 @Serializable
@@ -190,12 +209,19 @@ data class Session(
     val userId: String,
     val cookie: String,
     val expiresAt: Long,
+    // The FCM token registered with the server: null while push is off.
     val pushToken: String? = null,
     // Whether the push registration asked the server to ring this device for huddles.
     val pushRings: Boolean = false,
+    // Encrypted push (servers from 0.5.0): "direct" or "relay", null for plaintext pushes; the
+    // server key sealed into a relay registration; when the server last took the registration.
+    val pushMode: String? = null,
+    val pushServerKey: String? = null,
+    val pushAt: Long = 0,
+    // The content key the server encrypts with, and previous ones that still decrypt.
+    val pushKey: ContentKey? = null,
+    val pushOldKeys: List<ContentKey> = emptyList(),
 ) {
     override fun toString() = "Session(redacted)"
     fun current() = expiresAt > System.currentTimeMillis()
-    // Whether the server already has this token, with or without rings.
-    fun registered(token: String, rings: Boolean) = pushToken == token && pushRings == rings
 }
