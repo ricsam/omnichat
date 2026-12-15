@@ -418,7 +418,7 @@ test("upgrading to schema 4 keeps every earlier reply in the conversation histor
     const reply = await post("An earlier reply", root.id);
     // Recreate the version 3 shape: replies had no thread-only flag,
     // huddles were only recorded by the room they started in, and push
-    // devices couldn't ring.
+    // devices couldn't ring or register through the relay.
     runtime.store.db.exec(`
       ALTER TABLE message_replies DROP COLUMN thread_only;
       DROP TABLE huddle_attendance;
@@ -430,12 +430,13 @@ test("upgrading to schema 4 keeps every earlier reply in the conversation histor
       DROP INDEX push_devices_voip;
       ALTER TABLE push_devices DROP COLUMN voip_hash;
       ALTER TABLE push_devices DROP COLUMN rings;
+      ALTER TABLE push_devices DROP COLUMN via;
       PRAGMA user_version=3;
     `);
     const upgraded = await createStore(config);
     try {
       expect(upgraded.db.query("PRAGMA user_version").get()).toEqual({
-        user_version: 6,
+        user_version: 7,
       });
       expect(upgraded.message(upgraded.getMessage(reply.id)!)).toEqual(reply);
     } finally {

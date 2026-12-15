@@ -93,9 +93,21 @@ export interface PublicConfig {
   mobileOidc: boolean;
   giphyEnabled: boolean;
   maxUploadBytes: number;
-  // Which native push providers are configured. With `rings`, devices can
-  // register to ring for new direct message huddles (see docs/push.md).
-  push: { ios: boolean; android: boolean; rings?: boolean };
+  // How this server delivers native push (see docs/push.md). `ios` and
+  // `android` mean its own APNs key or Firebase account, for the app that
+  // `apns` or `fcm` names; `relay` delivers to the official apps through the
+  // push relay. With `rings`, devices can register to ring for new direct
+  // message huddles; with `encrypted`, registrations carry a content key and
+  // notifications show the sender and text, encrypted for the phone.
+  push: {
+    ios: boolean;
+    android: boolean;
+    rings?: boolean;
+    encrypted?: boolean;
+    apns?: { topic: string; environment: "production" | "sandbox" };
+    fcm?: { packageName: string };
+    relay?: { url: string; serverKey: string };
+  };
 }
 export type RealtimeEvent =
   | {
