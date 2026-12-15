@@ -55,7 +55,7 @@ spec:
               app.kubernetes.io/name: omnichat-push-relay
       containers:
         - name: relay
-          image: ghcr.io/ricsam/omnichat-server:0.5.0-rc.2@sha256:dc582eff278061eeb68ce18603a49750fa76edcbda67af5843cabab8b0d2ea05
+          image: ghcr.io/ricsam/omnichat-server:0.5.0@sha256:f79306d7c17e7a27269e8cb323c351e1828ab9b4b85cc6b9b437321412f885e8
           imagePullPolicy: IfNotPresent
           command: ["bun", "backend/relay/main.ts"]
           securityContext:
