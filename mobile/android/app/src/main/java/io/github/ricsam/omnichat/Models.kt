@@ -26,8 +26,10 @@ data class FcmTarget(val packageName: String? = null)
 @Serializable
 data class LoginProvider(val id: String, val label: String)
 
+// The server's public configuration (GET /api/config). `name` is the server's name; a server with
+// workspaces names each of them in GET /api/workspaces.
 @Serializable
-data class Workspace(
+data class ServerConfig(
     val name: String,
     val push: Capabilities = Capabilities(),
     val providers: List<LoginProvider> = emptyList(),
@@ -209,7 +211,7 @@ data class Preferences(val dndUntil: String?) {
 }
 
 // One encrypted record: there is no freestanding cookie, last login or global push preference
-// to pair accidentally with the next workspace. Don't print any of it to Android logs.
+// to pair accidentally with the next server or account. Don't print any of it to Android logs.
 @Serializable
 data class Session(
     val server: String,

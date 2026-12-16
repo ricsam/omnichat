@@ -61,7 +61,7 @@ fun Chat(model: WorkspaceModel, room: Conversation, me: Person) {
     val atBottom by remember { derivedStateOf { !state.canScrollBackward } }
     val visible by remember { derivedStateOf { state.layoutInfo.visibleItemsInfo.firstOrNull()?.key } }
     val origin = model.origin
-    val calls = model.workspace?.callsEnabled == true
+    val calls = model.config?.callsEnabled == true
     // This phone's huddle: there is at most one live huddle per conversation.
     val here = model.calls.call?.conversationId == room.id
     val join = rememberHuddleJoin(model)

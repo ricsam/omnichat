@@ -132,8 +132,8 @@ class Api(
 
     private fun id(value: String) = value.also { require(validId(it)) }
 
-    suspend fun workspace(): Workspace {
-        val info = decode<Workspace>(request("config"))
+    suspend fun config(): ServerConfig {
+        val info = decode<ServerConfig>(request("config"))
         require(info.name.isNotBlank())
         return info.copy(providers = info.providers.filter { validId(it.id) && it.label.isNotBlank() }.distinctBy { it.id })
     }

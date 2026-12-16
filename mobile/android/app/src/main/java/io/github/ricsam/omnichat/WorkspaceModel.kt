@@ -57,7 +57,8 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
         private set
     var origin by mutableStateOf<Origin?>(null)
         private set
-    var workspace by mutableStateOf<Workspace?>(null)
+    // The selected server's public configuration.
+    var config by mutableStateOf<ServerConfig?>(null)
         private set
     var me by mutableStateOf<Person?>(null)
         private set
@@ -109,16 +110,16 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
 
     private fun errorText(error: Exception): String = when (error) {
         is HttpFailure -> when (error.status) {
-            in 300..399 -> "Redirect refused. Use your workspace’s exact HTTPS address."
+            in 300..399 -> "Redirect refused. Use your server’s exact HTTPS address."
             401 -> "Check your email and password."
             403 -> "Access denied. Check the server’s public address."
-            404 -> "Not found. Check the workspace address or your access."
+            404 -> "Not found. Check the server address or your access."
             429 -> "Too many requests. Try again in a minute."
             else -> "The server could not complete the request (${error.status})."
         }
         is SSLException -> "Couldn’t verify this server’s secure connection."
         is IOException -> "Can’t reach the server. Check your connection and try again."
-        else -> "Couldn’t complete the request. Check the workspace and try again."
+        else -> "Couldn’t complete the request. Check the server and try again."
     }
 
     // Serialize user actions. Any in-flight poll started before an action must not
@@ -171,7 +172,7 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
         api = saved
         origin = server
         val user = saved.me()
-        workspace = Api(server).workspace()
+        config = Api(server).config()
         install(saved, user)
     }
 
@@ -182,9 +183,9 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
             notice = "Use https://host or https://host:port, without a path."
             return@action
         }
-        val info = Api(parsed).workspace()
+        val info = Api(parsed).config()
         origin = parsed
-        workspace = info
+        config = info
     }
 
     private suspend fun signedIn(server: Origin, credentials: Pair<Session, Person>) {
@@ -202,8 +203,8 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
 
     fun startBrowser(provider: LoginProvider): String? {
         val server = origin ?: return null
-        val config = workspace ?: return null
-        if (busy || loading || me != null || api != null || !config.mobileOidc || provider !in config.providers) return null
+        val settings = config ?: return null
+        if (busy || loading || me != null || api != null || !settings.mobileOidc || provider !in settings.providers) return null
         cancelBrowser()
         notice = null
         val url = browser.start(server, provider.id, SystemClock.elapsedRealtime())
@@ -229,7 +230,7 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
         val failure = "Couldn’t complete browser sign-in. Please start again."
         val grant = browser.consume(uri, origin, SystemClock.elapsedRealtime())
         cancelBrowser()
-        if (grant == null || busy || loading || api != null || workspace?.mobileOidc != true) {
+        if (grant == null || busy || loading || api != null || config?.mobileOidc != true) {
             notice = failure
             return
         }
@@ -276,8 +277,8 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
         offline = false
         app.taps.tryReceive()
         app.tokenChanges.tryReceive()
-        if (changeServer || workspace == null) {
-            workspace = null
+        if (changeServer || config == null) {
+            config = null
             origin = null
         }
     }
@@ -356,14 +357,14 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
         panel = Panel.ACCOUNT
         preferences = client.preferences()
         // The push choices follow the server's current settings.
-        val config = try {
-            Api(client.origin).workspace()
+        val fresh = try {
+            Api(client.origin).config()
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
             null
         }
-        if (config != null) workspace = config
+        if (fresh != null) config = fresh
     }
 
     fun toggleDnd() = action {
@@ -654,22 +655,22 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
 
     // How this server's push reaches this build (none, its own Firebase account or the relay
     // compiled in), and whether to ask it to ring: only with a push provider in this build.
-    val pushMode get() = workspace?.pushMode() ?: PushMode.NONE
+    val pushMode get() = config?.pushMode() ?: PushMode.NONE
 
-    private fun rings(config: Workspace?, mode: PushMode) = config?.rings(Push.available, mode) == true
+    private fun rings(settings: ServerConfig?, mode: PushMode) = settings?.rings(Push.available, mode) == true
 
     // Whether enabling push here would register for rings: the microphone is asked for then too.
-    val ringsOffered get() = rings(workspace, pushMode)
+    val ringsOffered get() = rings(config, pushMode)
 
-    private fun wanted(config: Workspace, mode: PushMode, token: String) =
-        PushState(mode, token, rings(config, mode), config.push.relay?.serverKey.takeIf { mode == PushMode.RELAY })
+    private fun wanted(settings: ServerConfig, mode: PushMode, token: String) =
+        PushState(mode, token, rings(settings, mode), settings.push.relay?.serverKey.takeIf { mode == PushMode.RELAY })
 
     // Start or join a conversation's huddle, from the user's tap. The microphone is on when
     // Android allows it. Joining another huddle leaves the current one.
     fun startHuddle(target: Conversation) {
         val user = me ?: return
         val active = api ?: return
-        if (workspace?.callsEnabled != true || !target.joined) return
+        if (config?.callsEnabled != true || !target.joined) return
         app.calls.join(active, user.id, target, target.id, people)
         callOpen = app.calls.call != null
     }
@@ -716,8 +717,8 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun enablePush(expected: Person) = action {
-        val config = workspace ?: return@action
-        val mode = config.pushMode()
+        val settings = config ?: return@action
+        val mode = settings.pushMode()
         if (me !== expected || !Push.available || mode == PushMode.NONE || pushEnabled) return@action
         if (!notificationsAllowed()) {
             notice = "Allow notifications in Android settings first."
@@ -729,7 +730,7 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
             // A new opt-in gets a new content key: opting out deleted the previous ones.
             val session = checkNotNull(client.session).withoutPush()
             val start = if (mode == PushMode.LEGACY) session else session.rotated(ContentKey.generate(System.currentTimeMillis()))
-            register(start, wanted(config, mode, token), saveFirst = false)
+            register(start, wanted(settings, mode, token), saveFirst = false)
         } catch (e: Exception) {
             attempt { Push.delete() }
             throw e
@@ -768,13 +769,13 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
         if (!Push.available || !notificationsAllowed()) return@action turnOffPush()
         val active = client
         try {
-            val config = Api(active.origin).workspace()
-            workspace = config
-            val mode = config.pushMode()
+            val settings = Api(active.origin).config()
+            config = settings
+            val mode = settings.pushMode()
             if (mode == PushMode.NONE) return@action turnOffPush()
             val token = withTimeoutOrNull(10_000) { Push.current() } ?: return@action
             val session = checkNotNull(active.session)
-            val wanted = wanted(config, mode, token)
+            val wanted = wanted(settings, mode, token)
             val now = System.currentTimeMillis()
             when (session.refresh(wanted, now, launchRefresh)) {
                 Refresh.NONE -> Unit

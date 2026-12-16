@@ -48,7 +48,7 @@ fun Directory(model: WorkspaceModel, me: Person, peopleOnly: Boolean) {
             Mark(40.dp)
         }
         Column(Modifier.weight(1f).padding(horizontal = 10.dp)) {
-            Text(if (peopleOnly) "New message" else model.workspace?.name.orEmpty(),
+            Text(if (peopleOnly) "New message" else model.config?.name.orEmpty(),
                 style = MaterialTheme.typography.titleLarge, maxLines = 1,
                 overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.Bold)
             Caption(model.origin?.value.orEmpty())
@@ -254,7 +254,7 @@ fun Account(model: WorkspaceModel, user: Person) {
         } else {
             Caption(when {
                 !Push.available -> "This app was built without Google push services."
-                model.workspace?.push?.relay != null -> "Your server sends push through a relay that this app doesn’t use."
+                model.config?.push?.relay != null -> "Your server sends push through a relay that this app doesn’t use."
                 else -> "Your server hasn’t enabled Android push."
             }, lines = 4)
         }

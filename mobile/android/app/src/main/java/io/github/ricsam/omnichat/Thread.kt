@@ -74,7 +74,7 @@ fun ThreadScreen(model: WorkspaceModel, room: Conversation, me: Person) {
     val state = rememberLazyListState()
     val context = LocalContext.current
     val join = rememberHuddleJoin(model)
-    val calls = model.workspace?.callsEnabled == true
+    val calls = model.config?.callsEnabled == true
     val here = model.calls.call?.conversationId == room.id
     // Opens at the root, or at the reply it was opened for. Follow new replies only after
     // sending one, or while the reader stays at the end.

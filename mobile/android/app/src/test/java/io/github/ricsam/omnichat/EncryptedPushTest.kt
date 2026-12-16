@@ -183,7 +183,7 @@ class EncryptedPushTest {
         val serverKey = PushFixtures.serverKey
         val relay = """"relay":{"url":"https://push.omnichat.fyi","serverKey":"$serverKey"}"""
         fun mode(push: String, relay: RelayConfig? = official, app: String = this.app) =
-            config.decodeFromString<Workspace>("""{"name":"Team","push":$push}""").pushMode(relay, app)
+            config.decodeFromString<ServerConfig>("""{"name":"Team","push":$push}""").pushMode(relay, app)
         // Servers before 0.5.0: their own Firebase account, or nothing.
         assertEquals(PushMode.LEGACY, mode("""{"ios":true,"android":true}"""))
         assertEquals(PushMode.LEGACY, mode("""{"ios":false,"android":true,"rings":true}""", relay = null))
@@ -211,7 +211,7 @@ class EncryptedPushTest {
         assertEquals(PushMode.NONE, mode("$direct}", app = "org.example.chat"))
         assertEquals(PushMode.RELAY, mode("$direct,$relay}", app = "org.example.chat"))
         // A ring is asked for only when advertised and reachable.
-        val ringing = config.decodeFromString<Workspace>("""{"name":"Team","push":$example}""")
+        val ringing = config.decodeFromString<ServerConfig>("""{"name":"Team","push":$example}""")
         assertTrue(ringing.rings(pushAvailable = true, ringing.pushMode(official, app)))
         assertFalse(ringing.rings(pushAvailable = true, ringing.pushMode(null, app)))
     }

@@ -141,7 +141,7 @@ private fun Omnichat(model: WorkspaceModel) {
             }
         }
     }
-    BackHandler(enabled = model.panel != Panel.INBOX || (user == null && model.workspace != null)) {
+    BackHandler(enabled = model.panel != Panel.INBOX || (user == null && model.config != null)) {
         when {
             model.waitingForBrowser -> model.cancelBrowser()
             user == null -> model.signOut(changeServer = true)
@@ -192,9 +192,9 @@ private fun Omnichat(model: WorkspaceModel) {
 }
 
 @Composable
-private fun ProviderSignIn(model: WorkspaceModel, workspace: Workspace) {
+private fun ProviderSignIn(model: WorkspaceModel, config: ServerConfig) {
     val context = LocalContext.current
-    if (!workspace.mobileOidc) {
+    if (!config.mobileOidc) {
         Caption("To use single sign-on, ask your administrator to upgrade this server for mobile sign-in. You can still use a local account.", lines = 6)
         return
     }
@@ -204,7 +204,7 @@ private fun ProviderSignIn(model: WorkspaceModel, workspace: Workspace) {
             TextButton(model::cancelBrowser) { Text("Cancel") }
         }
     }
-    workspace.providers.forEach { provider ->
+    config.providers.forEach { provider ->
         OutlinedButton(onClick = {
             val url = model.startBrowser(provider) ?: return@OutlinedButton
             try {
@@ -225,11 +225,11 @@ private fun ProviderSignIn(model: WorkspaceModel, workspace: Workspace) {
 
 @Composable
 private fun SignIn(model: WorkspaceModel) {
-    val workspace = model.workspace
+    val config = model.config
     var address by remember { mutableStateOf("") }
-    var email by remember(workspace) { mutableStateOf("") }
-    var password by remember(workspace) { mutableStateOf("") }
-    var reveal by remember(workspace) { mutableStateOf(false) }
+    var email by remember(config) { mutableStateOf("") }
+    var password by remember(config) { mutableStateOf("") }
+    var reveal by remember(config) { mutableStateOf(false) }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),
         verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
         Column(Modifier.widthIn(max = 410.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -247,7 +247,7 @@ private fun SignIn(model: WorkspaceModel) {
                 }
                 return@Column
             }
-            if (workspace == null) {
+            if (config == null) {
                 Text("Connect to your team", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
                 Text("Enter the HTTPS address of your Omnichat server.", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 OutlinedTextField(address, { address = it }, Modifier.fillMaxWidth(), enabled = !model.busy,
@@ -262,10 +262,10 @@ private fun SignIn(model: WorkspaceModel) {
             }
             Text("Welcome back", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
             Column(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant, control).padding(14.dp)) {
-                Text(workspace.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
+                Text(config.name, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
                 Text(checkNotNull(model.origin).value, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (workspace.providers.isNotEmpty()) ProviderSignIn(model, workspace)
+            if (config.providers.isNotEmpty()) ProviderSignIn(model, config)
             OutlinedTextField(email, { email = it }, Modifier.fillMaxWidth(), enabled = !model.busy,
                 label = { Text("Email address") }, singleLine = true, shape = control,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Next))
