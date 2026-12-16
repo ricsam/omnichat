@@ -32,6 +32,7 @@ final class CallKitSystem: NSObject, CallSystem, @preconcurrency CXProviderDeleg
 
     override init() {
         let configuration = CXProviderConfiguration()
+        // Huddles ring and start as audio calls; video is turned on in the app after joining.
         configuration.supportsVideo = false
         configuration.maximumCallGroups = 1
         configuration.maximumCallsPerCallGroup = 1

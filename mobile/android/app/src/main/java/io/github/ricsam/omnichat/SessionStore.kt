@@ -1,8 +1,10 @@
 package io.github.ricsam.omnichat
 
+import android.app.Activity
 import android.app.Application
 import android.app.NotificationManager
 import android.content.Context
+import android.os.Bundle
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.util.AtomicFile
@@ -24,6 +26,21 @@ class OmnichatApp : Application() {
     // The huddle this phone is in, and the huddles ringing it (FCM builds only).
     val calls by lazy { CallController(this) }
     val rings = RingBook()
+
+    override fun onCreate() {
+        super.onCreate()
+        // A huddle's camera runs only while one of the app's screens is visible.
+        val screens = Screens { calls.visible(it) }
+        registerActivityLifecycleCallbacks(object : ActivityLifecycleCallbacks {
+            override fun onActivityStarted(activity: Activity) = screens.started()
+            override fun onActivityStopped(activity: Activity) = screens.stopped(activity.isChangingConfigurations)
+            override fun onActivityCreated(activity: Activity, state: Bundle?) = Unit
+            override fun onActivityResumed(activity: Activity) = Unit
+            override fun onActivityPaused(activity: Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) = Unit
+            override fun onActivityDestroyed(activity: Activity) = Unit
+        })
+    }
 }
 
 private const val KEY_ALIAS = "omnichat-session-v1"

@@ -61,12 +61,19 @@ data class Conversation(
 ) {
     val direct get() = kind == "dm"
 
+    fun isSelf(me: String): Boolean = direct && memberIds.none { it != me }
+
     fun title(people: Map<String, Person>, me: String): String {
         if (!direct) return name
-        return memberIds.filterNot { it == me }.joinToString(", ") {
+        val others = memberIds.filterNot { it == me }
+        if (others.isEmpty()) return people[me]?.name?.let { "$it (you)" } ?: "Just you"
+        return others.joinToString(", ") {
             people[it]?.name ?: "Former member"
-        }.ifEmpty { "Just you" }
+        }
     }
+
+    fun avatarName(people: Map<String, Person>, me: String): String =
+        if (isSelf(me)) people[me]?.name ?: "Just you" else title(people, me)
 }
 
 @Serializable

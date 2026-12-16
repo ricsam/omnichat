@@ -2,14 +2,14 @@
 
 Run [Omnichat](https://github.com/ricsam/omnichat) on Kubernetes with one application pod, a ClusterIP Service and optional Ingress. SQLite and uploaded files share one persistent volume at `/data`. The Deployment uses `Recreate`: upgrades interrupt service briefly. Do not add a second writer or an autoscaler.
 
-**Version 0.5.0** uses the public Linux AMD64 image `ghcr.io/ricsam/omnichat-server:0.5.0`. No registry credentials are required. If you use another architecture, build from the matching source and override `image.repository` and `image.tag`. Image digest: `sha256:f79306d7c17e7a27269e8cb323c351e1828ab9b4b85cc6b9b437321412f885e8`.
+**Version 0.6.0** uses the public Linux AMD64 image `ghcr.io/ricsam/omnichat-server:0.6.0`. No registry credentials are required. If you use another architecture, build from the matching source and override `image.repository` and `image.tag`. Image digest: `sha256:3a488034fa7373805eeba2660592810bb4a4c015cb3e25fb7efabf658f7fe927`.
 
 Add the [Helm repository](https://ricsam.github.io/omnichat/) and fetch the versioned chart:
 
 ```sh
 helm repo add omnichat https://ricsam.github.io/omnichat/
 helm repo update omnichat
-helm pull omnichat/omnichat --version 0.5.0
+helm pull omnichat/omnichat --version 0.6.0
 ```
 
 ## Before installing
@@ -51,7 +51,7 @@ ingress:
 Run next to the downloaded package or set `chart=./charts/omnichat` from the source root. The first three Helm commands inspect local files only. Review the rendered resources before installing.
 
 ```sh
-chart=./omnichat-0.5.0.tgz
+chart=./omnichat-0.6.0.tgz
 helm show values "$chart"
 helm lint "$chart" -f my-values.yaml
 helm template team "$chart" -n chat -f my-values.yaml
@@ -63,6 +63,8 @@ Check `https://chat.example.com/api/health` on your host and sign in at `app.url
 **After first sign-in**, change `existingSecret: omnichat-bootstrap` to `existingSecret: ""` under `secrets.bootstrap` in your values file. Apply the upgrade below with the same chart and image. Retire the bootstrap Secret only after the new pod is ready and no longer references it. Keep the application Secret.
 
 ## Upgrades and recovery
+
+**Upgrading from 0.5.0:** Version 0.6.0 lets people start a direct message with themselves, a private conversation for notes, links and files that nobody else can see, and shows in the sidebar when someone is typing in a direct message. The schema stays at version 7, so there is no migration, and no new Secrets or values are required. Back up `/data` first as usual. If you roll back to 0.5.0, existing self-DMs stay readable and show as "Just you". Apps from before this release show them as "Just you" on Android and "Direct message" on iOS.
 
 **Upgrading from 0.4.0:** Version 0.5.0 delivers push to the official iOS and Android apps through the push relay at `push.omnichat.fyi`, which is on by default (`push.relay`). It also encrypts each notification for the phone, so that notifications can show the sender and text. No new Secrets are required, and the server needs outbound HTTPS to the relay. On first start the server migrates SQLite to schema version 7, which records how each registration is delivered. Back up `/data` first; to roll back, restore the backup. Direct APNs and FCM credentials keep working. Apps from before 0.5.0 keep getting the generic plaintext alerts until they update. See [push notifications](#push-notifications).
 

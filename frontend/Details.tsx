@@ -124,7 +124,9 @@ export function Details({
           <div className="visibility">
             {c.private ? <LockKeyhole size={15} /> : <Globe size={15} />}
             {c.kind === "dm"
-              ? "Private conversation"
+              ? c.memberIds.length === 1
+                ? "Only visible to you"
+                : "Private conversation"
               : c.private
                 ? "Private channel"
                 : "Public channel"}

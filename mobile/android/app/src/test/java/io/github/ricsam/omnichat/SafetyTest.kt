@@ -54,6 +54,12 @@ class SafetyTest {
         val people = mapOf(user to Person(user, "Pat", "user@example.test"))
         val dm = Conversation(room, "dm", "", "", true, listOf(user, "me"), true)
         assertEquals("Pat", dm.title(people, "me"))
+        assertFalse(dm.isSelf("me"))
+        val selfDm = Conversation(room, "dm", "", "", true, listOf(user), true)
+        assertTrue(selfDm.isSelf(user))
+        assertEquals("Pat (you)", selfDm.title(people, user))
+        assertEquals("Pat", selfDm.avatarName(people, user))
+        assertEquals("Just you", selfDm.title(emptyMap(), user))
         val row = Message(message, room, people.getValue(user), "Hi @[Pat](mention:$user)", "",
             attachments = listOf(Attachment("design.webp")))
         assertEquals("Hi @Pat\nFile · design.webp", row.body())
