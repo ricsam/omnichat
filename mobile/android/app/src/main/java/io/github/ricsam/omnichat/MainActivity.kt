@@ -27,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -102,13 +103,13 @@ fun Mark(size: Dp) {
 }
 
 @Composable
-fun Avatar(name: String, size: Dp = 40.dp) {
+fun Avatar(name: String, size: Dp = 40.dp, shape: Shape = CircleShape) {
     val initials = remember(name) {
         name.trim().split(Regex("\\s+")).take(2).joinToString("") {
             if (it.isEmpty()) "" else it.substring(0, it.offsetByCodePoints(0, 1))
         }.uppercase().ifEmpty { "?" }
     }
-    Box(Modifier.size(size).background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+    Box(Modifier.size(size).background(MaterialTheme.colorScheme.primaryContainer, shape),
         contentAlignment = Alignment.Center) {
         Text(initials, color = MaterialTheme.colorScheme.onPrimaryContainer, fontWeight = FontWeight.Bold,
             fontSize = 14.sp, maxLines = 1)
