@@ -17,14 +17,14 @@ The [Helm repository](https://ricsam.github.io/omnichat/) and [Linux AMD64 image
 ```sh
 helm repo add omnichat https://ricsam.github.io/omnichat/
 helm repo update omnichat
-helm show readme omnichat/omnichat --version 0.5.0
+helm show readme omnichat/omnichat --version 0.6.0
 ```
 
 Follow the [chart guide](charts/omnichat/README.md) to create the `chat` namespace and external Secrets, configure HTTPS and select storage in `my-values.yaml`. On an empty database you need bootstrap credentials. Keep secret values outside Helm. Then preview and install:
 
 ```sh
-helm template team omnichat/omnichat --version 0.5.0 -n chat -f my-values.yaml
-helm upgrade --install team omnichat/omnichat --version 0.5.0 \
+helm template team omnichat/omnichat --version 0.6.0 -n chat -f my-values.yaml
+helm upgrade --install team omnichat/omnichat --version 0.6.0 \
   -n chat -f my-values.yaml --wait
 ```
 
@@ -32,11 +32,11 @@ Remove the bootstrap Secret reference after first sign-in and upgrade again. Per
 
 ## What works
 
-- Public and private channels, direct and group messages, persistent history, and live updates.
+- Public and private channels, direct and group messages, a private conversation with yourself for notes, persistent history, and live updates.
 - Markdown messages with a Lexical visual editor, formatting shortcuts, and raw Markdown mode. Source that cannot round-trip safely stays in raw mode. Click the send shortcut or open **Settings → Keyboard** to switch from ⌘ / Ctrl + Enter to Enter for this account in this browser. Shift + Enter always inserts a new line.
 - Attach files with the paperclip, by pasting a screenshot, copied image or file, or by dropping files on the message box. Member-only file downloads, authenticated raster previews and a recent-files list drawn from the open conversation’s loaded history.
 - Discussion threads, searchable emoji and shared reaction counts. Reply to a message with **Open thread**: thread replies stay out of the main chat unless you check **Also send to #channel** (**Also send as direct message** in a DM). A thread, like a conversation's details, opens in a panel beside the conversation, which stays usable; drag the panel's edge to resize it. Edit or delete messages and load earlier history.
-- Unread and @mention counts, jump to first unread, typing indicators and online presence. Use **@** to pick a member, **Details** to mute a conversation or **Settings → Notifications** for Do Not Disturb.
+- Unread and @mention counts, jump to first unread, typing indicators (shown on direct messages in the sidebar too) and online presence. Use **@** to pick a member, **Details** to mute a conversation or **Settings → Notifications** for Do Not Disturb.
 - **Search messages** finds words across joined conversations. Pin for everyone, save privately for later, and keep unsent text drafts on this browser, separately for each conversation and thread.
 - Optional [GIPHY search and inline GIFs](docs/deployment.md#optional-gifs-via-giphy). Off by default. Set `GIPHY_API_KEY` to a dedicated browser key to enable direct third-party requests.
 - Local administrator bootstrap, user creation, role changes, suspension, and password resets.
