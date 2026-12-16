@@ -60,6 +60,21 @@ The Android app targets API 36. Both builds pass 69 JVM tests and lint without e
 
 The bundle's split APKs ran on an Android 16 emulator with Google Play services against staging, with huddles through a LiveKit Cloud project: sign-in, conversations, threads, predictive back between them and to the home screen, push opt-in, an encrypted direct message notification through the relay that opened its conversation, a ring answered from the lock screen while a browser started the huddle, the call screen, the ongoing call notification with the app in the background, and leaving. A physical phone is still untested.
 
+## Native huddle video
+
+Both Android builds (plain and FCM with the official relay) pass 81 JVM tests and lint without errors, and build their debug APKs (`ghcr.io/cirruslabs/android-sdk:35` with Platform 36 and Temurin JDK 17). The new tests cover the camera's state (off when joining or answering), the camera button's permission paths, pausing in the background and resuming, switching cameras, changes queued behind a slow camera, which tracks the app receives, which videos show in what order, and the grid and screen-share layouts.
+
+The FCM debug build ran on an Android 16 emulator (`google_apis` x86_64, an emulated front camera and the virtual-scene back camera) against staging, with huddles through LiveKit Cloud and a second person in headless Chromium with a fake camera, microphone and screen:
+
+- The browser's camera showed in its tile, and the browser's screen share in focus, whole, with both people in the strip.
+- **Turn on camera** asked for access; refusing explained how to allow it and the huddle went on. Allowed, the camera published: the browser decoded the phone's video and the phone showed a mirrored self-view. **Switch camera** moved to the back camera, unmirrored on both sides.
+- Home and screen off released the camera device (the browser saw no video) while the call service kept only its `phoneCall` and `microphone` types (`0x84`) and the audio call went on; returning brought the camera back. **Turn off camera** and leaving released it.
+- A ring through the relay, answered from the lock screen, joined with the camera off; turning it on afterwards reached the browser.
+
+The iOS app builds unsigned for the Simulator and passes 95 XCTests on an iOS 26 Simulator (iPhone 17 Pro, Xcode 26.3), with the same coverage through the fakes for CallKit and LiveKit: the camera off when joining and after answering a ring, asking for access and going on without it, a device without a camera, pausing in the background and resuming, a huddle joined in the background, switching cameras, a camera that doesn't start, others' videos, microphones and speakers reaching the call, the layouts, and the camera purpose string in both configurations. A one-off check, kept out of the project, joined the same staging huddle in the Simulator through the coordinator, LiveKit and the huddle screen with CallKit faked (the Simulator has none): the browser's camera played in its tile, and its screen share took the focus, whole, with both people in the strip.
+
+The switch from the earpiece to the speaker when the camera turns on, real camera hardware, CallKit with the camera on, the iPhone's pause in the background and physical phones (the test iPhone wasn't connected) remain untested.
+
 ## Still requires deployment acceptance
 
 - Actual external identity provider login and its admission/MFA policy.

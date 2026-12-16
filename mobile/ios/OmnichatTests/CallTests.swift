@@ -1,5 +1,6 @@
 import CryptoKit
 import Security
+import SwiftUI
 import XCTest
 @testable import Omnichat
 
@@ -48,9 +49,16 @@ final class FakeCallSystem: CallSystem {
 @MainActor
 final class FakeMedia: HuddleMedia {
     var participants: [String] = []
+    var feeds: [VideoFeed] = []
+    var silent: Set<String> = []
+    var speaking: Set<String> = []
     var onEvent: ((MediaEvent) -> Void)?
     private(set) var connected: (url: URL, token: String)?
     private(set) var microphone: [Bool] = []
+    /// What the camera was asked to do: "start front", "pause", "switch back".
+    private(set) var camera: [String] = []
+    var cameraFails = false
+    var switchFails = false
     private(set) var disconnected = false
     let me: String
 
@@ -62,6 +70,21 @@ final class FakeMedia: HuddleMedia {
     }
 
     func setMicrophone(_ enabled: Bool) async throws { microphone.append(enabled) }
+
+    func setCamera(_ enabled: Bool, facing: CameraState.Facing) async throws {
+        camera.append(enabled ? "start \(facing)" : "pause")
+        if enabled, cameraFails { throw CallError.cameraFailed }
+        // Like LiveKit: this phone's camera shows while it runs.
+        feeds.removeAll(where: \.local)
+        if enabled { feeds.append(VideoFeed(id: "local:camera", participant: me, source: .camera, local: true)) }
+    }
+
+    func switchCamera(to facing: CameraState.Facing) async throws {
+        camera.append("switch \(facing)")
+        if switchFails { throw CallError.cameraSwitch }
+    }
+
+    func view(_ feed: VideoFeed) -> AnyView? { nil }
 
     func disconnect() async { disconnected = true }
 }
@@ -75,6 +98,9 @@ final class CallTests: XCTestCase {
     private var media: [FakeMedia] = []
     private var calls: CallCoordinator!
     private var microphone = true
+    private var cameraAllowed = true
+    private var hasCamera = true
+    private var cameraRequests = 0
 
     override func setUp() async throws {
         StubServer.reset()
@@ -88,6 +114,9 @@ final class CallTests: XCTestCase {
         system = FakeCallSystem()
         media = []
         microphone = true
+        cameraAllowed = true
+        hasCamera = true
+        cameraRequests = 0
         calls = makeCalls()
     }
 
@@ -108,6 +137,11 @@ final class CallTests: XCTestCase {
             },
             microphone: Microphone(allowed: { [unowned self] in microphone },
                                    request: { [unowned self] in microphone }),
+            camera: Camera(available: { [unowned self] in hasCamera }, flips: { true },
+                           request: { [unowned self] in
+                               cameraRequests += 1
+                               return cameraAllowed
+                           }),
             timing: timing)
         system.coordinator = coordinator
         account.calls = coordinator
@@ -380,6 +414,162 @@ final class CallTests: XCTestCase {
         #endif
     }
 
+    // MARK: Video
+
+    /// Joined (or answered) and connected, with its fake media.
+    private func joined() async throws -> (HuddleCall, FakeMedia) {
+        let space = try await signIn(consent: false)
+        await calls.join(StubServer.room, in: space)
+        let call = try XCTUnwrap(calls.current)
+        await eventually("connected") { call.phase == .connected }
+        return (call, try XCTUnwrap(media.last))
+    }
+
+    func testTheCameraIsOffWhenJoiningAndAfterAnsweringARing() async throws {
+        let (joined, joinedMedia) = try await joined()
+        XCTAssertFalse(joined.camera.on)
+        XCTAssertTrue(joinedMedia.camera.isEmpty, "Joining never starts the camera")
+        await calls.leave()
+
+        StubServer.huddle { $0 = .live }
+        let space = try XCTUnwrap(account.workspace)
+        space.pushToken = String(repeating: "ab", count: 32)
+        let id = try XCTUnwrap(push(ring()))
+        XCTAssertTrue(calls.performAnswer(id))
+        await eventually("answered") { calls.calls[id]?.phase == .connected }
+        let answered = try XCTUnwrap(calls.calls[id])
+        XCTAssertFalse(answered.camera.on, "A ring is an audio call: video is turned on after joining")
+        XCTAssertTrue(try XCTUnwrap(media.last).camera.isEmpty)
+        XCTAssertEqual(try XCTUnwrap(media.last).microphone, [true], "The microphone keeps its behavior")
+        XCTAssertEqual(cameraRequests, 0, "Nobody is asked for the camera before turning it on")
+    }
+
+    func testTurningOnTheCameraAsksForAccessAndWithoutItTheHuddleGoesOn() async throws {
+        let (call, fake) = try await joined()
+        cameraAllowed = false
+        await calls.setCamera(true)
+        XCTAssertEqual(cameraRequests, 1)
+        XCTAssertEqual(call.problem, CallError.camera.errorDescription)
+        XCTAssertFalse(call.camera.on)
+        XCTAssertTrue(fake.camera.isEmpty)
+        XCTAssertEqual(calls.current?.id, call.id, "Still in the huddle")
+        XCTAssertEqual(call.phase, .connected)
+        XCTAssertFalse(fake.disconnected)
+
+        cameraAllowed = true
+        await calls.setCamera(true)
+        XCTAssertEqual(fake.camera, ["start front"])
+        XCTAssertTrue(call.camera.on)
+        XCTAssertNil(call.problem, "The old reason goes away once the camera runs")
+        XCTAssertEqual(call.feeds, [VideoFeed(id: "local:camera", participant: StubServer.id, source: .camera, local: true)],
+                       "The self-view")
+        await calls.setCamera(false)
+        XCTAssertEqual(fake.camera, ["start front", "pause"])
+        XCTAssertTrue(call.feeds.isEmpty)
+
+        hasCamera = false
+        await calls.setCamera(true)
+        XCTAssertEqual(call.problem, CallError.noCamera.errorDescription)
+        XCTAssertEqual(cameraRequests, 2, "A device without a camera doesn't ask")
+    }
+
+    func testTheCameraPausesInTheBackgroundAndComesBackIfItWasOn() async throws {
+        let (call, fake) = try await joined()
+        await calls.setCamera(true)
+        await calls.scene(active: false)
+        XCTAssertEqual(fake.camera, ["start front", "pause"])
+        XCTAssertTrue(call.camera.on, "Still on: it comes back")
+        XCTAssertFalse(call.camera.live)
+        XCTAssertTrue(call.feeds.isEmpty)
+        XCTAssertEqual(call.phase, .connected, "The audio call goes on")
+        await calls.scene(active: true)
+        XCTAssertEqual(fake.camera, ["start front", "pause", "start front"])
+        await calls.setCamera(false)
+        await calls.scene(active: false)
+        await calls.scene(active: true)
+        XCTAssertEqual(fake.camera.count, 4, "Off stays off")
+
+        // Turned on in the background (nothing on screen can, but a late tap could): it waits.
+        await calls.scene(active: false)
+        await calls.setCamera(true)
+        XCTAssertEqual(fake.camera.count, 4)
+        await calls.scene(active: true)
+        XCTAssertEqual(fake.camera.last, "start front")
+    }
+
+    func testAHuddleJoinedInTheBackgroundStartsWithThePausedState() async throws {
+        let space = try await signIn(consent: false)
+        await calls.scene(active: false)
+        await calls.join(StubServer.room, in: space)
+        let call = try XCTUnwrap(calls.current)
+        XCTAssertTrue(call.camera.background)
+        await eventually("connected") { call.phase == .connected }
+        await calls.setCamera(true)
+        XCTAssertTrue(try XCTUnwrap(media.last).camera.isEmpty)
+        await calls.scene(active: true)
+        XCTAssertEqual(try XCTUnwrap(media.last).camera, ["start front"])
+    }
+
+    func testSwitchingCamerasTakesEffectWhileTheCameraRuns() async throws {
+        let (call, fake) = try await joined()
+        await calls.flipCamera()
+        XCTAssertTrue(fake.camera.isEmpty)
+        await calls.setCamera(true)
+        XCTAssertEqual(fake.camera, ["start back"], "Opens the chosen camera")
+        await calls.flipCamera()
+        XCTAssertEqual(fake.camera.last, "switch front")
+        await calls.scene(active: false)
+        await calls.flipCamera()
+        await calls.scene(active: true)
+        XCTAssertEqual(fake.camera, ["start back", "switch front", "pause", "start back", "switch back"],
+                       "Resumes the camera it used, then switches")
+        fake.switchFails = true
+        await calls.flipCamera()
+        XCTAssertEqual(call.camera.facing, .back, "The camera it still uses")
+        XCTAssertEqual(call.problem, CallError.cameraSwitch.errorDescription)
+    }
+
+    func testACameraThatDoesntStartTurnsOff() async throws {
+        let (call, fake) = try await joined()
+        fake.cameraFails = true
+        await calls.setCamera(true)
+        XCTAssertFalse(call.camera.on)
+        XCTAssertEqual(call.problem, CallError.cameraFailed.errorDescription)
+        XCTAssertEqual(call.phase, .connected)
+        fake.cameraFails = false
+        await calls.setCamera(true)
+        XCTAssertTrue(call.camera.live)
+        XCTAssertNil(call.problem)
+    }
+
+    func testOthersVideosMicrophonesAndSpeakersReachTheCall() async throws {
+        let (call, fake) = try await joined()
+        let jamie = StubServer.jamieID
+        let camera = VideoFeed(id: "TR_cam", participant: jamie, source: .camera)
+        let screen = VideoFeed(id: "TR_screen", participant: jamie, source: .screen)
+        fake.feeds = [camera]
+        fake.silent = [jamie]
+        fake.onEvent?(.media)
+        XCTAssertEqual(call.feeds, [camera])
+        XCTAssertEqual(call.silent, [jamie])
+        fake.feeds = [screen, camera]
+        fake.onEvent?(.media)
+        XCTAssertEqual(call.feeds, [camera, screen], "A new video comes last")
+        fake.speaking = [jamie]
+        fake.onEvent?(.speaking)
+        XCTAssertEqual(call.speaking, [jamie])
+        guard case .focus(let focus, _) = VideoStage(me: StubServer.id, participants: call.participants, feeds: call.feeds) else {
+            return XCTFail("A shared screen is in focus")
+        }
+        XCTAssertEqual(focus.feed, screen)
+        // Leaving releases the camera with the room.
+        await calls.setCamera(true)
+        XCTAssertEqual(fake.camera, ["start front"])
+        await calls.leave()
+        XCTAssertNil(calls.current)
+        await eventually("disconnected") { fake.disconnected }
+    }
+
     // MARK: Encrypted pushes
 
     /// A content key for the signed-in account, as registering stores it.
@@ -541,9 +731,10 @@ final class CallTests: XCTestCase {
         XCTAssertEqual(Set(modes), ["audio", "voip", "remote-notification"])
         let microphone = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "NSMicrophoneUsageDescription") as? String)
         XCTAssertFalse(microphone.isEmpty)
-        // App Store processing flags the SDK's camera code without one, though it is never asked.
+        // Asked the first time the camera is turned on in a huddle.
         let camera = try XCTUnwrap(Bundle.main.object(forInfoDictionaryKey: "NSCameraUsageDescription") as? String)
-        XCTAssertFalse(camera.isEmpty)
+        XCTAssertTrue(camera.contains("huddle"), camera)
+        XCTAssertFalse(camera.contains("doesn't use"), camera)
         XCTAssertNotNil(Bundle.main.url(forResource: "huddle-ring", withExtension: "caf"), "CallKit's ringtone")
     }
 }
