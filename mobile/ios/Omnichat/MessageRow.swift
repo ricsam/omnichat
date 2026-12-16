@@ -14,6 +14,8 @@ struct MessageRow: View {
     var thread: String? = nil
     let action: (MessageAction) -> Void
 
+    /// Archived channels are read-only: their history can be read, threads included, and saved.
+    private var archived: Bool { space.room(message.conversationId)?.isArchived == true }
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             Avatar(user: message.author, size: 36)
@@ -74,6 +76,7 @@ struct MessageRow: View {
                                     .font(.subheadline).padding(.vertical, 6).padding(.horizontal, 10)
                                     .foregroundStyle(mine ? Color.iris : .ink)
                                     .background(mine ? Color.selected : .soft, in: Capsule())
+                                    .disabled(archived)
                             }
                         }
                     }.scrollIndicators(.hidden)
@@ -86,15 +89,19 @@ struct MessageRow: View {
     }
 
     @ViewBuilder private var actions: some View {
-        if thread == nil {
+        if thread == nil, !archived {
             Button("Reply in thread", systemImage: "bubble.left.and.bubble.right") { action(.thread) }
         }
-        Menu("React", systemImage: "face.smiling") {
-            ForEach(["👍", "❤️", "🎉", "😂", "👀", "🙏"], id: \.self) { symbol in
-                Button(symbol) { action(.react(symbol)) }
+        if !archived {
+            Menu("React", systemImage: "face.smiling") {
+                ForEach(["👍", "❤️", "🎉", "😂", "👀", "🙏"], id: \.self) { symbol in
+                    Button(symbol) { action(.react(symbol)) }
+                }
             }
         }
         Button(space.saved.contains(message.id) ? "Remove from saved" : "Save", systemImage: "bookmark") { action(.save) }
-        Button(message.pinned == true ? "Unpin" : "Pin", systemImage: "pin") { action(.pin) }
+        if !archived {
+            Button(message.pinned == true ? "Unpin" : "Pin", systemImage: "pin") { action(.pin) }
+        }
     }
 }

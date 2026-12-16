@@ -142,7 +142,9 @@ struct ThreadView: View {
     }
 
     private func composer(for room: Conversation) -> some View {
-        VStack(spacing: 8) {
+        // Where only managers post, everyone still replies in the thread, without also sending.
+        let mayAlsoSend = space.canPost(in: room)
+        return VStack(spacing: 8) {
             Divider()
             if let error, log.loaded {
                 HStack {
@@ -151,18 +153,28 @@ struct ThreadView: View {
                     Button("Reload") { Task { await load(.first(limit: ThreadLog.pollSize)) } }
                 }.padding(.horizontal)
             }
-            if legacyNote {
-                Label("This server shows every thread reply in the conversation. Send again to post it there.",
-                      systemImage: "info.circle")
-                    .font(.footnote).foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal)
-            }
-            ComposerField(draft: Binding(get: { draft }, set: { draft = $0 }), placeholder: "Reply",
-                          sending: sending) { Task { await send() } }
-            if !space.legacyThreads {
-                Toggle(room.isDM ? "Also send as direct message" : "Also send to #\(room.name)", isOn: $alsoSend)
-                    .font(.subheadline).tint(.iris)
-                    .padding(.horizontal)
+            if room.isArchived {
+                Label(Workspace.archivedNote, systemImage: "archivebox")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal).padding(.vertical, 6)
+            } else {
+                if legacyNote {
+                    Label("This server shows every thread reply in the conversation. Send again to post it there.",
+                          systemImage: "info.circle")
+                        .font(.footnote).foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal)
+                }
+                ComposerField(draft: Binding(get: { draft }, set: { draft = $0 }), placeholder: "Reply",
+                              sending: sending) { Task { await send() } }
+                if !space.legacyThreads {
+                    Toggle(room.isDM ? "Also send as direct message" : "Also send to #\(room.name)",
+                           isOn: mayAlsoSend ? $alsoSend : .constant(false))
+                        .disabled(!mayAlsoSend)
+                        .font(.subheadline).tint(.iris)
+                        .foregroundStyle(mayAlsoSend ? Color.primary : Color.secondary)
+                        .padding(.horizontal)
+                }
             }
         }
         .padding(.bottom, 8)
@@ -212,13 +224,13 @@ struct ThreadView: View {
     }
 
     private func send() async {
-        guard !sending, active, log.loaded, !draft.text.trimmed.isEmpty else { return }
+        guard !sending, active, log.loaded, let room, !room.isArchived, !draft.text.trimmed.isEmpty else { return }
         sending = true
         defer { sending = false }
         let outgoing = draft
         do {
             guard let message = try await space.reply(outgoing, root: route.rootID, in: route.roomID,
-                                                      alsoSend: alsoSend) else {
+                                                      alsoSend: alsoSend && space.canPost(in: room)) else {
                 // Nothing was posted. Keep the draft for sending again.
                 legacyNote = true
                 return

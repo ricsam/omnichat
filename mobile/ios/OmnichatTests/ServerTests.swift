@@ -139,11 +139,11 @@ final class ServerTests: XCTestCase {
     }
 
     func testEveryBadRequestStaysABadRequest() {
-        for error in [ChatError.invalidFields, .invalidCursor, .status(400)] {
+        for error in [ChatError.invalidFields, .invalidCursor, .status(400), .refused(400, "Original message is unavailable")] {
             XCTAssertTrue(error.badRequest)
             XCTAssertNotNil(error.errorDescription)
         }
-        for error in [ChatError.status(404), .expired, .invalidResponse] {
+        for error in [ChatError.status(404), .expired, .invalidResponse, .refused(403, "This channel is archived")] {
             XCTAssertFalse(error.badRequest)
         }
     }

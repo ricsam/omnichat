@@ -76,7 +76,7 @@ enum HuddleProtocol {
                     throw ChatError.invalidResponse
                 }
                 return result.message
-            } catch let error as ChatError where error == .status(409) || error == .status(503) {
+            } catch let error as ChatError where error.httpStatus == 409 || error.httpStatus == 503 {
                 guard let delay = delays.popFirst() else { throw error }
                 try await Task.sleep(for: delay)
             }

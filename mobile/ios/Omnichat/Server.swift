@@ -75,15 +75,22 @@ enum ChatError: LocalizedError, Equatable {
     case invalidFields
     /// 400 "Invalid thread cursor": the reply a thread page continued from is gone.
     case invalidCursor
+    /// A 400, 403 or 409 with the server's reason, such as "This channel is archived" or "A channel
+    /// with this name already exists", which is shown as the server wrote it.
+    case refused(Int, String)
     case status(Int)
 
-    /// Every 400 response, whichever reason the server gave.
-    var badRequest: Bool {
+    /// The HTTP status the server answered with, where it did.
+    var httpStatus: Int? {
         switch self {
-        case .invalidFields, .invalidCursor, .status(400): true
-        default: false
+        case .invalidFields, .invalidCursor: 400
+        case .refused(let code, _), .status(let code): code
+        default: nil
         }
     }
+
+    /// Every 400 response, whichever reason the server gave.
+    var badRequest: Bool { httpStatus == 400 }
 
     var errorDescription: String? {
         switch self {
@@ -97,6 +104,7 @@ enum ChatError: LocalizedError, Equatable {
         case .notifications: "Could not enable push. Check notification permissions and app signing."
         case .invalidFields: "The server did not accept this request. Check your input, or ask your administrator to upgrade Omnichat."
         case .invalidCursor, .status(400): "Check your input and try again. The selected message may no longer exist."
+        case .refused(_, let reason): reason
         case .status(403): "Access denied. Check the server address with your administrator."
         case .status(404): "Not found. The item may have been removed or access changed."
         case .status(429): "Too many requests. Wait a minute and try again."

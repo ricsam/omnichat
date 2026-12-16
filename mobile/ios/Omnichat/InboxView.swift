@@ -7,8 +7,9 @@ struct InboxView: View {
     @State private var filter = ""
     @State private var joining = false
 
+    /// The current workspace's conversations, without archived channels.
     private var rooms: [Conversation] {
-        space.rooms.filter { filter.isEmpty || space.title($0).localizedCaseInsensitiveContains(filter) }
+        space.inbox.filter { filter.isEmpty || space.title($0).localizedCaseInsensitiveContains(filter) }
     }
 
     var body: some View {
@@ -20,33 +21,43 @@ struct InboxView: View {
                         Button("Retry") { Task { await space.sync(directory: true) } }
                     }
                 }
-                if filter.isEmpty {
-                    Section {
-                        Button("Search messages", systemImage: "magnifyingglass") { space.panel = .search }
-                        Button("Saved messages", systemImage: "bookmark") { space.panel = .saved }
-                    }.listRowBackground(Color.card)
-                }
-                section("Channels", rooms.filter { !$0.isDM && $0.joined })
-                section("Direct messages", rooms.filter(\.isDM))
-                section("Discover channels", rooms.filter { !$0.joined })
-                if rooms.isEmpty, space.loaded {
-                    ContentUnavailableView("No conversations", systemImage: "bubble.left.and.bubble.right",
-                                           description: Text(filter.isEmpty ? "Start a conversation using the compose button." : "Try another name."))
-                        .listRowBackground(Color.clear)
+                if space.noWorkspace {
+                    NoWorkspace(space: space)
+                } else {
+                    if filter.isEmpty {
+                        Section {
+                            Button("Search messages", systemImage: "magnifyingglass") { space.panel = .search }
+                            Button("Saved messages", systemImage: "bookmark") { space.panel = .saved }
+                        }.listRowBackground(Color.card)
+                    }
+                    section("Channels", rooms.filter { !$0.isDM && $0.joined })
+                    section("Direct messages", rooms.filter(\.isDM))
+                    section("Discover channels", rooms.filter { !$0.joined })
+                    if rooms.isEmpty, space.loaded {
+                        ContentUnavailableView("No conversations", systemImage: "bubble.left.and.bubble.right",
+                                               description: Text(filter.isEmpty ? "Start a conversation using the compose button." : "Try another name."))
+                            .listRowBackground(Color.clear)
+                    }
                 }
             }
             .scrollContentBackground(.hidden).background(Color.rail)
             .overlay { if !space.loaded && space.syncError == nil { ProgressView() } }
             .refreshable { await space.sync(directory: true) }
-            .navigationTitle(space.config.name)
+            .navigationTitle(space.inboxTitle)
+            .navigationBarTitleDisplayMode(space.switchable ? .inline : .large)
             .searchable(text: $filter, prompt: "Filter channels and people")
             .toolbar {
+                if space.switchable {
+                    ToolbarItem(placement: .principal) { WorkspaceMenu(space: space) }
+                }
                 ToolbarItem(placement: .topBarLeading) {
                     Button { space.panel = .settings } label: { Avatar(user: space.me, size: 32) }
                         .accessibilityLabel("Account settings")
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("New conversation", systemImage: "square.and.pencil") { space.panel = .compose }
+                if !space.noWorkspace {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("New conversation", systemImage: "square.and.pencil") { space.panel = .compose }
+                    }
                 }
             }
             .navigationDestination(for: Route.self) { route in

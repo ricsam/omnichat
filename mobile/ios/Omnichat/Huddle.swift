@@ -88,8 +88,10 @@ struct HuddleCard: View {
     @Environment(\.openURL) private var openURL
 
     private var count: Int { message.replyCount ?? 0 }
-    /// Joining needs a live huddle on a server with calls.
-    private var joinable: Bool { state.live && space.config.callsEnabled == true }
+    /// Joining needs a live huddle on a server with calls, in a conversation that isn't archived.
+    private var joinable: Bool {
+        state.live && space.config.callsEnabled == true && space.room(message.conversationId)?.isArchived != true
+    }
     /// This phone is in the huddle.
     private var here: Bool { calls?.isIn(message.conversationId, of: space) == true }
 
