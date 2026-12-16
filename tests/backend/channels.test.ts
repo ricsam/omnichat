@@ -46,17 +46,21 @@ test("channel names follow Slack's rules and are unique in their workspace", asy
     const admin = await login(f.runtime);
     const create = (name: string, workspaceId?: string) =>
       call(admin, "/api/conversations", "POST", { name, workspaceId });
-    for (const name of [
-      "Test channel",
-      "UPPER",
-      "with.dot",
-      "",
-      "a".repeat(81),
-    ])
+    for (const name of ["", "  ", "!!!", "a".repeat(81)])
       expect((await create(name)).status).toBe(400);
-    for (const name of ["café-ops", "ops_2", "a".repeat(80)])
-      expect((await create(name)).status).toBe(201);
-    expect((await create("ops_2")).status).toBe(409);
+    // Names are made lowercase, spaces become hyphens and other characters
+    // go, as Slack's clients do: apps from before these rules send any text.
+    for (const [name, made] of [
+      ["Team  updates ", "team-updates"],
+      ["Café Ops!", "café-ops"],
+      ["ops_2", "ops_2"],
+      ["a".repeat(80), "a".repeat(80)],
+    ]) {
+      const created = await create(name!);
+      expect(created.status).toBe(201);
+      expect(created.body.conversation.name).toBe(made);
+    }
+    expect((await create("OPS_2")).status).toBe(409);
     const beta = (
       await call(admin, "/api/workspaces", "POST", { name: "Beta" })
     ).body.workspace;
@@ -68,10 +72,8 @@ test("channel names follow Slack's rules and are unique in their workspace", asy
     await call(admin, `/api/conversations/${old.id}/archive`, "POST");
     expect((await patch(admin, design.id, { name: "ops_2" })).status).toBe(409);
     expect((await patch(admin, design.id, { name: "old" })).status).toBe(409);
-    expect((await patch(admin, design.id, { name: "Design" })).status).toBe(
-      400,
-    );
-    const renamed = await patch(admin, design.id, { name: "design-team" });
+    expect((await patch(admin, design.id, { name: "?" })).status).toBe(400);
+    const renamed = await patch(admin, design.id, { name: "Design Team" });
     expect(renamed.status).toBe(200);
     expect(renamed.body.conversation.name).toBe("design-team");
   } finally {

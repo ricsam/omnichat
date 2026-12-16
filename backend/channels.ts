@@ -8,6 +8,7 @@ import {
   DESCRIPTION_MAX,
   TOPIC_MAX,
   channelNameProblem,
+  normalizeChannelName,
 } from "../shared/channels";
 import { channelAccess } from "./access";
 import type { RealtimeHub } from "./events";
@@ -93,13 +94,14 @@ export function registerChannels(
         .strict()
         .refine((v) => Object.keys(v).length > 0),
     );
+    const name =
+      input.name === undefined ? undefined : normalizeChannelName(input.name);
     const before = channel(c, c.req.param("id")).conversation;
     store.db.transaction(() => {
       const { conversation, can } = channel(c, before.id);
       if (conversation.archived_at !== null)
         return fail(403, "This channel is archived");
-      const rename =
-        input.name !== undefined && input.name !== conversation.name;
+      const rename = name !== undefined && name !== conversation.name;
       const details =
         (input.topic !== undefined && input.topic !== conversation.topic) ||
         (input.description !== undefined &&
@@ -124,13 +126,13 @@ export function registerChannels(
       if (input.defaultChannel && isPrivate)
         return fail(400, "Only public channels can be default channels");
       if (rename) {
-        const problem = channelNameProblem(input.name!);
+        const problem = channelNameProblem(name!);
         if (problem) return fail(400, problem);
         if (
           channelNameTaken(
             store,
             conversation.workspace_id,
-            input.name!,
+            name!,
             conversation.id,
           )
         )
@@ -142,7 +144,7 @@ export function registerChannels(
            WHERE id=?`,
         )
         .run(
-          input.name ?? conversation.name,
+          name ?? conversation.name,
           input.topic ?? conversation.topic,
           input.description ?? conversation.description,
           Number(isPrivate),

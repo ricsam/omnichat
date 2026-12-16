@@ -7,14 +7,21 @@ export const DESCRIPTION_MAX = 1000;
 export const WORKSPACE_DESCRIPTION_MAX = 500;
 
 const allowed = /^[\p{Ll}\p{Lo}\p{Lm}\p{M}\p{Nd}_-]+$/u;
+const disallowed = /[^\p{Ll}\p{Lo}\p{Lm}\p{M}\p{Nd}_-]/gu;
+
+/**
+ * What the server makes of a requested name, as Slack's clients do: trimmed,
+ * lowercase, spaces as single hyphens, other characters dropped. Clients
+ * that predate these rules send names like "Team updates".
+ */
+export function normalizeChannelName(text: string) {
+  return text.trim().toLowerCase().replace(/\s+/g, "-").replace(disallowed, "");
+}
 
 /** Turns what someone types into a channel name, as they type it. */
 export function channelNameInput(text: string) {
   return Array.from(
-    text
-      .toLowerCase()
-      .replace(/\s/g, "-")
-      .replace(/[^\p{Ll}\p{Lo}\p{Lm}\p{M}\p{Nd}_-]/gu, ""),
+    text.toLowerCase().replace(/\s/g, "-").replace(disallowed, ""),
   )
     .slice(0, CHANNEL_NAME_MAX)
     .join("");

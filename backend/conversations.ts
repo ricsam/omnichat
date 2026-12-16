@@ -10,6 +10,7 @@ import {
   DESCRIPTION_MAX,
   TOPIC_MAX,
   channelNameProblem,
+  normalizeChannelName,
 } from "../shared/channels";
 import type { User, WorkspaceRole } from "../shared/types";
 import { indexMentions, publishMessage } from "./inbox";
@@ -238,7 +239,8 @@ export function registerConversations(
         })
         .strict(),
     );
-    const problem = channelNameProblem(input.name);
+    const name = normalizeChannelName(input.name);
+    const problem = channelNameProblem(name);
     if (problem) return fail(400, problem);
     const { workspace, actor } = workspaceFor(c, input.workspaceId);
     if (
@@ -257,7 +259,7 @@ export function registerConversations(
           workspace,
           "channel",
           {
-            name: input.name,
+            name,
             topic: input.topic ?? "",
             description: input.description ?? "",
             private: input.private ?? false,
