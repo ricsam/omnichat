@@ -750,6 +750,15 @@ test("guests only see the channels they're added to and the people in them", asy
     expect((await call.conversations(g)).map((c) => c.id)).toEqual([
       outside.id,
     ]);
+    // Presence too: Alice is online, but the guest doesn't see her.
+    const stream = await request(f.runtime, "/api/events", { cookie: a });
+    const reader = stream.body!.getReader();
+    await reader.read();
+    expect((await call.call(g, "/api/presence")).body.userIds).toEqual([]);
+    expect((await call.call(admin, "/api/presence")).body.userIds).toContain(
+      alice.id,
+    );
+    await reader.cancel();
     expect((await call.users(g)).map((u) => u.id).sort()).toEqual(
       [f.admin.id, gus.id].sort(),
     );

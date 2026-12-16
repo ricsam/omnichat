@@ -67,6 +67,16 @@ test("channel names follow Slack's rules and are unique in their workspace", asy
     expect((await create("ops_2", beta.id)).status).toBe(201);
     // Beta starts with #general, so its name is taken there.
     expect((await create("general", beta.id)).status).toBe(409);
+    // A name from before the rules counts as what it would become today.
+    const legacy = (await create("legacy-placeholder")).body.conversation;
+    f.runtime.store.db
+      .query("UPDATE conversations SET name='Team Chat' WHERE id=?")
+      .run(legacy.id);
+    expect((await create("team chat")).status).toBe(409);
+    expect(
+      (await patch(admin, legacy.id, { name: "Team Chat" })).body.conversation
+        .name,
+    ).toBe("team-chat");
     const design = (await create("design")).body.conversation;
     const old = (await create("old")).body.conversation;
     await call(admin, `/api/conversations/${old.id}/archive`, "POST");

@@ -451,16 +451,24 @@ export class Store {
       .all(userId)
       .map((m) => m.user_id);
   }
-  sharesWorkspace(a: string, b: string): boolean {
+  /**
+   * Whether someone appears to the viewer: they share a workspace, and where
+   * the viewer is a guest, also a conversation.
+   */
+  canSeePerson(viewerId: string, userId: string): boolean {
     return (
-      a === b ||
+      viewerId === userId ||
       Boolean(
         this.db
           .query(
-            `SELECT 1 FROM workspace_members x JOIN workspace_members y
-             ON y.workspace_id=x.workspace_id WHERE x.user_id=? AND y.user_id=?`,
+            `SELECT 1 FROM workspace_members v JOIN workspace_members p
+               ON p.workspace_id=v.workspace_id AND p.user_id=?
+             WHERE v.user_id=? AND (v.role<>'guest' OR EXISTS(
+               SELECT 1 FROM members a JOIN members b ON b.conversation_id=a.conversation_id
+               JOIN conversations c ON c.id=a.conversation_id AND c.workspace_id=v.workspace_id
+               WHERE a.user_id=v.user_id AND b.user_id=p.user_id))`,
           )
-          .get(a, b),
+          .get(userId, viewerId),
       )
     );
   }

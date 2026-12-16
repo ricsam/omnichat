@@ -106,10 +106,10 @@ export class RealtimeHub {
   emitToWorkspace(workspaceId: string, event: RealtimeEvent) {
     this.emitToUsers(this.store.workspaceMemberIds(workspaceId), event);
   }
-  // Only people who share a workspace learn whether someone is online.
+  // Only people who can see someone in a workspace learn whether they're online.
   private presence(userId: string, online: boolean) {
     this.broadcast({ type: "presence.changed", userId, online }, (client) =>
-      this.store.sharesWorkspace(client.userId, userId),
+      this.store.canSeePerson(client.userId, userId),
     );
   }
   /**

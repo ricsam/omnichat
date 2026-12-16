@@ -1,7 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET" />
-    <!-- Huddles: audio only, in a call that keeps running in the background. -->
+    <!-- Huddles: a call that keeps its audio running in the background. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
@@ -13,9 +13,13 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- A phone without a microphone can still listen to huddles. -->
     <uses-feature android:name="android.hardware.microphone" android:required="false" />
-    <!-- Video and screen sharing stay in the browser: drop what the LiveKit SDK declares for them. -->
-    <uses-permission android:name="android.permission.CAMERA" tools:node="remove"
-        tools:ignore="PermissionImpliesUnsupportedChromeOsHardware" />
+    <!-- Asked the first time the user turns on the camera in a huddle, which uses it only while
+         the app is visible: the call service has no camera type. A device without a camera (or
+         without autofocus, which this permission otherwise implies) can still install the app. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
+    <!-- Sharing this phone's screen stays in the browser: drop what the LiveKit SDK declares for it. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" tools:node="remove" />
 
     <application

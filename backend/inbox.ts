@@ -228,10 +228,10 @@ export function registerInbox(
     });
   });
   app.get("/api/presence", (c) => {
-    // Only people who share a workspace see each other's presence.
-    const coworkers = new Set(store.coworkerIds(c.get("user").id));
+    // Only people who can see each other in a workspace share presence.
+    const viewer = c.get("user").id;
     return c.json({
-      userIds: [...hub.online()].filter((id) => coworkers.has(id)),
+      userIds: [...hub.online()].filter((id) => store.canSeePerson(viewer, id)),
     });
   });
   app.put("/api/conversations/:id/typing", async (c) => {

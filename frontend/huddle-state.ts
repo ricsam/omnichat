@@ -64,6 +64,7 @@ export function ringsFor(
     conversation.kind === "dm" &&
     conversation.joined &&
     !conversation.muted &&
+    conversation.memberIds.some((id) => id !== userId) &&
     !state.participantIds.includes(userId) &&
     !state.declinedIds.includes(userId),
   );

@@ -1,6 +1,7 @@
 import AVFAudio
 import Foundation
 import Observation
+import SwiftUI
 
 /// A huddle on this phone: ringing, connecting or connected.
 @MainActor @Observable
@@ -20,6 +21,13 @@ final class HuddleCall: Identifiable {
     fileprivate(set) var muted = false
     /// User IDs in the LiveKit room, this phone included.
     fileprivate(set) var participants: [String] = []
+    /// This phone's camera: off when joining, also after answering a ring.
+    fileprivate(set) var camera = CameraState()
+    /// The cameras and shared screens to show, this phone's camera included, as they appeared.
+    fileprivate(set) var feeds: [VideoFeed] = []
+    /// Others whose microphone is off, and who is speaking.
+    fileprivate(set) var silent: Set<String> = []
+    fileprivate(set) var speaking: Set<String> = []
     /// Something the person should know, such as joining muted.
     var problem: String?
     /// The signed-in account the call belongs to. Sign-out ends the call.
@@ -27,6 +35,11 @@ final class HuddleCall: Identifiable {
     @ObservationIgnored fileprivate var target: NotificationTarget?
     @ObservationIgnored fileprivate var media: HuddleMedia?
     @ObservationIgnored fileprivate var ringing: Task<Void, Never>?
+    /// What the camera does, as far as the coordinator knows, while it brings it in line with `camera`.
+    @ObservationIgnored fileprivate var capturing = false
+    @ObservationIgnored fileprivate var cameraPublished = false
+    @ObservationIgnored fileprivate var cameraFacing = CameraState.Facing.front
+    @ObservationIgnored fileprivate var applyingCamera = false
 
     fileprivate init(id: UUID, roomID: String, incoming: Bool, receivedAt: Date, phase: Phase, caller: String) {
         self.id = id
@@ -36,6 +49,9 @@ final class HuddleCall: Identifiable {
         self.phase = phase
         self.caller = caller
     }
+
+    /// The view showing a feed's video, while it shows.
+    func view(_ feed: VideoFeed) -> AnyView? { media?.view(feed) }
 }
 
 /// Microphone permission, which tests replace.
@@ -75,15 +91,20 @@ final class CallCoordinator {
     @ObservationIgnored let system: CallSystem
     @ObservationIgnored private let makeMedia: @MainActor () -> HuddleMedia
     @ObservationIgnored let microphone: Microphone
+    @ObservationIgnored let camera: Camera
     @ObservationIgnored private let timing: Timing
     @ObservationIgnored private let now: () -> Date
+    /// Whether the app is active: a huddle's camera runs only then.
+    @ObservationIgnored private var active = true
 
     init(account: Account, system: CallSystem, media: @escaping @MainActor () -> HuddleMedia = { LiveKitMedia() },
-         microphone: Microphone = .system, timing: Timing = Timing(), now: @escaping () -> Date = Date.init) {
+         microphone: Microphone = .system, camera: Camera = .system, timing: Timing = Timing(),
+         now: @escaping () -> Date = Date.init) {
         self.account = account
         self.system = system
         makeMedia = media
         self.microphone = microphone
+        self.camera = camera
         self.timing = timing
         self.now = now
     }
@@ -113,6 +134,7 @@ final class CallCoordinator {
                               caller: space.callTitle(room))
         call.space = space
         call.muted = !allowed
+        call.camera.background = !active
         if !allowed { call.problem = CallError.microphone.errorDescription }
         let leaving = current.map { [CallRequest.end($0.id)] } ?? []
         calls[call.id] = call
@@ -147,6 +169,7 @@ final class CallCoordinator {
         guard let call = current, let space = call.space, account.workspace === space else { return }
         if space.loaded, space.room(call.roomID)?.joined != true { return finish(call, .remoteEnded) }
         call.participants = call.media?.participants ?? call.participants
+        if let media = call.media { show(media, in: call) }
         guard let id = call.noticeID else { return }
         do {
             let page = try await space.api.get(ThreadPage.self, "/messages/\(id)/thread",
@@ -169,6 +192,90 @@ final class CallCoordinator {
         }
     }
 
+    // MARK: Video
+
+    /// The camera button. The first time, iOS asks for access; without it the huddle goes on and the
+    /// huddle screen says how to allow it.
+    func setCamera(_ on: Bool) async {
+        guard let call = current, call.phase == .connected else { return }
+        if on {
+            guard camera.available() else { call.problem = CallError.noCamera.errorDescription; return }
+            guard await camera.request() else { call.problem = CallError.camera.errorDescription; return }
+            guard calls[call.id] === call else { return }
+            // Why the camera didn't start before is old news now.
+            let cameraProblems: [CallError] = [.camera, .cameraFailed, .cameraSwitch, .noCamera]
+            if cameraProblems.map(\.errorDescription).contains(call.problem) { call.problem = nil }
+        }
+        call.camera.on = on
+        await applyCamera(call)
+    }
+
+    func flipCamera() async {
+        guard let call = current, call.phase == .connected else { return }
+        call.camera.facing = call.camera.facing == .front ? .back : .front
+        await applyCamera(call)
+    }
+
+    /// The app became active, or went to the background: iOS allows the camera only in the foreground,
+    /// so it pauses there and comes back, if it was on. The huddle's audio goes on.
+    func scene(active: Bool) async {
+        self.active = active
+        for call in Array(calls.values) where call.camera.background == active {
+            call.camera.background = !active
+            await applyCamera(call)
+        }
+    }
+
+    /// Brings the camera in line with `call.camera`, one step at a time. A change made meanwhile is
+    /// picked up by the loop that is already running, so the last change wins.
+    private func applyCamera(_ call: HuddleCall) async {
+        guard !call.applyingCamera else { return }
+        call.applyingCamera = true
+        defer { call.applyingCamera = false }
+        while calls[call.id] === call, call.phase == .connected, let media = call.media {
+            let want = call.camera
+            if want.live, call.capturing, call.cameraFacing != want.facing {
+                do {
+                    try await media.switchCamera(to: want.facing)
+                    call.cameraFacing = want.facing
+                } catch {
+                    call.camera.facing = call.cameraFacing
+                    call.problem = CallError.cameraSwitch.errorDescription
+                }
+                continue
+            }
+            if want.live == call.capturing { return }
+            if !want.live {
+                // Pausing can't leave the camera on: count it as paused either way.
+                try? await media.setCamera(false, facing: want.facing)
+                call.capturing = false
+                show(media, in: call)
+                continue
+            }
+            do {
+                try await media.setCamera(true, facing: want.facing)
+            } catch {
+                call.camera.on = false
+                call.problem = CallError.cameraFailed.errorDescription
+                show(media, in: call)
+                return
+            }
+            call.capturing = true
+            // The first start opens the wanted camera; a later one resumes the camera it used.
+            if !call.cameraPublished { call.cameraFacing = want.facing }
+            call.cameraPublished = true
+            show(media, in: call)
+        }
+    }
+
+    /// Who shows which video and whose microphone is off, as the media reports it.
+    private func show(_ media: HuddleMedia, in call: HuddleCall) {
+        let feeds = VideoFeed.ordered(previous: call.feeds, current: media.feeds)
+        if feeds != call.feeds { call.feeds = feeds }
+        let silent = media.silent
+        if silent != call.silent { call.silent = silent }
+    }
+
     // MARK: PushKit
 
     /// A VoIP push. iOS requires a CallKit report for every one before PushKit's completion, or it
@@ -182,6 +289,7 @@ final class CallCoordinator {
         let caller = rings ? Ringing.caller(named: content["caller"]) : Ringing.unknownCaller
         let call = HuddleCall(id: UUID(), roomID: target?.conversationID ?? "", incoming: true, receivedAt: now(),
                               phase: .ringing, caller: caller)
+        call.camera.background = !active
         let id = call.id
         if let target, rings {
             call.target = target
@@ -359,7 +467,11 @@ final class CallCoordinator {
         media.onEvent = { [weak self, weak call] event in
             guard let self, let call, self.calls[call.id] === call else { return }
             switch event {
-            case .participants: call.participants = call.media?.participants ?? []
+            case .participants:
+                call.participants = call.media?.participants ?? []
+                if let media = call.media { self.show(media, in: call) }
+            case .media: if let media = call.media { self.show(media, in: call) }
+            case .speaking: call.speaking = call.media?.speaking ?? []
             case .disconnected: self.finish(call, .remoteEnded)
             }
         }
@@ -376,8 +488,10 @@ final class CallCoordinator {
         }
         call.phase = .connected
         call.participants = media.participants
+        show(media, in: call)
         if !call.incoming { system.reportConnected(call.id) }
-        // Like a phone call, the microphone is on unless iOS doesn't allow it.
+        // Like a phone call, the microphone is on unless iOS doesn't allow it. The camera stays off
+        // until the person turns it on.
         if !call.muted {
             do { try await media.setMicrophone(true) } catch {
                 call.muted = true

@@ -129,6 +129,13 @@ describe("ringing", () => {
     );
     expect(ringsFor(notice(state()), undefined, "jamie")).toBe(false);
     expect(ringsFor(notice(state()), dm({ id: "other" }), "jamie")).toBe(false);
+    expect(
+      ringsFor(
+        notice(state({ participantIds: [] })),
+        dm({ memberIds: ["alex"] }),
+        "alex",
+      ),
+    ).toBe(false);
   });
   test("what the caller sees until someone answers", () => {
     const now = Date.parse(start) + 5_000;

@@ -33,12 +33,18 @@ export default function CreateConversation({
   const [members, setMembers] = useState<string[]>([]);
   // People of this workspace; only owners and admins invite guests to
   // private channels.
-  const guests = kind === "dm" || isWorkspaceAdmin(workspaceActor(user, workspace));
-  const people = workspaceMembers(users, workspace.id).filter(
+  const guests =
+    kind === "dm" || isWorkspaceAdmin(workspaceActor(user, workspace));
+  const others = workspaceMembers(users, workspace.id).filter(
     (person) =>
       person.id !== user.id &&
       (guests || workspaceRole(person, workspace.id) !== "guest"),
   );
+  // A DM can hold notes to yourself: you come first.
+  const people =
+    kind === "dm"
+      ? [users.find((person) => person.id === user.id) ?? user, ...others]
+      : others;
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (kind === "channel" && channelNameProblem(name)) {
@@ -80,7 +86,7 @@ export default function CreateConversation({
       <p className="muted">
         {kind === "channel"
           ? "Give your project, topic, or team a place to come together."
-          : "Pick one person for a DM, or a few for a group conversation."}
+          : "Pick yourself for private notes, one person for a DM, or a few for a group conversation."}
       </p>
       <form onSubmit={submit}>
         <ErrorNotice message={error} />
@@ -116,6 +122,7 @@ export default function CreateConversation({
           <PeoplePicker
             legend={kind === "dm" ? "To" : "Invite people"}
             people={people}
+            self={user.id}
             selected={members}
             onChange={setMembers}
             autoFocus={kind === "dm"}
@@ -141,11 +148,13 @@ export default function CreateConversation({
   );
 }
 
-// Everyone else in the workspace, narrowed by name or email. The people
-// already picked stay listed above the search while it hides them.
+// The people to pick from (for a DM, yourself first, for notes to yourself),
+// narrowed by name or email. The people already picked stay listed above the
+// search while it hides them.
 export function PeoplePicker({
   legend,
   people,
+  self,
   selected,
   onChange,
   autoFocus,
@@ -153,12 +162,15 @@ export function PeoplePicker({
 }: {
   legend: string;
   people: User[];
+  // The signed-in person, labelled as you when listed.
+  self?: string;
   selected: string[];
   onChange: (ids: string[]) => void;
   autoFocus: boolean;
   // What to say when there's nobody to pick.
   empty?: string;
 }) {
+  const label = (u: User) => (u.id === self ? `${u.name} (you)` : u.name);
   const [query, setQuery] = useState("");
   const search = useRef<HTMLInputElement>(null);
   // Start typing a name right away. The dialog opens after this mounts, so
@@ -184,7 +196,7 @@ export function PeoplePicker({
           {chosen.map((u) => (
             <li key={u.id}>
               <Avatar name={u.name} portrait={u.portrait} size={22} />
-              <span>{u.name}</span>
+              <span>{label(u)}</span>
               <button
                 type="button"
                 aria-label={`Remove ${u.name}`}
@@ -235,7 +247,7 @@ export function PeoplePicker({
             />
             <Avatar name={u.name} portrait={u.portrait} size="small" />
             <span>
-              {u.name}
+              {label(u)}
               <small>{u.email}</small>
             </span>
           </label>
@@ -246,6 +258,12 @@ export function PeoplePicker({
           </p>
         )}
         {!people.length && <p className="muted">{empty}</p>}
+        {people.length > 0 && people.every((u) => u.id === self) && (
+          <p className="muted">
+            You can message yourself now. An owner or admin can add more people
+            in workspace administration.
+          </p>
+        )}
       </div>
     </fieldset>
   );

@@ -22,21 +22,28 @@ import {
 import { type ConversationRow, type Store, nowIso } from "./store";
 import { idSchema, json } from "./validation";
 
-/** Channel names are unique in their workspace, archived channels included. */
+/**
+ * Channel names are unique in their workspace, archived channels included.
+ * Names from before the naming rules count as what they'd become today, so
+ * "General Chat" keeps "general-chat" from being created next to it.
+ */
 export function channelNameTaken(
   store: Store,
   workspaceId: string,
   name: string,
   exceptId = "",
 ) {
-  return Boolean(
-    store.db
-      .query(
-        `SELECT 1 FROM conversations WHERE workspace_id=? AND kind='channel'
-         AND name=? COLLATE NOCASE AND id<>?`,
-      )
-      .get(workspaceId, name, exceptId),
-  );
+  const wanted = normalizeChannelName(name);
+  return store.db
+    .query<{ id: string; name: string }, [string]>(
+      "SELECT id, name FROM conversations WHERE workspace_id=? AND kind='channel'",
+    )
+    .all(workspaceId)
+    .some(
+      (channel) =>
+        channel.id !== exceptId &&
+        normalizeChannelName(channel.name) === wanted,
+    );
 }
 
 export function registerChannels(

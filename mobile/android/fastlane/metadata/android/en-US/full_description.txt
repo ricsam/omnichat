@@ -1,0 +1,26 @@
+Omnichat brings your team's Omnichat workspace to your phone: channels, direct messages, threads and huddles, on a server your team runs itself.
+
+Omnichat is self-hosted. To use the app you need the address of your team's Omnichat server, such as https://chat.example.org; ask whoever runs it. There is no Omnichat account to create and no hosted service: your conversations stay on your team's server.
+
+WHAT YOU CAN DO
+• Read and write in public and private channels, direct messages and group messages
+• Start new channels and direct messages
+• Reply in threads, keep replies in the thread or also send them to the conversation
+• React to messages with emoji
+• See unread messages and @mentions at a glance, and pick up where you left off
+• Talk in huddles with voice and video, see the screens others share, and keep talking with the screen off
+• Answer incoming huddles in direct messages like a phone call
+• Get notifications with the sender and the text, encrypted between your team's server and your phone
+• Mute conversations and pause notifications with Do Not Disturb
+• Sign in with your organization's single sign-on, or with an Omnichat email and password
+
+PRIVATE BY DESIGN
+• The app connects to the server you enter over HTTPS and checks its certificate
+• Notifications are encrypted for your phone: neither Google nor the Omnichat push relay can read them
+• No ads, no analytics, no tracking
+• Your sign-in is stored encrypted on the device and is never backed up
+
+FOR TEAMS
+Omnichat is free, open-source team chat (AGPL-3.0) that you run on your own infrastructure: one container, a Helm chart, SQLite storage and optional single sign-on. Huddles use your own LiveKit server. Get the server and the source code at https://github.com/ricsam/omnichat
+
+Requires an Omnichat server, version 0.2.0 or later. Notifications need version 0.5.0 or later, huddles a server with LiveKit configured.

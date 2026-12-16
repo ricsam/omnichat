@@ -99,7 +99,7 @@ final class Workspace: Identifiable {
     func title(_ room: Conversation) -> String {
         if !room.isDM { return room.name }
         let people = room.memberIds.filter { $0 != me.id }.map { users[$0]?.name ?? "Unavailable user" }
-        return people.isEmpty ? "Direct message" : people.joined(separator: ", ")
+        return people.isEmpty ? "\(users[me.id]?.name ?? me.name) (you)" : people.joined(separator: ", ")
     }
 
     /// How CallKit and the huddle screen name a conversation's huddle.

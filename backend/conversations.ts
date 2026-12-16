@@ -277,14 +277,15 @@ export function registerConversations(
       z
         .object({
           workspaceId: idSchema.optional(),
-          userIds: z.array(idSchema).min(1).max(49),
+          userIds: z.array(idSchema).min(1).max(50),
         })
         .strict(),
     );
     const userId = c.get("user").id;
+    // Just yourself is a DM too: a private place for notes.
     const members = [...new Set([userId, ...input.userIds])].sort();
-    if (members.length < 2)
-      return fail(400, "Choose at least one other person");
+    if (members.length > 50)
+      return fail(400, "Direct messages support up to 50 members");
     // Without a workspace, the person's first one that everyone shares.
     const memberships = store.workspaceMemberships(userId);
     const membership = input.workspaceId
