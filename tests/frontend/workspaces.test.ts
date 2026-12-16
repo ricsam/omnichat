@@ -78,9 +78,10 @@ test("abilities follow membership, channel managers and archiving", () => {
     rename: true,
     setManagers: true,
   });
-  expect(
-    abilitiesFor(member, { ...managed, managerIds: [] }),
-  ).toMatchObject({ post: false, reply: true });
+  expect(abilitiesFor(member, { ...managed, managerIds: [] })).toMatchObject({
+    post: false,
+    reply: true,
+  });
   expect(
     abilitiesFor(member, general, { channelArchiving: "admins" }).archive,
   ).toBe(false);

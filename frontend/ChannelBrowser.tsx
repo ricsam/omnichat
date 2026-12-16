@@ -31,12 +31,7 @@ export default function ChannelBrowser({
   const [error, setError] = useState("");
   const id = useId();
   const actor = workspaceActor(user, workspace);
-  const channels = browseChannels(
-    conversations,
-    workspace.id,
-    query,
-    archived,
-  );
+  const channels = browseChannels(conversations, workspace.id, query, archived);
   async function change(path: string) {
     setBusy(true);
     setError("");
@@ -124,7 +119,9 @@ export default function ChannelBrowser({
                     {c.joined && (
                       <span className="admin-badge enabled">Joined</span>
                     )}
-                    {c.archived && <span className="admin-badge">Archived</span>}
+                    {c.archived && (
+                      <span className="admin-badge">Archived</span>
+                    )}
                     {c.private && <span className="admin-badge">Private</span>}
                     {about && <span className="channel-about">{about}</span>}
                     <span>

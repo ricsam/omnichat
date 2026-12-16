@@ -366,7 +366,11 @@ function MembersTab({
             const path = `/workspaces/${workspace.id}/members/${member.id}`;
             return (
               <li className="person-row" key={member.id}>
-                <Avatar name={member.name} portrait={member.portrait} size={38} />
+                <Avatar
+                  name={member.name}
+                  portrait={member.portrait}
+                  size={38}
+                />
                 <div className="person-info">
                   <strong>
                     {member.name}
@@ -500,7 +504,13 @@ function AddMemberForm({
       <h3>Add people to {workspace.name}</h3>
       <label>
         Email
-        <input name="email" type="email" required autoFocus autoComplete="off" />
+        <input
+          name="email"
+          type="email"
+          required
+          autoFocus
+          autoComplete="off"
+        />
       </label>
       <label>
         Role
@@ -550,8 +560,8 @@ function AddMemberForm({
             </label>
           ))}
           <p className="muted">
-            Members also join the default channels. Guests only see the
-            channels you add them to.
+            Members also join the default channels. Guests only see the channels
+            you add them to.
           </p>
         </fieldset>
       )}
@@ -659,12 +669,7 @@ function ChannelsTab({
       </form>
     );
   }
-  const channels = browseChannels(
-    conversations,
-    workspace.id,
-    query,
-    archived,
-  );
+  const channels = browseChannels(conversations, workspace.id, query, archived);
   return (
     <>
       <div className="admin-top">

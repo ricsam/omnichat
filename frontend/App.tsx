@@ -188,7 +188,12 @@ function Workspace({
   const selectedId = selection?.id ?? null;
   // The next visit without a link opens the workspace used last.
   useEffect(() => {
-    if (loaded && !route.unavailable && workspace && workspace.id !== remembered)
+    if (
+      loaded &&
+      !route.unavailable &&
+      workspace &&
+      workspace.id !== remembered
+    )
       remember(workspace.id);
   }, [loaded, route.unavailable, workspace?.id, remembered]);
   const actor = workspaceActor(user, workspace);
@@ -670,7 +675,9 @@ function Workspace({
                       <li key={other.id}>
                         <span>
                           <strong>{other.name}</strong>
-                          {other.description && <small>{other.description}</small>}
+                          {other.description && (
+                            <small>{other.description}</small>
+                          )}
                         </span>
                         <button
                           className="secondary small"

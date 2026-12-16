@@ -499,8 +499,8 @@ function ProviderFields({ provider }: { provider?: OidcProvider }) {
       </label>
       <p className="muted">
         When enabled, any authenticated identity accepted by this provider can
-        join as a member of the workspaces new accounts join. Restrict access
-        at your identity provider.
+        join as a member of the workspaces new accounts join. Restrict access at
+        your identity provider.
       </p>
       {provider?.enabled && (
         <p className="admin-info">
@@ -640,7 +640,9 @@ function WorkspaceRow({
         <strong>{workspace.name}</strong>
         <p>
           {members} {members === 1 ? "member" : "members"} ·{" "}
-          {workspace.joinMode === "open" ? "Open to every account" : "Invite only"}{" "}
+          {workspace.joinMode === "open"
+            ? "Open to every account"
+            : "Invite only"}{" "}
           ·{" "}
           {workspace.role
             ? `Your role: ${roleLabel(workspace.role, workspace.primaryOwnerId === currentUserId)}`

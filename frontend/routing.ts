@@ -198,7 +198,10 @@ export function useWorkspaceRoute({
     if (home && homeTarget) void navigate(homeTarget, { replace: true });
   }, [home, homeTarget, navigate]);
   function open(
-    next: Exclude<View, "home" | "workspaceHome" | "room" | "message" | "thread">,
+    next: Exclude<
+      View,
+      "home" | "workspaceHome" | "room" | "message" | "thread"
+    >,
     replace = false,
     extra: Pick<RouteState, "addPeople"> = {},
   ) {

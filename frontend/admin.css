@@ -110,7 +110,8 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 18px;
 }
-.admin-form :is(h3, .checkbox-label, p, .form-actions, .wide, fieldset, .error-notice) {
+.admin-form
+  :is(h3, .checkbox-label, p, .form-actions, .wide, fieldset, .error-notice) {
   grid-column: 1 / -1;
 }
 .admin-form label {
@@ -191,7 +192,7 @@
 .danger-zone {
   margin-top: 28px;
   padding: 18px;
-  border: 1px solid var(--oc-error-soft);
+  border: var(--border);
   border-radius: var(--oc-radius-panel);
 }
 .danger-zone h3 {

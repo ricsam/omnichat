@@ -194,7 +194,8 @@ export default function MembersDialog({
           const manager = c.managerIds.includes(member.id);
           const you = member.id === self.id;
           const menuId = `channel-member-${c.id}-${member.id}`;
-          const canManage = channel && can.setManagers && memberRole !== "guest";
+          const canManage =
+            channel && can.setManagers && memberRole !== "guest";
           const canRemove = channel && can.removeMembers && !you;
           const path = `/conversations/${c.id}/members/${member.id}`;
           return (

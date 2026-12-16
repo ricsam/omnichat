@@ -353,6 +353,7 @@ export function ChannelNameField({
   touched,
   autoFocus = false,
   label = "Channel name",
+  hideLabel = false,
 }: {
   value: string;
   onChange: (name: string) => void;
@@ -360,13 +361,17 @@ export function ChannelNameField({
   touched: boolean;
   autoFocus?: boolean;
   label?: string;
+  // Under a heading that already says what the field is.
+  hideLabel?: boolean;
 }) {
   const help = useId();
   const name = useId();
   const problem = touched ? channelNameProblem(value) : null;
   return (
     <label>
-      <span id={name}>{label}</span>
+      <span id={name} className={hideLabel ? "sr-only" : undefined}>
+        {label}
+      </span>
       <input
         name="name"
         required
@@ -409,7 +414,12 @@ function NameSection({
         if (changed && valid) onSave(name);
       }}
     >
-      <ChannelNameField value={name} onChange={setName} touched={changed} />
+      <ChannelNameField
+        value={name}
+        onChange={setName}
+        touched={changed}
+        hideLabel
+      />
       <div className="form-actions">
         <button className="primary small" disabled={busy || !changed || !valid}>
           Save name

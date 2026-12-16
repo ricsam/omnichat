@@ -18,10 +18,7 @@ import type { Conversation, User, Workspace } from "../shared/types";
 import { workspaceActivity, workspaceActor } from "./workspaces";
 
 export type WorkspaceMenuAction =
-  | "browse"
-  | "adminMembers"
-  | "newWorkspace"
-  | "people";
+  "browse" | "adminMembers" | "newWorkspace" | "people";
 
 const activityLabel = ({
   mentions,

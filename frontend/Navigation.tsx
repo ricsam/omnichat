@@ -67,12 +67,7 @@ export function DirectAvatar({
 }
 
 export type NavDialog =
-  | WorkspaceMenuAction
-  | "account"
-  | "channel"
-  | "dm"
-  | "search"
-  | "saved";
+  WorkspaceMenuAction | "account" | "channel" | "dm" | "search" | "saved";
 export default function Navigation({
   mobile,
   open,
@@ -372,9 +367,7 @@ function NavLink({
   // Notes to yourself show your own presence.
   const active =
     !channel &&
-    (others.length
-      ? others.some((id) => online.has(id))
-      : online.has(user.id));
+    (others.length ? others.some((id) => online.has(id)) : online.has(user.id));
   const dmTyping = channel ? "" : dmTypingLabel(typing, c, people, user.id);
   // Only the open conversation is listed while it's a preview or archived.
   const state = c.archived ? "Archived" : !c.joined ? "Preview" : undefined;
@@ -455,9 +448,7 @@ function NavLink({
           {c.mentionCount > 0 && (
             <b className="mention-count">@{c.mentionCount}</b>
           )}
-          {c.unreadCount > 0 && (
-            <b className="unread-count">{c.unreadCount}</b>
-          )}
+          {c.unreadCount > 0 && <b className="unread-count">{c.unreadCount}</b>}
         </div>
       )}
     </Link>
