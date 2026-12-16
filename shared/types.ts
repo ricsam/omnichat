@@ -1,4 +1,9 @@
+// The account's role on this server: administrators manage accounts,
+// authentication and workspaces, and every workspace like its primary owner.
 export type Role = "admin" | "member";
+// A person's role in one workspace, as in Slack. Guests see only the channels
+// they're added to and the people in them.
+export type WorkspaceRole = "owner" | "admin" | "member" | "guest";
 export interface User {
   id: string;
   email: string;
@@ -7,19 +12,66 @@ export interface User {
   portrait?: number | null;
   disabled: boolean;
   createdAt: string;
+  // Directory listings only: the person's role in each workspace the
+  // signed-in person shares with them.
+  workspaces?: Record<string, WorkspaceRole>;
 }
+// "open": anyone with an account on this server can find and join it;
+// "invite": owners and admins add people.
+export type JoinMode = "invite" | "open";
+// "members": everyone except guests; "admins": owners and admins only.
+export type PermissionLevel = "members" | "admins";
+export interface Workspace {
+  id: string;
+  name: string;
+  description: string;
+  // The one owner who can't be removed: transfer primary ownership first.
+  primaryOwnerId: string | null;
+  joinMode: JoinMode;
+  // Who can create channels.
+  channelCreation: PermissionLevel;
+  // Who can archive and unarchive channels they're in, besides channel
+  // managers, owners and admins.
+  channelArchiving: PermissionLevel;
+  // New accounts, including OIDC sign-ups, join this workspace.
+  defaultForNewAccounts: boolean;
+  memberCount: number;
+  // The signed-in person's role, null when they aren't a member.
+  role: WorkspaceRole | null;
+  createdAt: string;
+}
+// A workspace member as its owners and admins see them, suspended accounts
+// included.
+export interface WorkspaceMember extends User {
+  workspaceRole: WorkspaceRole;
+  joinedAt: string;
+}
+// "managers": only channel managers, owners and admins post in the channel;
+// everyone can still reply in threads.
+export type PostingPermission = "everyone" | "managers";
 export interface Conversation {
   id: string;
   kind: "channel" | "dm";
+  workspaceId: string;
   name: string;
+  topic: string;
   description: string;
   private: boolean;
   memberIds: string[];
+  // Channel managers, a subset of memberIds. Empty for DMs.
+  managerIds: string[];
   joined: boolean;
   unreadCount: number;
   mentionCount: number;
   firstUnreadId?: string;
   muted: boolean;
+  // Archived channels are read-only; their members keep the history.
+  archived: boolean;
+  archivedAt: string | null;
+  // New members of the workspace join default channels.
+  defaultChannel: boolean;
+  posting: PostingPermission;
+  createdBy: string | null;
   createdAt: string;
 }
 export interface Attachment {
@@ -134,5 +186,6 @@ export type RealtimeEvent =
   | { type: "typing"; userId: string; conversationId: string; typing: boolean }
   | { type: "inbox.changed" }
   | { type: "saved.changed" }
+  // The directory changed: conversations, people, workspaces or roles.
   | { type: "conversations.changed" }
   | { type: "ready" };
