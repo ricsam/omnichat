@@ -22,15 +22,43 @@ Backend tests cover local bootstrap/authentication, exact-origin CSRF protection
 
 OIDC tests use a real localhost token/JWKS endpoint and RSA-signed ID tokens with actual code exchange. They assert PKCE and client authentication and reject wrong issuer, audience, nonce, expiry, signature, missing ID token, browser/state mismatch, replay, and unsafe email linking. This is not a claim of certification or interoperability with every provider.
 
-Browser tests exercise local login, administrator-created teammates, channels, real-time messages, visual/raw Markdown, unsupported-Markdown preservation, attachment upload/download, message edits, DMs, suspension, secret-redacted OIDC settings and responsive navigation. The test database and accounts are isolated from developer data and cleaned up after a graceful test-server shutdown.
+Browser tests exercise local login, administrator-created teammates, channels, real-time messages, visual/raw Markdown, unsupported-Markdown preservation, attachment upload/download, pasted and dropped attachments, message edits, DMs and the people search that starts them, threads and details in the resizable panel beside the conversation, suspension, secret-redacted OIDC settings and responsive navigation. The test database and accounts are isolated from developer data and cleaned up after a graceful test-server shutdown.
 
-The media test uses Chromium synthetic camera/microphone/screen sources. All three accounts publish audio/video; each receives both peers' RTP and decodes video frames. Microphone/camera mute/unmute is checked at the SFU; screen sharing is checked by publication plus remote decoding; both leave controls reduce actual room membership. It also checks that the huddle chat is saved with the huddle, that a huddle ends once its last participant leaves, and that a direct message huddle rings, can be declined and can be answered. No tokens or credentials are printed. Its exact temporary resources are manifested and removed.
+The media test uses Chromium synthetic camera/microphone/screen sources. All three accounts publish audio/video; each receives both peers' RTP and decodes video frames. Microphone/camera mute/unmute is checked at the SFU; screen sharing is checked by publication plus remote decoding; both leave controls reduce actual room membership. It also checks that the huddle chat is saved with the huddle, that moving a huddle to a new window keeps the person in the call with their devices and without a second notice, that a huddle ends once its last participant leaves, and that a direct message huddle rings, can be declined and can be answered. No tokens or credentials are printed. Its exact temporary resources are manifested and removed.
+
+## Native huddles, rings and threads
+
+The server's ring pushes are tested offline with fake LiveKit and push providers (`bun test tests/backend/huddles.test.ts tests/backend/push.test.ts`): which devices ring, when each stops (join, decline, end, deletion), mute and Do Not Disturb, channel huddles, the APNs VoIP, background and alert requests, and thread roots in payloads. `bun run test:media` passes unchanged.
+
+The Android app passes 53 JVM tests, lint without errors, debug and unsigned release builds, and the FCM build's tests, lint and debug build (`ghcr.io/cirruslabs/android-sdk:35` with Temurin JDK 17). The iOS app builds unsigned for the Simulator, with `OMNICHAT_PUSH`, and unsigned for devices in Release, and passes 57 XCTests on an iOS 26.3 Simulator (Xcode 26.3; one Keychain test skips in fully unsigned runs). These use fakes for CallKit, LiveKit and the server, so they do not exercise real audio, CallKit, full-screen calls, PushKit or FCM delivery, the lock screen or background audio. Test those on physical devices with a provisioned build and a server with LiveKit and push configured.
+
+## Encrypted push and the relay
+
+The protocol ([push-protocol.md](push-protocol.md)) is implemented three times and checked against shared vectors in `tests/fixtures/push-vectors.json`:
+
+- **Server and relay (TypeScript):** HPKE reproduces RFC 9180's DHKEM(P-256) vectors for AES-128-GCM and AES-256-GCM in both directions. `bun test tests/backend/push-crypto.test.ts tests/backend/relay.test.ts tests/backend/push-content.test.ts tests/backend/push.test.ts` also covers:
+  - payload encryption, padding and key binding, and request signatures
+  - the relay's refusals: signature, clock, replay, expiry, foreign apps and environments
+  - rate limits, and the APNs and FCM envelopes
+  - a server delivering through the relay end to end, including a ring that names the caller
+  - direct delivery with content keys, and the notification text each recipient sees
+- **iOS (CryptoKit):** 83 XCTests, including both RFC vectors, the sealed registrations and every payload with its APNs envelope.
+- **Android (JCA):** 69 JVM tests, including both RFC vectors and byte-for-byte reproductions of the sealed registrations.
+- **Interoperability:** both apps write registrations sealed with their own HPKE code to `tests/fixtures/push-sealed-ios.json` and `push-sealed-android.json`, and the relay tests open them.
+
+The official relay at `push.omnichat.fyi` was checked with production credentials:
+
+- APNs rejected a fake device token as unregistered, which also confirms the relay's provider token.
+- A validate-only FCM send was accepted for authentication.
+- A staging server signed a request for a registration sealed with the official relay key, and deleted the registration when the relay reported the fake token gone.
+
+Real delivery to phones, the Notification Service Extension and the rings need physical devices with a TestFlight or Firebase build.
 
 ## Still requires deployment acceptance
 
 - Actual external identity provider login and its admission/MFA policy.
 - TLS, ingress SSE behavior/body limits, persistent storage, backup restoration and cluster scheduling.
-- Physical devices, different browsers/mobile media, cross-network ICE/NAT and restrictive-network TURN.
+- Physical devices, different browsers/mobile media, cross-network ICE/NAT and restrictive-network TURN, and push delivery on real phones.
 - Operational capacity/load tests, independent security audit and production monitoring.
 - Active-call removal on account suspension is **not implemented**; use LiveKit administration for immediate eviction.
 

@@ -12,7 +12,6 @@ import type {
   PublicConfig,
   User,
 } from "../shared/types";
-import { replyPreview } from "../shared/replies";
 import { api, ApiError, errorMessage, json } from "./api";
 import Composer from "./Composer";
 import {
@@ -22,7 +21,8 @@ import {
 } from "./message-state";
 import MessageRow from "./MessageRow";
 import type { People } from "./Navigation";
-import { Dialog, ErrorNotice } from "./ui";
+import SidePanel from "./SidePanel";
+import { ErrorNotice } from "./ui";
 import "./thread.css";
 
 interface ThreadProps {
@@ -80,35 +80,47 @@ export default function Thread(props: ThreadProps) {
   const [deleted, setDeleted] = useState(false);
   const rootId = deleted ? null : props.threadId;
   return (
-    <Dialog
+    <SidePanel
       label="Thread"
-      className="drawer thread-drawer"
+      name="thread"
+      userId={props.user.id}
+      className="thread-panel"
+      sheetClassName="drawer thread-drawer"
       onClose={props.onClose}
     >
-      <header className="thread-heading">
-        <MessagesSquare size={22} aria-hidden="true" />
-        <h2>Thread</h2>
-        <button
-          className="icon-button"
-          aria-label="Close thread"
-          onClick={props.onClose}
-        >
-          <X size={21} />
-        </button>
-      </header>
-      {rootId ? (
-        <ThreadBody
-          {...props}
-          key={`${props.user.id}.${rootId}`}
-          rootId={rootId}
-          replaceRoot={(id) => (id ? props.onPromote(id) : setDeleted(true))}
-        />
-      ) : (
-        <p className="loading-messages" role="status">
-          This thread was deleted.
-        </p>
+      {(docked) => (
+        <>
+          <header className="thread-heading">
+            <MessagesSquare size={22} aria-hidden="true" />
+            <h2>Thread</h2>
+            <button
+              className="icon-button"
+              aria-label="Close thread"
+              onClick={props.onClose}
+            >
+              <X size={21} />
+            </button>
+          </header>
+          {rootId ? (
+            <ThreadBody
+              {...props}
+              key={`${props.user.id}.${rootId}`}
+              rootId={rootId}
+              replaceRoot={(id) =>
+                id ? props.onPromote(id) : setDeleted(true)
+              }
+              // Beside the conversation, opening a thread is for replying.
+              // A phone's sheet shouldn't raise the keyboard over it.
+              autoFocus={docked}
+            />
+          ) : (
+            <p className="loading-messages" role="status">
+              This thread was deleted.
+            </p>
+          )}
+        </>
       )}
-    </Dialog>
+    </SidePanel>
   );
 }
 
@@ -121,6 +133,8 @@ type ThreadBodyProps = Omit<
   // A huddle's chat is the thread of its notice, shown without the notice.
   // It stays in the huddle: there is no option to also send it to the room.
   variant?: "thread" | "huddle";
+  // Put the caret in the reply box once the thread has loaded.
+  autoFocus?: boolean;
 };
 
 export function ThreadBody({
@@ -139,13 +153,13 @@ export function ThreadBody({
   onPin,
   onTyping,
   variant = "thread",
+  autoFocus = false,
 }: ThreadBodyProps) {
   const huddle = variant === "huddle";
   const [history, setHistory] = useState<History>();
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
-  const [quoteId, setQuoteId] = useState<string>();
   // Replies stay in the thread unless the sender also sends them to the room.
   const [alsoSend, setAlsoSend] = useState(false);
   const log = useRef<HTMLDivElement>(null);
@@ -261,9 +275,6 @@ export function ThreadBody({
     target.scrollIntoView({ block: "center" });
   }, [history, messageId]);
 
-  const quoted =
-    history?.rows.find((m) => m.id === quoteId) ??
-    history?.live.find((m) => m.id === quoteId);
   async function send(
     markdown: string,
     attachmentIds: string[],
@@ -275,12 +286,11 @@ export function ThreadBody({
         markdown,
         attachmentIds,
         giphyId,
-        replyToId: quoteId ?? rootId,
+        replyToId: rootId,
         threadOnly: !alsoSend,
       }),
     );
     receive({ type: "message.created", message: result.message });
-    setQuoteId(undefined);
     setAlsoSend(false);
   }
 
@@ -310,7 +320,6 @@ export function ThreadBody({
           onPin={() =>
             void onPin(item).catch((e) => setActionError(errorMessage(e)))
           }
-          onReply={() => setQuoteId(item.id)}
           onUpdated={(message) => receive({ type: "message.updated", message })}
           onDeleted={() =>
             receive({
@@ -413,12 +422,11 @@ export function ThreadBody({
             giphyEnabled={config.giphyEnabled}
             maxUploadBytes={config.maxUploadBytes}
             members={[...people.values()]}
-            replyTo={quoted ? replyPreview(quoted) : quoteId ? null : undefined}
-            cancelReply={() => setQuoteId(undefined)}
             // Typing shows in the conversation, so announce it only for a
             // reply that will appear there too.
             onTyping={alsoSend ? onTyping : undefined}
             onSend={send}
+            autoFocus={autoFocus}
           />
           {!huddle && (
             <label className="checkbox-label thread-also-send">

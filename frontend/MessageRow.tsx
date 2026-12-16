@@ -34,7 +34,6 @@ export default function MessageRow({
   onSave,
   onPin,
   onThread,
-  onReply,
   onReacted,
   onError,
   onUpdated,
@@ -51,7 +50,6 @@ export default function MessageRow({
   onSave: () => void;
   onPin: () => void;
   onThread?: () => void;
-  onReply: () => void;
   onReacted: (reactions: Reaction[]) => void;
   onError: (s: string) => void;
   onUpdated: (m: Message) => void;
@@ -158,14 +156,6 @@ export default function MessageRow({
                 disabled={busy}
                 onPick={(emoji) => void toggleReaction(emoji)}
               />
-              <button
-                className="icon-button"
-                aria-label="Reply"
-                title="Reply"
-                onClick={onReply}
-              >
-                <Reply size={17} />
-              </button>
               {onThread && (
                 <button
                   className="icon-button"

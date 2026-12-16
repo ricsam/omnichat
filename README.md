@@ -17,14 +17,14 @@ The [Helm repository](https://ricsam.github.io/omnichat/) and [Linux AMD64 image
 ```sh
 helm repo add omnichat https://ricsam.github.io/omnichat/
 helm repo update omnichat
-helm show readme omnichat/omnichat --version 0.3.0
+helm show readme omnichat/omnichat --version 0.5.0
 ```
 
 Follow the [chart guide](charts/omnichat/README.md) to create the `chat` namespace and external Secrets, configure HTTPS and select storage in `my-values.yaml`. On an empty database you need bootstrap credentials. Keep secret values outside Helm. Then preview and install:
 
 ```sh
-helm template team omnichat/omnichat --version 0.3.0 -n chat -f my-values.yaml
-helm upgrade --install team omnichat/omnichat --version 0.3.0 \
+helm template team omnichat/omnichat --version 0.5.0 -n chat -f my-values.yaml
+helm upgrade --install team omnichat/omnichat --version 0.5.0 \
   -n chat -f my-values.yaml --wait
 ```
 
@@ -34,14 +34,14 @@ Remove the bootstrap Secret reference after first sign-in and upgrade again. Per
 
 - Public and private channels, direct and group messages, persistent history, and live updates.
 - Markdown messages with a Lexical visual editor, formatting shortcuts, and raw Markdown mode. Source that cannot round-trip safely stays in raw mode. Click the send shortcut or open **Settings → Keyboard** to switch from ⌘ / Ctrl + Enter to Enter for this account in this browser. Shift + Enter always inserts a new line.
-- Member-only file downloads, authenticated raster previews and a recent-files list drawn from the open conversation’s loaded history.
-- Inline replies, dedicated discussion threads, searchable emoji and shared reaction counts. Thread replies stay out of the main chat unless you check **Also send to #channel** (**Also send as direct message** in a DM). Edit or delete messages and load earlier history.
+- Attach files with the paperclip, by pasting a screenshot, copied image or file, or by dropping files on the message box. Member-only file downloads, authenticated raster previews and a recent-files list drawn from the open conversation’s loaded history.
+- Discussion threads, searchable emoji and shared reaction counts. Reply to a message with **Open thread**: thread replies stay out of the main chat unless you check **Also send to #channel** (**Also send as direct message** in a DM). A thread, like a conversation's details, opens in a panel beside the conversation, which stays usable; drag the panel's edge to resize it. Edit or delete messages and load earlier history.
 - Unread and @mention counts, jump to first unread, typing indicators and online presence. Use **@** to pick a member, **Details** to mute a conversation or **Settings → Notifications** for Do Not Disturb.
 - **Search messages** finds words across joined conversations. Pin for everyone, save privately for later, and keep unsent text drafts on this browser, separately for each conversation and thread.
 - Optional [GIPHY search and inline GIFs](docs/deployment.md#optional-gifs-via-giphy). Off by default. Set `GIPHY_API_KEY` to a dedicated browser key to enable direct third-party requests.
 - Local administrator bootstrap, user creation, role changes, suspension, and password resets.
 - Runtime-configurable OpenID Connect: encrypted client secrets, discovery validation before activation, authorization-code + PKCE + nonce/state, and explicit opt-in provisioning. Local admin login remains available.
-- Browser voice/video/group huddles and screen sharing through a **separately deployed, self-hosted LiveKit SFU**. Mic/camera are off until deliberately enabled; screen sharing uses the browser picker. Each new huddle posts one notice in its channel or DM after LiveKit confirms a connection. The notice shows who is in the huddle, closes once the last person leaves, and keeps the huddle chat in its thread. A huddle in a DM rings the others, who can join or decline.
+- Browser voice/video/group huddles and screen sharing through a **separately deployed, self-hosted LiveKit SFU**. Mic/camera are off until deliberately enabled; screen sharing uses the browser picker. On a desktop, **Move to new window** takes a huddle you are in to its own browser window, with your microphone, camera and chat as they were (share your screen again there). Each new huddle posts one notice in its channel or DM after LiveKit confirms a connection. The notice shows who is in the huddle, closes once the last person leaves, and keeps the huddle chat in its thread. A huddle in a DM rings the others, in open tabs and on phones with push, who can join or decline. The iOS and Android apps join huddles with audio.
 - Separate incoming message and huddle chimes in **Settings → Notification sounds**. Sounds need an open tab and may require a click or keypress first.
 - Responsive desktop/mobile web UI. Open **Settings → Appearance** for Light, Dark or System. This preference stays in the browser. Choose a workspace-visible portrait or keep your initials.
 - Non-root container and Helm chart with persistent storage, TLS ingress, existing Secret references, and probes.
@@ -54,7 +54,9 @@ Channels and direct messages have stable `/channels/<id>` and `/dm/<id>` links. 
 
 Build the [SwiftUI iOS app](mobile/ios/README.md) or the [Kotlin Android app](mobile/android/README.md). Enter the HTTPS origin of a trusted Omnichat installation, e.g. `https://chat.example.org`, on first launch. The apps do not require a fixed domain or a hosted Omnichat service. Sign out to change servers. Only enter credentials on a server you trust; the operator controls your account and data.
 
-Use server 0.2.0 or later for local login. To use single sign-on, deploy server 0.2.1 or later advertising `mobileOidc` and enable your [OpenID Connect provider](#oidc-setup). Pick the provider on the app’s sign-in screen and authenticate in the system browser. The browser and apps use the same provider configuration, callback and account. The 0.1.0 artifacts predate the native clients. Chat works without configuring push. To opt in to remote notifications, the operator must configure [APNs or Firebase Cloud Messaging](docs/push.md) for the corresponding app build. **Do not distribute app-provider signing credentials to unrelated servers.** Selecting an arbitrary compatible server enables chat, but does not grant that server push rights for someone else’s app. There is no central push relay.
+Use server 0.2.0 or later for local login. To use single sign-on, deploy server 0.2.1 or later advertising `mobileOidc` and enable your [OpenID Connect provider](#oidc-setup). Pick the provider on the app’s sign-in screen and authenticate in the system browser. The browser and apps use the same provider configuration, callback and account. The 0.1.0 artifacts predate the native clients. Chat works without push. With server 0.5.0 or later, the official apps from the App Store and Google Play get push notifications from any Omnichat server through the [push relay](docs/push.md#the-push-relay) at `push.omnichat.fyi`. The relay is on by default and needs no account or credentials. Notifications show the sender and text, but they are encrypted between your server and the phone: the relay, Apple and Google can't read them. Operators can turn the relay off. If you build your own app, configure [direct APNs or Firebase Cloud Messaging](docs/push.md#direct-push-for-your-own-app-build) for it, or run your own relay. **Do not distribute app-provider signing credentials to unrelated servers.**
+
+The apps show threads in their own view, with replies kept in the thread unless you also send them to the conversation, and show whether a huddle is in progress or ended. They join huddles with audio: through CallKit on iOS and as a phone call with an ongoing notification on Android. Video and screen sharing open in the browser, and joining on the phone moves you out of a huddle you were in on another device. With push enabled, a new huddle in a direct message rings the phone (CallKit on iOS, a full-screen incoming call on Android) until you answer or decline it, on the phone or in a browser, or 30 seconds pass. Threads and huddle state need server 0.3.0 or later, and rings server 0.4.0 or later; on older servers the apps keep the features those servers have.
 
 ## Run locally
 
@@ -81,6 +83,7 @@ Alternatively, `docker compose up --build` starts the app with a persistent volu
 - [Deployment, LiveKit networking, backup/restore](docs/deployment.md)
 - [Architecture and boundaries](docs/architecture.md)
 - [API and environment contract](docs/api.md)
+- [Native push](docs/push.md) and the [push protocol](docs/push-protocol.md)
 - [Security policy and limitations](SECURITY.md)
 - [Verification results and remaining acceptance checks](docs/verification.md)
 - [Contributing](CONTRIBUTING.md)
@@ -112,6 +115,6 @@ Browser tests create a fresh isolated database and test-only accounts, exercise 
 
 ## Release boundaries
 
-Not yet included: browser push when the workspace is closed, channel lifecycle/member management after creation, invites/email delivery, S3 storage, quotas/antivirus, audit UI, retention policies, multi-workspace tenancy, or high availability. The sidebar filter finds conversations; **Search messages** searches their history. Only direct message huddles ring, and only in open tabs. Existing media sessions are not automatically terminated by account suspension (see security notes).
+Not yet included: browser push when the workspace is closed, channel lifecycle/member management after creation, invites/email delivery, S3 storage, quotas/antivirus, audit UI, retention policies, multi-workspace tenancy, or high availability. The sidebar filter finds conversations; **Search messages** searches their history. Only direct message huddles ring, in open tabs and on phones registered for push; closed browser tabs don't ring. The apps join huddles with audio only. Existing media sessions are not automatically terminated by account suspension (see security notes).
 
 No hosted service, telemetry, cloud account, or commercial LiveKit subscription is required. Omnichat is licensed under the [GNU Affero General Public License v3.0 only](LICENSE). Keep notices when redistributing, and provide corresponding source to users of modified network versions. Bundled fonts have [SIL Open Font Licenses](public/fonts/); see also the [Lucide notices](public/Lucide-LICENSE.txt) and [Unicode emoji data license](public/unicode-emoji-json-LICENSE.txt). GIPHY attribution marks are provided by [GIPHY](https://developers.giphy.com/docs/api/).

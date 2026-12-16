@@ -59,6 +59,11 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleCallback(incoming: Intent) {
+        // The ongoing huddle notification and an answered ring open the call screen.
+        if (incoming.action == CallService.SHOW_CALL) {
+            model.callOpen = model.calls.call != null
+            return
+        }
         if (incoming.action != Intent.ACTION_VIEW) return
         val callback = incoming.dataString.orEmpty()
         incoming.data = null
@@ -84,6 +89,11 @@ private val dark = darkColorScheme(
 )
 
 val control = RoundedCornerShape(10.dp)
+
+@Composable
+fun OmnichatTheme(content: @Composable () -> Unit) {
+    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) dark else light, content = content)
+}
 
 @Composable
 fun Mark(size: Dp) {
@@ -126,7 +136,8 @@ private fun Omnichat(model: WorkspaceModel) {
                 }
                 model.poll(first)
                 first = false
-                delay(if (model.busy) 250 else 5_000)
+                // An open thread refreshes a little more often, like the web client's live view.
+                delay(if (model.busy) 250 else if (model.panel == Panel.THREAD) 4_000 else 5_000)
             }
         }
     }
@@ -137,7 +148,16 @@ private fun Omnichat(model: WorkspaceModel) {
             else -> model.back()
         }
     }
-    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) dark else light) {
+    val call = model.calls.call
+    // Declared later, so it takes Back first while the call screen shows.
+    BackHandler(enabled = model.callOpen && call != null) { model.callOpen = false }
+    LaunchedEffect(model.calls.ended) {
+        model.calls.ended?.let {
+            model.notice = it
+            model.calls.ended = null
+        }
+    }
+    OmnichatTheme {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding(), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (model.busy) LinearProgressIndicator(Modifier.fillMaxWidth()) else Spacer(Modifier.height(4.dp))
@@ -153,11 +173,16 @@ private fun Omnichat(model: WorkspaceModel) {
                         IconButton({ model.notice = null }) { Icon(Icons.Default.Close, "Dismiss") }
                     }
                 }
+                if (user != null && call != null && !model.callOpen) CallBar(model, call)
                 Column(Modifier.widthIn(max = 780.dp).fillMaxSize()) {
                     when {
                         user == null -> SignIn(model)
+                        call != null && model.callOpen -> CallScreen(model, call, user)
                         model.panel == Panel.ACCOUNT -> Account(model, user)
                         model.panel == Panel.ROOM -> key(model.room?.id) { Chat(model, checkNotNull(model.room), user) }
+                        model.panel == Panel.THREAD -> key(model.thread?.rootId) {
+                            ThreadScreen(model, checkNotNull(model.room), user)
+                        }
                         else -> Directory(model, user, model.panel == Panel.PEOPLE)
                     }
                 }

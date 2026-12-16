@@ -9,17 +9,31 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 import java.time.Instant
 import javax.net.ssl.SSLException
 
-enum class Panel { INBOX, ROOM, ACCOUNT, PEOPLE }
+enum class Panel { INBOX, ROOM, THREAD, ACCOUNT, PEOPLE }
+
+// A thread shown on top of its conversation. `log` is null once the thread was deleted or is
+// no longer available. `highlight` is a reply to scroll to, such as one a notification named.
+class OpenThread(val roomId: String, val rootId: String, val highlight: String?, val log: ThreadLog?) {
+    fun with(next: ThreadLog?) = OpenThread(roomId, rootId, highlight, next)
+}
+
+// Pages of 100 replies to look through for a reply a notification names before giving up.
+private const val SEEK_PAGES = 10
+// Live huddle notices outside the polled page to refresh per poll.
+private const val NOTICE_REFRESHES = 3
 
 class WorkspaceModel(application: Application) : AndroidViewModel(application) {
     private val app = application as OmnichatApp
@@ -61,11 +75,35 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
         private set
     var draft by mutableStateOf("")
         private set
-    var reply by mutableStateOf<Message?>(null)
+    // A message to point out in the conversation, such as the one a notification named.
+    var highlight by mutableStateOf<String?>(null)
+        private set
+    // Where the conversation opens: the highlighted message, or the one whose thread was open.
+    var anchor by mutableStateOf<String?>(null)
+        private set
+    var thread by mutableStateOf<OpenThread?>(null)
+        private set
+    var threadDraft by mutableStateOf("")
+        private set
+    // Thread replies stay in the thread unless also sent to the conversation.
+    var alsoSend by mutableStateOf(false)
+    var threadNote by mutableStateOf<String?>(null)
+    // False once this signed-in server turned out to predate thread-only replies (before 0.3.0).
+    var threadOnlyReplies by mutableStateOf(true)
+        private set
+    private val threadDrafts = mutableMapOf<String, String>()
     var preferences by mutableStateOf<Preferences?>(null)
         private set
     var pushEnabled by mutableStateOf(false)
         private set
+    // Whether this device's push registration asked the server to ring it for huddles.
+    var ringsEnabled by mutableStateOf(false)
+        private set
+    // An encrypted push registration is renewed once after each launch (docs/push-protocol.md).
+    private var launchRefresh = true
+    // The huddle this phone is in, and whether its call screen shows over everything else.
+    val calls get() = app.calls
+    var callOpen by mutableStateOf(false)
 
     init { restore() }
 
@@ -109,6 +147,9 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
         cancelBrowser()
         api = client
         pushEnabled = client.session?.pushToken != null
+        ringsEnabled = client.session?.pushRings == true
+        launchRefresh = true
+        threadOnlyReplies = true
         me = user
         loading = false
     }
@@ -219,9 +260,19 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
         unreadMarker = null
         drafts.clear()
         draft = ""
-        reply = null
+        highlight = null
+        anchor = null
+        thread = null
+        threadDrafts.clear()
+        threadDraft = ""
+        alsoSend = false
+        threadNote = null
+        threadOnlyReplies = true
         preferences = null
         pushEnabled = false
+        ringsEnabled = false
+        callOpen = false
+        app.calls.leave()
         offline = false
         app.taps.tryReceive()
         app.tokenChanges.tryReceive()
@@ -249,13 +300,16 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
 
     fun signOut(changeServer: Boolean) = action {
         val previous = api
+        // Leave a huddle first, so the server hears it while the session is still valid.
+        val left = app.calls.leave()
         store.save(null)
         clear(changeServer)
         if (previous != null) {
-            val token = previous.session?.pushToken
-            if (token != null) attempt { previous.register(token, false) }
+            if (left != null) attempt { left.join() }
+            val revocation = previous.session?.let(::revocationBody)
+            if (revocation != null) attempt { previous.unregisterPush(revocation) }
             val loggedOut = attempt { previous.logout() }
-            if (token != null) attempt { Push.delete() }
+            if (revocation != null) attempt { Push.delete() }
             if (!loggedOut) notice = "Signed out on this device. Couldn’t confirm server sign-out."
         }
     }
@@ -264,12 +318,36 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
         if (busy) return
         revision++
         notice = null
+        if (panel == Panel.THREAD) {
+            closeThread()
+            panel = Panel.ROOM
+        } else leaveRoom()
+    }
+
+    // The conversation went away while open: it was left, deleted or access ended.
+    private fun exitRoom() {
+        revision++
+        notice = null
+        leaveRoom()
+    }
+
+    private fun leaveRoom() {
+        closeThread()
         room?.let { drafts[it.id] = draft }
         panel = Panel.INBOX
         room = null
         history = Page(emptyList(), false)
+        highlight = null
+        anchor = null
         draft = ""
-        reply = null
+    }
+
+    private fun closeThread() {
+        thread?.let { if (threadDraft.isEmpty()) threadDrafts.remove(it.rootId) else threadDrafts[it.rootId] = threadDraft }
+        thread = null
+        threadDraft = ""
+        alsoSend = false
+        threadNote = null
     }
 
     fun showPeople() { if (!busy) panel = Panel.PEOPLE }
@@ -277,6 +355,15 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
     fun showAccount() = action {
         panel = Panel.ACCOUNT
         preferences = client.preferences()
+        // The push choices follow the server's current settings.
+        val config = try {
+            Api(client.origin).workspace()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+        if (config != null) workspace = config
     }
 
     fun toggleDnd() = action {
@@ -284,16 +371,18 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
         preferences = client.dnd(until)
     }
 
-    private suspend fun open(target: Conversation) {
+    private suspend fun open(target: Conversation, at: String? = null) {
         val selected = if (target.joined) target else client.join(target.id)
         val page = client.history(selected.id)
+        closeThread()
         room?.let { drafts[it.id] = draft }
         room = selected
         rooms = rooms.orEmpty().filterNot { it.id == selected.id } + selected
         history = page
+        highlight = at
+        anchor = at
         unreadMarker = selected.firstUnreadId
         draft = drafts[selected.id].orEmpty()
-        reply = null
         panel = Panel.ROOM
     }
 
@@ -311,11 +400,10 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
     fun send() = action {
         val id = checkNotNull(room).id
         if (draft.isBlank()) return@action
-        val message = client.send(id, draft, reply?.id)
+        val message = client.send(id, draft)
         history = history.copy(messages = (history.messages + message).distinctBy { it.id })
         draft = ""
         drafts.remove(id)
-        reply = null
     }
 
     fun toggleMute() = action {
@@ -326,16 +414,151 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun react(message: Message, emoji: String) = action {
-        val mine = message.reactions.any { it.emoji == emoji && me?.id in it.userIds }
-        client.react(message.id, emoji, !mine)
-        val reactions = message.reactions.filterNot { it.emoji == emoji }
-        val users = message.reactions.find { it.emoji == emoji }?.userIds.orEmpty()
         val self = checkNotNull(me).id
-        val updated = if (mine) users - self else users + self
-        val next = if (updated.isEmpty()) reactions else reactions + Reaction(emoji, updated)
-        history = history.copy(messages = history.messages.map {
-            if (it.id == message.id) it.copy(reactions = next) else it
-        })
+        val mine = message.reactions.any { it.emoji == emoji && self in it.userIds }
+        client.react(message.id, emoji, !mine)
+        // The same message can show in the conversation and in its thread.
+        val change = { item: Message ->
+            if (item.id != message.id) item else {
+                val reactions = item.reactions.filterNot { it.emoji == emoji }
+                val users = item.reactions.find { it.emoji == emoji }?.userIds.orEmpty()
+                val updated = if (mine) users - self else (users + self).distinct()
+                item.copy(reactions = if (updated.isEmpty()) reactions else reactions + Reaction(emoji, updated))
+            }
+        }
+        history = history.copy(messages = history.messages.map(change))
+        thread?.let { open -> open.log?.let { thread = open.with(it.updated(change)) } }
+    }
+
+    // Keep the conversation's copy of a message current, such as a root's reply count or a
+    // huddle notice's state.
+    private fun merge(message: Message) {
+        if (room?.id == message.conversationId) history = history.updated(message)
+    }
+
+    // Null when the thread is gone: deleted, or no longer the thread of this root.
+    private suspend fun threadPage(active: Api, roomId: String, rootId: String, after: String?, limit: Int) = try {
+        active.thread(roomId, rootId, after, limit).takeIf { it.root.id == rootId }
+    } catch (e: HttpFailure) {
+        if (e.status == 404) null else throw e
+    }
+
+    // The thread a message belongs to. A reply opens its root's thread, highlighted there.
+    fun openThread(message: Message) = action {
+        val selected = checkNotNull(room)
+        anchor = message.id
+        showThread(selected, message.threadRoot, message.id.takeIf { it != message.threadRoot })
+    }
+
+    private suspend fun showThread(selected: Conversation, rootId: String, at: String?, seek: Boolean = false) {
+        var log = threadPage(client, selected.id, rootId, null, ThreadLog.PAGE)?.let(ThreadLog::of)
+        if (seek && at != null && log != null) log = seek(selected.id, log, at)
+        closeThread()
+        thread = OpenThread(selected.id, rootId, at, log)
+        threadDraft = threadDrafts[rootId].orEmpty()
+        panel = Panel.THREAD
+        log?.let { merge(it.root) }
+    }
+
+    // Page through a thread until a reply is loaded, within bounds. Stop quietly on failure:
+    // the thread still opens with what has loaded.
+    private suspend fun seek(roomId: String, first: ThreadLog, target: String): ThreadLog {
+        var log = first
+        repeat(SEEK_PAGES) {
+            val after = log.replies.lastOrNull()?.id
+            if (log.has(target) || !log.hasMore || after == null) return log
+            val next = try {
+                threadPage(client, roomId, log.root.id, after, ThreadLog.POLL_LIMIT)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
+            } ?: return log
+            log = log.more(next)
+        }
+        return log
+    }
+
+    fun moreReplies() = action {
+        val open = checkNotNull(thread)
+        val log = checkNotNull(open.log)
+        val after = log.replies.lastOrNull()?.id ?: return@action
+        val next = try {
+            threadPage(client, open.roomId, open.rootId, after, ThreadLog.PAGE)?.let(log::more)
+        } catch (e: HttpFailure) {
+            if (!invalidCursor(e)) throw e
+            // The last loaded reply was deleted meanwhile: start again from the first page.
+            threadPage(client, open.roomId, open.rootId, null, ThreadLog.PAGE)?.let(ThreadLog::of)
+        }
+        thread = open.with(next)
+        next?.let { merge(it.root) }
+    }
+
+    fun editThread(text: String) { if (text.length <= 50_000) threadDraft = text }
+
+    fun sendReply() = action {
+        val open = checkNotNull(thread)
+        val log = checkNotNull(open.log)
+        if (threadDraft.isBlank()) return@action
+        val only = keepsInThread(threadOnlyReplies, alsoSend)
+        val message = try {
+            client.send(open.roomId, threadDraft, open.rootId, only)
+        } catch (e: HttpFailure) {
+            if (!predatesThreadOnly(e, only)) throw e
+            // This server shows every reply in the conversation. Keep the draft and let the
+            // sender decide whether to post it there.
+            threadOnlyReplies = false
+            alsoSend = false
+            threadNote = THREAD_ONLY_NOTE
+            return@action
+        }
+        val next = log.added(message)
+        thread = open.with(next)
+        threadDraft = ""
+        threadDrafts.remove(open.rootId)
+        alsoSend = false
+        threadNote = null
+        merge(next.root)
+        if (!message.threadOnly && room?.id == open.roomId) {
+            history = history.copy(messages = (history.messages + message).distinctBy { it.id })
+        }
+    }
+
+    // One poll of the open thread.
+    private suspend fun refreshThread(active: Api, open: OpenThread): OpenThread {
+        val log = checkNotNull(open.log)
+        val after = log.pollAfter
+        return try {
+            open.with(threadPage(active, open.roomId, open.rootId, after, ThreadLog.POLL_LIMIT)?.let { log.polled(it, after) })
+        } catch (e: HttpFailure) {
+            if (!invalidCursor(e)) throw e
+            open.with(threadPage(active, open.roomId, open.rootId, null, ThreadLog.PAGE)?.let(ThreadLog::of))
+        }
+    }
+
+    // The latest page doesn't include older notices, which would otherwise stay "in progress"
+    // after their huddle ends. Refresh a few through their thread root; drop deleted ones.
+    private suspend fun refreshNotices(active: Api, roomId: String, latest: Page, current: Int) = coroutineScope {
+        val polled = latest.messages.mapTo(HashSet()) { it.id }
+        val skip = thread?.takeIf { panel == Panel.THREAD }?.rootId
+        val stale = history.messages.filter { it.huddleState?.live == true && it.id !in polled && it.id != skip }
+            .takeLast(NOTICE_REFRESHES)
+        if (stale.isEmpty()) return@coroutineScope
+        val updates = stale.map { notice ->
+            async<Pair<String, Message?>?> {
+                try {
+                    active.thread(roomId, notice.id, limit = 1).root.takeIf { it.id == notice.id }?.let { notice.id to it }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: HttpFailure) {
+                    if (e.status == 404) notice.id to null else null
+                } catch (_: Exception) {
+                    null
+                }
+            }
+        }.awaitAll().filterNotNull().toMap()
+        if (updates.isEmpty() || current != revision || room?.id != roomId) return@coroutineScope
+        history = history.copy(messages = history.messages.mapNotNull { if (it.id in updates) updates[it.id] else it })
     }
 
     // Called from the visible chat's RESUMED lifecycle, not from background polling.
@@ -363,9 +586,13 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
         val selected = room
         val tap = app.taps.tryReceive().getOrNull()
         if (tap != null && tap.matches(checkNotNull(active.session))) {
+            val to = tap.destination
             action {
                 active.me()
-                active.conversations().find { it.id == tap.conversationId && it.joined }?.let { open(it) }
+                val target = active.conversations().find { it.id == to.conversationId && it.joined } ?: return@action
+                open(target, to.messageId.takeIf { to.threadRootId == null })
+                // The thread opens on top: Back returns to the conversation.
+                to.threadRootId?.let { showThread(target, it, to.messageId, seek = true) }
             }
             return
         }
@@ -373,25 +600,36 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
             reconcilePush()
             return
         }
+        val open = thread?.takeIf { panel == Panel.THREAD && it.log != null }
         try {
             coroutineScope {
                 val inbox = async { active.conversations() }
                 val directory = async { active.people() }
                 val page = selected?.let { async { active.history(it.id) } }
+                val replies = open?.let { async { refreshThread(active, it) } }
                 val list = inbox.await()
                 val users = directory.await()
                 val latest = page?.await()
+                val fresh = replies?.await()
                 if (current != revision) return@coroutineScope
                 rooms = list
                 people = users
                 if (selected != null && latest != null) {
                     val entry = list.find { it.id == selected.id && it.joined }
-                    if (entry == null) back() else {
+                    if (entry == null) exitRoom() else {
                         room = entry
                         history = history.refreshed(latest)
+                        if (fresh != null && thread?.rootId == fresh.rootId) {
+                            thread = fresh
+                            fresh.log?.let { merge(it.root) }
+                        }
                     }
                 }
                 offline = false
+                if (selected != null && latest != null && room?.id == selected.id) {
+                    refreshNotices(active, selected.id, latest, current)
+                }
+                if (current == revision) refreshCall(active, list)
             }
         } catch (e: CancellationException) {
             throw e
@@ -399,7 +637,7 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
             if (current != revision) return
             if (e is HttpFailure && e.status == 401) action { expire() }
             else if (e is HttpFailure && e.status == 404 && room != null) {
-                back()
+                exitRoom()
                 notice = "This conversation is no longer available."
             } else offline = true
         }
@@ -407,15 +645,80 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
 
     private fun notificationsAllowed() = app.getSystemService(NotificationManager::class.java).areNotificationsEnabled()
 
-    private suspend fun saveToken(value: String?) {
-        val next = checkNotNull(client.session).copy(pushToken = value)
+    private suspend fun save(next: Session) {
         store.save(next)
         api = Api(client.origin, next)
-        pushEnabled = value != null
+        pushEnabled = next.pushToken != null
+        ringsEnabled = next.pushRings
+    }
+
+    // How this server's push reaches this build (none, its own Firebase account or the relay
+    // compiled in), and whether to ask it to ring: only with a push provider in this build.
+    val pushMode get() = workspace?.pushMode() ?: PushMode.NONE
+
+    private fun rings(config: Workspace?, mode: PushMode) = config?.rings(Push.available, mode) == true
+
+    // Whether enabling push here would register for rings: the microphone is asked for then too.
+    val ringsOffered get() = rings(workspace, pushMode)
+
+    private fun wanted(config: Workspace, mode: PushMode, token: String) =
+        PushState(mode, token, rings(config, mode), config.push.relay?.serverKey.takeIf { mode == PushMode.RELAY })
+
+    // Start or join a conversation's huddle, from the user's tap. The microphone is on when
+    // Android allows it. Joining another huddle leaves the current one.
+    fun startHuddle(target: Conversation) {
+        val user = me ?: return
+        val active = api ?: return
+        if (workspace?.callsEnabled != true || !target.joined) return
+        app.calls.join(active, user.id, target, target.id, people)
+        callOpen = app.calls.call != null
+    }
+
+    fun leaveHuddle() {
+        app.calls.leave()
+        callOpen = false
+    }
+
+    // The huddle chat is the thread of its notice.
+    fun openHuddleChat() = action {
+        val call = app.calls.call ?: return@action
+        val notice = call.notice ?: return@action
+        val target = room?.takeIf { it.id == call.conversationId }
+            ?: rooms?.find { it.id == call.conversationId && it.joined } ?: return@action
+        if (room?.id != target.id) open(target)
+        callOpen = false
+        showThread(target, notice.id, null)
+    }
+
+    // Keep the call's notice current (who is in it, its start) and leave a conversation that
+    // went away. Failures leave things as they are until the next poll.
+    private suspend fun refreshCall(active: Api, list: List<Conversation>) {
+        val call = app.calls.call ?: return
+        if (call.me != me?.id) return
+        if (list.none { it.id == call.conversationId && it.joined }) {
+            leaveHuddle()
+            notice = "This conversation is no longer available."
+            return
+        }
+        val known = call.notice?.id
+        val loaded = if (room?.id == call.conversationId) history.messages else emptyList()
+        loaded.lastOrNull { if (known != null) it.id == known else it.huddle && it.huddleState?.live == true }
+            ?.let { return app.calls.update(it) }
+        if (known == null) return
+        val fresh = try {
+            active.thread(call.conversationId, known, limit = 1).root
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            return
+        }
+        if (app.calls.call?.conversationId == call.conversationId) app.calls.update(fresh)
     }
 
     fun enablePush(expected: Person) = action {
-        if (me !== expected || !Push.available || workspace?.push?.android != true || pushEnabled) return@action
+        val config = workspace ?: return@action
+        val mode = config.pushMode()
+        if (me !== expected || !Push.available || mode == PushMode.NONE || pushEnabled) return@action
         if (!notificationsAllowed()) {
             notice = "Allow notifications in Android settings first."
             return@action
@@ -423,34 +726,74 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
         client.me()
         val token = withTimeoutOrNull(20_000) { Push.fresh() } ?: throw IOException()
         try {
-            client.register(token, true)
-            saveToken(token)
+            // A new opt-in gets a new content key: opting out deleted the previous ones.
+            val session = checkNotNull(client.session).withoutPush()
+            val start = if (mode == PushMode.LEGACY) session else session.rotated(ContentKey.generate(System.currentTimeMillis()))
+            register(start, wanted(config, mode, token), saveFirst = false)
         } catch (e: Exception) {
             attempt { Push.delete() }
             throw e
         }
     }
 
-    fun disablePush() = action {
-        val token = client.session?.pushToken ?: return@action
-        saveToken(null)
-        val removed = attempt { client.register(token, false) }
+    // Puts this phone's registration on the server, then remembers it. A refresh saves a new
+    // content key first: the server may take it even if its answer is lost.
+    private suspend fun register(start: Session, wanted: PushState, saveFirst: Boolean) {
+        if (saveFirst) save(start)
+        val now = System.currentTimeMillis()
+        val body = withContext(Dispatchers.Default) {
+            registration(wanted, start.pushKey, BuildConfig.APPLICATION_ID, RelayConfig.compiled, now)
+        }
+        client.registerPush(body)
+        save(start.registered(wanted, now))
+        launchRefresh = false
+    }
+
+    fun disablePush() = action { turnOffPush() }
+
+    // Opt-out deletes the registration's content keys at once, and the registration if it can.
+    private suspend fun turnOffPush() {
+        val session = client.session ?: return
+        val revocation = revocationBody(session) ?: return
+        save(session.withoutPush())
+        val removed = attempt { client.unregisterPush(revocation) }
         attempt { Push.delete() }
         if (!removed) notice = "Notifications are off here. Couldn’t confirm removal on the server."
     }
 
-    private fun reconcilePush() {
-        if (!Push.available || !notificationsAllowed() || workspace?.push?.android != true) {
-            disablePush()
-            return
-        }
-        action {
-            val token = withTimeoutOrNull(10_000) { Push.current() } ?: throw IOException()
-            if (token != client.session?.pushToken) {
-                client.me()
-                client.register(token, true)
-                saveToken(token)
+    // On each return to the foreground and when FCM changes the token: follow the server's push
+    // settings and register again when due (docs/push-protocol.md "Registering"). Failures are
+    // quiet, short of an expired session: the next foreground tries again.
+    private fun reconcilePush() = action {
+        if (!Push.available || !notificationsAllowed()) return@action turnOffPush()
+        val active = client
+        try {
+            val config = Api(active.origin).workspace()
+            workspace = config
+            val mode = config.pushMode()
+            if (mode == PushMode.NONE) return@action turnOffPush()
+            val token = withTimeoutOrNull(10_000) { Push.current() } ?: return@action
+            val session = checkNotNull(active.session)
+            val wanted = wanted(config, mode, token)
+            val now = System.currentTimeMillis()
+            when (session.refresh(wanted, now, launchRefresh)) {
+                Refresh.NONE -> Unit
+                Refresh.REGISTER -> {
+                    active.me()
+                    register(session, wanted, saveFirst = false)
+                }
+                Refresh.NEW_KEY -> {
+                    active.me()
+                    register(session.rotated(ContentKey.generate(now)), wanted, saveFirst = true)
+                }
             }
+            launchRefresh = false
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: HttpFailure) {
+            if (e.status == 401) throw e
+        } catch (_: Exception) {
+            // Offline, or the server refused: keep what it has until the next try.
         }
     }
 }

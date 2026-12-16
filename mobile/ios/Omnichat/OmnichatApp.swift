@@ -3,12 +3,18 @@ import SwiftUI
 @main
 struct OmnichatApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    @Environment(\.scenePhase) private var phase
 
     var body: some Scene {
         WindowGroup {
             RootView(account: delegate.account)
+                .environment(delegate.calls)
                 .tint(.iris)
                 .task { await delegate.account.restore() }
+        }
+        .onChange(of: phase) { _, phase in
+            // Launch registers push itself; returning to the foreground refreshes it when due.
+            if phase == .active { Task { await delegate.account.foreground() } }
         }
     }
 }

@@ -1,0 +1,37 @@
+{
+  "registrations": [
+    {
+      "claims": {
+        "v": 1,
+        "app": "io.github.ricsam.omnichat",
+        "platform": "android",
+        "token": "fake-fcm-registration:APA91b_android-sealed-1",
+        "server": "HTEhPRIWu906VG-opuCEkk1C_paRwt0rZS2qhcz0Klw",
+        "iat": 1765800000
+      },
+      "sealed": "test.BKtE-ZB_3CINFYO2h-n1Zn8U7AS94M9ZO75V9SwL9MJvpbBuLcCTyJvySGRy8eyD0oFa3heAiA4Ab4J4SUZL86gpjPWzhgNPVqBq2cMgKEUzqAN8U7ad5ydzr8TFqoO4gZIPRGqFTINLrT4bVWPc3uMg0QPnUFwT5V496Azf_7TJV8sL28eVI_jq_dvgO3VzFbcu8AyltJ917-YQjEIbHiNJmuZ13OWY7Hy6vwAeDf5HsK6p7a7l-0zflI4qkQJzVvlrRbrcA_-ECU-jx7OG5wavDs52O6-UyHQcu5Jnuo8rmJ-26dXiaWwrtarZumV820otE2p4aFVm7hBsLfG7GJ_l8gr6gs2oPpa7zlGjgQ"
+    },
+    {
+      "claims": {
+        "v": 1,
+        "app": "io.github.ricsam.omnichat",
+        "platform": "android",
+        "token": "dXJ5Wm9iQ2VGSG1vY2t0b2tlbg:APA91bQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQQ_-x",
+        "server": "HTEhPRIWu906VG-opuCEkk1C_paRwt0rZS2qhcz0Klw",
+        "iat": 1765886400
+      },
+      "sealed": "test.BOyNskaITXSg4HubRlg4_uSShOrfbzZFinHMp0YCGGgmlL-RxNPwlMqgMSOdYsCa6GOyvdWkhMpE6JPmGxYZj1S7Yup1-7sKbJQW48bcqeFKVRP8VcGTiZOTQuDC2ZL4LEJroiiw02mrVSva_mOJIoNSDc1hIqGXHK7lAyZmChb9bM6qKecUACJNQvcer__rrISFMl9KkKde7QsJ_k2ct1pTyot_HOKmQnV2sJF4wU2NSYWwkDXsbq0POrjhmhSTeTWfc8pg5GUYeyVcEglyjhR1mMDy5GuJ3B5dPHh6M8hfqFo6BFShYsWcNCN3Bu4NfJoyjmFDOykiyNxwr_FbnobkAwPPu4uhcwJJdt4OJdBLLpXhyDGbHQGiXs86huUhf5147MPOAbyS1Mhi2_qaujkKQyVnPMIGb1sN9xi7U6Iz6oJBb9xPXjuSfQmI3lKcLWQ4BPRhJbFO7RQkQ3oFGazGwPBloryY42JfqO39KN_RGPQU8iTojJjZrxbmuaGqnYTEFevT"
+    },
+    {
+      "claims": {
+        "v": 1,
+        "app": "io.github.ricsam.omnichat",
+        "platform": "android",
+        "token": "token-without-a-colon-for-the-relay",
+        "server": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+        "iat": 1767225600
+      },
+      "sealed": "test.BN-Z6LC3TyATNyiJOOsx3OoXScGVqls_osf1IUDrg_Ufi5Hz8LCSkTYfgaTyo64KbsjUWAcdYdhPYPTiPqleJm227_slN0xrZVng5KO5Hei68jsxOHbjpKgDXQIO0PoENgqDVWftPqJziRFreWsh2gTnXtKOfpf9AnoNnmvpImhp_2n50aDlrMpyaAgrC2AmRkFC9nsywWLJy1uAp8NofpRwEIUZPKGAYYpYt7lYohy0Fhre-aqtRBBNd_qm9TCEylG7RBarBTmVQVbltuwLa0ySD0yCPJrbkgq_X7sp_3KQudsEW7qSzgTUtS4OKxaYrOxprVhItuMVeB7ZXnUtAB81QoSL"
+    }
+  ]
+}

@@ -12,6 +12,8 @@ import {
   type Network,
   type PushData,
 } from "../../backend/push-providers";
+import { decryptPayload, serverSigningKey } from "../../backend/push-crypto";
+import { TEST_CONTENT_KEY } from "./push-vectors";
 import { decrypt, digest } from "../../backend/security";
 import type { Message } from "../../shared/types";
 import {
@@ -147,9 +149,11 @@ test("APNs HTTP/2 uses pinned authorities, a cached ES256 signature and generic 
       fetch: unexpected,
     };
     const sender = providers(apple, network).ios!;
-    await sender.send(ios.token, data, () => true);
-    expect(await sender.send(ios.token, data, () => true)).toBe("unregistered");
-    await sender.send(ios.token, data, () => false);
+    await sender.send(ios.token, { plain: data }, () => true);
+    expect(await sender.send(ios.token, { plain: data }, () => true)).toBe(
+      "unregistered",
+    );
+    await sender.send(ios.token, { plain: data }, () => false);
     expect(sessions).toHaveLength(1);
     expect(requests).toHaveLength(2);
     const { headers, body } = requests[0];
@@ -174,6 +178,63 @@ test("APNs HTTP/2 uses pinned authorities, a cached ES256 signature and generic 
       },
       ...data,
     });
+  } finally {
+    for (const session of sessions) session.destroy();
+    server.close();
+  }
+});
+
+test("APNs rings iPhones through PushKit and stops them with a background push", async () => {
+  const requests: { headers: IncomingHttpHeaders; body: string }[] = [];
+  const sessions: ClientHttp2Session[] = [];
+  const server = createServer((stream, response) => {
+    let body = "";
+    stream.on("data", (chunk) => {
+      body += chunk;
+    });
+    stream.on("end", () => {
+      requests.push({ headers: stream.headers, body });
+      response.end("");
+    });
+  });
+  await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready));
+  try {
+    const addr = server.address();
+    if (!addr || typeof addr === "string") throw new Error("No mock listener");
+    const sender = providers(apple, {
+      connect() {
+        const local = connect(`http://127.0.0.1:${addr.port}`);
+        sessions.push(local);
+        return local;
+      },
+      fetch: unexpected,
+    }).ios!;
+    for (const kind of ["ring", "ring-stop", "huddle"] as const)
+      await sender.send(ios.token, { plain: { ...data, kind } }, () => true);
+    expect(
+      requests.map(({ headers }) => [
+        headers["apns-topic"],
+        headers["apns-push-type"],
+        headers["apns-priority"],
+        headers["apns-expiration"],
+      ]),
+    ).toEqual([
+      ["org.example.chat.voip", "voip", "10", "0"],
+      ["org.example.chat", "background", "5", "0"],
+      ["org.example.chat", "alert", undefined, "0"],
+    ]);
+    expect(requests.map(({ body }) => JSON.parse(body))).toEqual([
+      { aps: {}, ...data, kind: "ring" },
+      { aps: { "content-available": 1 }, ...data, kind: "ring-stop" },
+      {
+        aps: {
+          alert: { title: "Omnichat", body: "Huddle started" },
+          sound: "default",
+        },
+        ...data,
+        kind: "huddle",
+      },
+    ]);
   } finally {
     for (const session of sessions) session.destroy();
     server.close();
@@ -227,7 +288,7 @@ test("FCM v1 shares one signed OAuth exchange, ignores service-account URLs and 
     sent.push(new Headers(init.headers).get("authorization")!);
     return Response.json({}, { status: sent.length === 3 ? 401 : 200 });
   }).android!;
-  const send = () => sender.send(android.token, data, () => true);
+  const send = () => sender.send(android.token, { plain: data }, () => true);
   await Promise.all([send(), send()]);
   expect(tokens).toHaveLength(1);
   await send();
@@ -249,9 +310,15 @@ const device = (
 ) => request(runtime, path, { cookie, method, body });
 const rows = (runtime: Runtime) =>
   runtime.store.db
-    .query<{ encrypted: string; token_hash: string }, []>(
-      "SELECT * FROM push_devices",
-    )
+    .query<
+      {
+        encrypted: string;
+        token_hash: string;
+        rings: number;
+        voip_hash: string | null;
+      },
+      []
+    >("SELECT * FROM push_devices")
     .all();
 
 test("registration requires a valid session, exact origin, enabled provider and strict token body", async () => {
@@ -259,8 +326,18 @@ test("registration requires a valid session, exact origin, enabled provider and 
   const { runtime } = f;
   try {
     const cookie = await login(runtime);
+    // The relay is on by default; it doesn't take raw tokens.
     expect((await (await request(runtime, "/api/config")).json()).push).toEqual(
-      { ios: false, android: false },
+      {
+        ios: false,
+        android: false,
+        rings: true,
+        encrypted: true,
+        relay: {
+          url: "https://push.omnichat.fyi",
+          serverKey: serverSigningKey(f.config.secret).publicKey,
+        },
+      },
     );
     expect((await device(runtime, "", ios)).status).toBe(401);
     expect(
@@ -279,7 +356,14 @@ test("registration requires a valid session, exact origin, enabled provider and 
       { fetch: unexpected, connect: unexpected },
     );
     const config = await (await request(runtime, "/api/config")).json();
-    expect(config.push).toEqual({ ios: true, android: true });
+    expect(config.push).toEqual({
+      ios: true,
+      android: true,
+      rings: true,
+      encrypted: true,
+      apns: { topic: "org.example.chat", environment: "sandbox" },
+      fcm: { packageName: "org.example.chat" },
+    });
     expect(JSON.stringify(config)).not.toContain(account.client_email);
     for (const bad of [
       { ...ios, platform: "web" },
@@ -289,6 +373,10 @@ test("registration requires a valid session, exact origin, enabled provider and 
       { ...android, token: "a".repeat(4097) },
       { ...android, userId: f.admin.id },
       { ...ios, endpoint: "https://other.invalid" },
+      { ...ios, voipToken: "../" + ios.token },
+      { ...ios, rings: true },
+      { ...android, voipToken: ios.token },
+      { ...android, rings: "yes" },
     ])
       expect((await device(runtime, cookie, bad)).status).toBe(400);
     expect(rows(runtime)).toHaveLength(0);
@@ -304,6 +392,20 @@ test("registration requires a valid session, exact origin, enabled provider and 
     expect(JSON.stringify(row)).not.toContain(ios.token);
     expect(row.token_hash).toBe(digest(ios.token));
     expect(JSON.parse(decrypt(f.config, row.encrypted)).token).toBe(ios.token);
+    expect(row).toMatchObject({ rings: 0, voip_hash: null });
+    // A PushKit token makes the iPhone ring for direct message huddles.
+    const voipToken = "34CD".repeat(16);
+    await device(runtime, cookie, { ...ios, voipToken });
+    const [ringing] = rows(runtime);
+    expect(ringing).toMatchObject({
+      rings: 1,
+      voip_hash: digest(`voip:${voipToken.toLowerCase()}`),
+    });
+    expect(JSON.parse(decrypt(f.config, ringing.encrypted))).toMatchObject({
+      token: ios.token,
+      voipToken: voipToken.toLowerCase(),
+    });
+    expect(JSON.stringify(ringing)).not.toContain(voipToken.toLowerCase());
     runtime.config.push = loadPushConfig({});
     expect((await device(runtime, cookie, ios, "DELETE")).status).toBe(200);
     expect(rows(runtime)).toHaveLength(0);
@@ -491,11 +593,16 @@ test("failed deliveries are isolated and transient or ambiguous errors retain re
 });
 
 test("thread-only replies push only to the thread's participants and mentioned members", async () => {
-  const sent: { token: string; messageId: string }[] = [];
+  const sent: { token: string; messageId: string; threadRootId?: string }[] =
+    [];
   const push = fcmConfig(async (url, init) => {
     if (url === oauth) return access();
     const { token, data } = JSON.parse(String(init.body)).message;
-    sent.push({ token, messageId: data.messageId });
+    sent.push({
+      token,
+      messageId: data.messageId,
+      threadRootId: data.threadRootId,
+    });
     return Response.json({});
   });
   const f = await fixture({ push });
@@ -554,6 +661,84 @@ test("thread-only replies push only to the thread's participants and mentioned m
     expect(to(answer)).toEqual([tokens.alice]);
     expect(to(ping)).toEqual([tokens.alice, tokens.bob].sort());
     expect(to(shared)).toEqual([tokens.alice, tokens.bob].sort());
+    // A tap on a thread-only reply opens its thread; others open the room.
+    const roots = (message: Message) => [
+      ...new Set(
+        sent
+          .filter(({ messageId }) => messageId === message.id)
+          .map(({ threadRootId }) => threadRootId),
+      ),
+    ];
+    expect(roots(answer)).toEqual([root.id]);
+    expect(roots(ping)).toEqual([root.id]);
+    expect(roots(shared)).toEqual([undefined]);
+    expect(roots(root)).toEqual([undefined]);
+  } finally {
+    f.cleanup();
+  }
+});
+
+test("direct delivery encrypts for registrations with a content key", async () => {
+  const sent: { token: string; data: Record<string, string> }[] = [];
+  let status = 200;
+  let error: string | undefined;
+  const push = fcmConfig(async (url, init) => {
+    if (url === oauth) return access();
+    const { token, data } = JSON.parse(String(init.body)).message;
+    sent.push({ token, data });
+    return Response.json(
+      error
+        ? {
+            error: {
+              details: [
+                {
+                  "@type":
+                    "type.googleapis.com/google.firebase.fcm.v1.FcmError",
+                  errorCode: error,
+                },
+              ],
+            },
+          }
+        : {},
+      { status },
+    );
+  });
+  const f = await fixture({ push, appUrl: data.server });
+  const { runtime } = f;
+  try {
+    const { alice, cookie, message } = await conversation(runtime);
+    const key = {
+      id: TEST_CONTENT_KEY.id,
+      secret: TEST_CONTENT_KEY.secret.toString("base64url"),
+    };
+    expect((await device(runtime, cookie, { ...android, key })).status).toBe(
+      200,
+    );
+    expect(
+      (
+        await device(runtime, cookie, {
+          ...android,
+          key: { ...key, id: "bad id" },
+        })
+      ).status,
+    ).toBe(400);
+    await notifyDevices(runtime.store, message, [alice.id]);
+    expect(sent).toHaveLength(1);
+    expect(Object.keys(sent[0].data).sort()).toEqual(["c", "e", "k"]);
+    expect(sent[0].data.c).toBe("alert");
+    expect(decryptPayload(TEST_CONTENT_KEY, sent[0].data.e)).toMatchObject({
+      server: data.server,
+      userId: alice.id,
+      kind: "mention",
+      conversationId: message.conversationId,
+      messageId: message.id,
+      body: "Administrator: Secret @Alice",
+    });
+    // A token from another Firebase project can never be reached: forget it.
+    status = 403;
+    error = "SENDER_ID_MISMATCH";
+    await notifyDevices(runtime.store, message, [alice.id]);
+    expect(rows(runtime)).toHaveLength(0);
   } finally {
     f.cleanup();
   }

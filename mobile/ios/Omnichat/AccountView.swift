@@ -30,7 +30,8 @@ struct AccountView: View {
                         Button("For 1 day") { quiet(.now.addingTimeInterval(86400)) }
                     }
                 }
-                if space.config.push?.ios == true || space.pushToken != nil {
+                let mode = account.pushMode(space.config)
+                if mode != .none || space.pushToken != nil {
                     #if OMNICHAT_PUSH
                     if account.registering {
                         ProgressView("Updating notifications…")
@@ -42,14 +43,16 @@ struct AccountView: View {
                         Button("Enable push on this device", systemImage: "bell.badge") {
                             Task { await account.register(space, requestPermission: true) }
                         }
-                        Text("Sends this device’s APNs token to \(space.api.session.origin) for this account.")
+                    }
+                    if mode != .none, !account.registering {
+                        Text(Self.explanation(mode, rings: space.config.push?.rings == true, origin: space.api.session.origin))
                             .font(.footnote).foregroundStyle(.secondary)
                     }
                     #else
                     Text("Push is not configured in this build.").foregroundStyle(.secondary)
                     #endif
                 } else {
-                    Text("This server does not offer iOS push notifications.").foregroundStyle(.secondary)
+                    Text("This server can’t send push notifications to this app.").foregroundStyle(.secondary)
                 }
             }
             Section {
@@ -63,6 +66,23 @@ struct AccountView: View {
             Button(changeServer ? "Sign out and change server" : "Sign out", role: .destructive) {
                 Task { await account.logout(switchServer: changeServer) }
             }
+        }
+    }
+
+    /// What turning push on sends where, for each way the server delivers.
+    static func explanation(_ mode: PushMode, rings: Bool, origin: String) -> String {
+        let ring = rings ? " Huddles in direct messages ring this phone." : ""
+        switch mode {
+        case .relay(let relay, _):
+            let host = URLComponents(string: relay.url)?.host ?? relay.url
+            return "Notifications from \(origin) go through the Omnichat push relay (\(host)), and Apple delivers them. "
+                + "Their content is encrypted for this device: the relay and Apple can’t read it." + ring
+        case .direct:
+            return (rings ? "Sends this device’s APNs and PushKit tokens to \(origin), " : "Sends this device’s APNs token to \(origin), ")
+                + "which encrypts notifications for this device." + ring
+        case .legacy, .none:
+            return (rings ? "Sends this device’s APNs and PushKit tokens to \(origin) for this account."
+                          : "Sends this device’s APNs token to \(origin) for this account.") + ring
         }
     }
 

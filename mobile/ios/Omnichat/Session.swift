@@ -1,12 +1,39 @@
 import Foundation
 import Security
 
+/// How the server holds this device's push registration, and since when.
+struct PushRegistration: Codable, Equatable, Sendable {
+    enum Via: String, Codable, Sendable {
+        /// Raw tokens on a server before 0.5.0, which sends plaintext notifications.
+        case legacy
+        /// Raw tokens with a content key, for the server's own APNs key.
+        case direct
+        /// Sealed for the push relay: the server has the token's hash, never the token.
+        case relay
+    }
+
+    /// After a day, returning to the foreground registers again with a fresh `iat`.
+    static let refresh: TimeInterval = 24 * 60 * 60
+
+    var via: Via
+    /// When the server last accepted it.
+    var at: Date
+    /// The content key the server encrypts for (direct and relay).
+    var keyID: String?
+    /// The server key sealed into a relay registration: a new one means registering again.
+    var serverKey: String?
+}
+
 /// One record binds the session and any notification consent to the same server and user.
 struct Session: Codable, Equatable, Sendable {
     let origin: String
     let userID: String
     let token: String
     var pushToken: String?
+    /// The PushKit token registered with `pushToken` on servers that ring phones for huddles.
+    var voipToken: String?
+    /// How `pushToken` is registered. Nil in records from builds before encrypted push: a raw token.
+    var pushRegistration: PushRegistration?
 
     static func validToken(_ token: String) -> Bool {
         token.utf8.count == 43 && token.allSatisfy {
@@ -50,24 +77,35 @@ final class Keychain {
     func read() throws -> Session? {
         var item = query
         item[kSecReturnData as String] = true
+        item[kSecReturnAttributes as String] = true
         var result: CFTypeRef?
         let status = SecItemCopyMatching(item as CFDictionary, &result)
         #if targetEnvironment(simulator)
         if status == errSecMissingEntitlement { return volatileSession }
         #endif
         if status == errSecItemNotFound { return nil }
-        guard status == errSecSuccess, let data = result as? Data,
+        guard status == errSecSuccess, let found = result as? [String: Any],
+              let data = found[kSecValueData as String] as? Data,
               let session = try? JSONDecoder().decode(Session.self, from: data),
               Session.validToken(session.token), UUID(uuidString: session.userID) != nil else {
             throw ChatError.keychain
         }
+        // Builds before huddle rings kept the record only while the phone was unlocked. Move it
+        // to the class a locked phone can read; a failure is retried on the next read.
+        if found[kSecAttrAccessible as String] as? String != Self.accessible as String {
+            SecItemUpdate(query as CFDictionary, [kSecAttrAccessible as String: Self.accessible] as CFDictionary)
+        }
         return session
     }
+
+    /// Readable after the first unlock since the phone started, so a locked phone can answer or
+    /// decline a huddle ring. Never synchronized or restored to another device.
+    static let accessible = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
 
     func store(_ session: Session) throws {
         let attributes: [String: Any] = [
             kSecValueData as String: try JSONEncoder().encode(session),
-            kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+            kSecAttrAccessible as String: Self.accessible
         ]
         let status = SecItemUpdate(query as CFDictionary, attributes as CFDictionary)
         #if targetEnvironment(simulator)

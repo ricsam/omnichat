@@ -93,6 +93,7 @@ test("self-DMs format their name, avatar initials, portrait and presence for the
         user: alex,
         connected: true,
         online: new Set([alex.id]),
+        typing: new Map(),
         paused: false,
         people,
         conversations: [selfDm],
