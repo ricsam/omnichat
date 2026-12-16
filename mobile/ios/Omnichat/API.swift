@@ -64,7 +64,7 @@ final class Transport: Sendable {
             switch http.statusCode {
             case 200...299: break
             case 300...399: throw ChatError.redirected
-            case 400: throw await Self.rejection(bytes, http)
+            case 400, 403, 409: throw await Self.rejection(bytes, http)
             case 401: throw ChatError.expired
             default: throw ChatError.status(http.statusCode)
             }
@@ -87,22 +87,32 @@ final class Transport: Sendable {
         }
     }
 
-    /// A 400's `{error}` names the few conditions callers handle. Anything else stays `.status(400)`.
+    /// The `{error}` of a 400, 403 or 409. A 400 names the few conditions callers handle; anything else
+    /// the server says is shown as its reason, except its origin checks, which mean a wrong address.
     private static func rejection(_ bytes: URLSession.AsyncBytes, _ http: HTTPURLResponse) async -> ChatError {
         struct Failure: Decodable { let error: String }
-        let maximum = 4096
-        guard http.mimeType == "application/json", http.expectedContentLength <= maximum else { return .status(400) }
+        let status = http.statusCode, maximum = 4096
+        guard http.mimeType == "application/json", http.expectedContentLength <= maximum else { return .status(status) }
         var data = Data()
         do {
             for try await byte in bytes {
-                guard data.count < maximum else { return .status(400) }
+                guard data.count < maximum else { return .status(status) }
                 data.append(byte)
             }
-        } catch { return .status(400) }
-        switch (try? JSONDecoder().decode(Failure.self, from: data))?.error {
-        case "Invalid request fields": return .invalidFields
-        case "Invalid thread cursor": return .invalidCursor
-        default: return .status(400)
+        } catch { return .status(status) }
+        guard let reason = (try? JSONDecoder().decode(Failure.self, from: data))?.error.trimmed else {
+            return .status(status)
+        }
+        switch (status, reason) {
+        case (400, "Invalid request fields"): return .invalidFields
+        case (400, "Invalid thread cursor"): return .invalidCursor
+        case (403, "Request origin is not allowed"), (403, "Cross-site request is not allowed"): return .status(403)
+        default:
+            // One short line of text: no control or formatting characters, such as direction overrides.
+            let unreadable = reason.unicodeScalars.contains {
+                [.control, .format, .lineSeparator, .paragraphSeparator].contains($0.properties.generalCategory)
+            }
+            return (1...300).contains(reason.count) && !unreadable ? .refused(status, reason) : .status(status)
         }
     }
 
