@@ -71,10 +71,10 @@ export default function HuddleWindow({
   const generation = useRef(0);
   const load = useCallback(async () => {
     const current = ++generation.current;
-    const [{ conversations }, { users }] = await Promise.all([
-      api<{ conversations: Conversation[] }>("/conversations"),
-      api<{ users: User[] }>("/users"),
-    ]);
+    const { conversations, users } = await api<{
+      conversations: Conversation[];
+      users: User[];
+    }>("/directory");
     if (current === generation.current) setDirectory({ conversations, users });
   }, []);
   useEffect(() => {

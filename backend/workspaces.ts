@@ -13,7 +13,7 @@ import {
   canTransferOwnership,
 } from "../shared/permissions";
 import { WORKSPACE_DESCRIPTION_MAX } from "../shared/channels";
-import type { WorkspaceMember, WorkspaceRole } from "../shared/types";
+import type { User, WorkspaceMember, WorkspaceRole } from "../shared/types";
 import { actorFor, channelAccess } from "./access";
 import type { RealtimeHub } from "./events";
 import {
@@ -259,22 +259,17 @@ export function registerWorkspaces(
     });
   }
 
-  app.get("/api/workspaces", (c) => {
+  app.get("/api/workspaces", (c) =>
+    c.json(workspaceLists(store, c.get("user"))),
+  );
+  // Everything the web client's sidebar and pickers need, in one snapshot:
+  // a change to the directory then costs one request instead of three.
+  app.get("/api/directory", (c) => {
     const user = c.get("user");
-    const mine = store
-      .workspaceMemberships(user.id)
-      .map((m) => store.getWorkspace(m.workspace_id)!);
-    const joinable = store.db
-      .query<WorkspaceRow, [string, number]>(
-        `SELECT * FROM workspaces w
-         WHERE NOT EXISTS(SELECT 1 FROM workspace_members m WHERE m.workspace_id=w.id AND m.user_id=?)
-           AND (?=1 OR w.join_mode='open')
-         ORDER BY w.name COLLATE NOCASE, w.id`,
-      )
-      .all(user.id, Number(user.role === "admin"));
     return c.json({
-      workspaces: mine.map((w) => store.workspace(w, user.id)),
-      joinable: joinable.map((w) => store.workspace(w, user.id)),
+      conversations: store.conversations(user.id),
+      users: directoryUsers(store, user.id),
+      ...workspaceLists(store, user),
     });
   });
 
@@ -558,6 +553,65 @@ export function registerWorkspaces(
     changed(workspace.id, [userId]);
     return c.json({ ok: true });
   });
+}
+
+/** The person's workspaces in the order they joined, and those they may join. */
+export function workspaceLists(store: Store, user: UserRow) {
+  const mine = store
+    .workspaceMemberships(user.id)
+    .map((m) => store.getWorkspace(m.workspace_id)!);
+  const joinable = store.db
+    .query<WorkspaceRow, [string, number]>(
+      `SELECT * FROM workspaces w
+       WHERE NOT EXISTS(SELECT 1 FROM workspace_members m WHERE m.workspace_id=w.id AND m.user_id=?)
+         AND (?=1 OR w.join_mode='open')
+       ORDER BY w.name COLLATE NOCASE, w.id`,
+    )
+    .all(user.id, Number(user.role === "admin"));
+  return {
+    workspaces: mine.map((w) => store.workspace(w, user.id)),
+    joinable: joinable.map((w) => store.workspace(w, user.id)),
+  };
+}
+
+/**
+ * Everyone in the person's workspaces (in one with workspaceId), with their
+ * role in each; guests see only the people in their conversations.
+ */
+export function directoryUsers(
+  store: Store,
+  viewerId: string,
+  workspaceId?: string,
+): User[] {
+  const roles = new Map<string, Record<string, WorkspaceRole>>();
+  for (const membership of store.workspaceMemberships(viewerId)) {
+    if (workspaceId !== undefined && membership.workspace_id !== workspaceId)
+      continue;
+    const rows = store.db
+      .query<{ user_id: string; role: WorkspaceRole }, [string]>(
+        "SELECT user_id, role FROM workspace_members WHERE workspace_id=?",
+      )
+      .all(membership.workspace_id);
+    const visible = new Set(
+      visibleTo(
+        store,
+        membership.workspace_id,
+        viewerId,
+        membership.role,
+        rows.map((row) => row.user_id),
+      ),
+    );
+    for (const row of rows)
+      if (visible.has(row.user_id))
+        roles.set(row.user_id, {
+          ...roles.get(row.user_id),
+          [membership.workspace_id]: row.role,
+        });
+  }
+  return store
+    .users()
+    .filter((u) => !u.disabled && roles.has(u.id))
+    .map((u) => ({ ...publicUser(u), workspaces: roles.get(u.id) }));
 }
 
 /** The workspace a client that doesn't name one means: the person's first. */

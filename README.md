@@ -73,7 +73,7 @@ bun run build
 bun start
 ```
 
-Open **http://localhost:3000** and sign in with your bootstrap account. Select the workspace name to open **Workspace administration → People** and create teammates, then create your first channel. There are no default passwords or public registration.
+Open **http://localhost:3000** and sign in with your bootstrap account. Select the workspace name to open its menu, choose **Workspace administration → Members → Add people** to create teammates, then create your first channel. The bootstrap account is a server administrator and the primary owner of the first workspace, named after `WORKSPACE_NAME`: create more workspaces from the same menu, and manage every account in **Server administration**. There are no default passwords or public registration.
 
 Bun reads `.env` automatically. The initial administrator is created only on an empty database. Afterwards remove bootstrap credentials from the environment; changing them does not reset an existing account. Local data lives in `.data/` and must be preserved.
 
@@ -94,11 +94,11 @@ Alternatively, `docker compose up --build` starts the app with a persistent volu
 
 ## OIDC setup
 
-1. Sign in as a local administrator and open **Workspace administration → Authentication**.
+1. Sign in as a local server administrator and open the workspace menu, then **Server administration → Authentication**.
 2. Add an issuer URL, client ID, and secret. Providers start disabled.
 3. Register the exact redirect URI displayed by Omnichat with your identity provider.
 4. Run **Test discovery**, then **Enable**. Discovery verifies metadata, not client credentials; test an actual sign-in in a separate browser session while keeping your local admin session available.
-5. Enable new-account provisioning only when your identity provider restricts admission to your intended team. Provisioned users are members, not administrators, and require a verified email claim in the ID token.
+5. Enable new-account provisioning only when your identity provider restricts admission to your intended team. Provisioned users are members, not administrators, join the workspaces marked **New accounts join this workspace** in **Server administration → Workspaces**, and require a verified email claim in the ID token.
 
 Existing local users are **not** automatically linked by matching email. Existing identities can continue signing in with provisioning off, but this release has no manual identity-linking/import workflow. Keep a separate local recovery admin identity.
 

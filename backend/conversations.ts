@@ -12,7 +12,6 @@ import {
   channelNameProblem,
   normalizeChannelName,
 } from "../shared/channels";
-import type { User, WorkspaceRole } from "../shared/types";
 import { indexMentions, publishMessage } from "./inbox";
 import {
   conversationAnchor,
@@ -31,7 +30,6 @@ import {
   id,
   nowIso,
   publicAttachment,
-  publicUser,
 } from "./store";
 import {
   type AppContext,
@@ -44,7 +42,12 @@ import {
 import { idSchema, json, markdownSchema } from "./validation";
 import { type RealtimeHub } from "./events";
 import { actorFor, channelAccess, writable } from "./access";
-import { defaultWorkspace, dmKey, visibleTo } from "./workspaces";
+import {
+  defaultWorkspace,
+  directoryUsers,
+  dmKey,
+  visibleTo,
+} from "./workspaces";
 import { channelNameTaken } from "./channels";
 
 // Bun's Unicode string property covers one full emoji, including ZWJ sequences,
@@ -162,46 +165,15 @@ export function registerConversations(
     else hub.emitToUsers(userIds, { type: "conversations.changed" });
     return store.conversation(store.getConversation(conversationId)!, creator);
   }
-  // Everyone in the person's workspaces (in one with workspaceId), with
-  // their role in each; guests see only the people in their conversations.
   app.get("/api/users", (c) => {
-    const viewer = c.get("user");
     const workspaceId = c.req.query("workspaceId");
-    const memberships = store
-      .workspaceMemberships(viewer.id)
-      .filter(
-        (m) => workspaceId === undefined || m.workspace_id === workspaceId,
-      );
-    if (workspaceId !== undefined && !memberships.length)
+    const viewer = c.get("user");
+    if (
+      workspaceId !== undefined &&
+      !store.workspaceMember(workspaceId, viewer.id)
+    )
       return fail(404, "Workspace not found");
-    const roles = new Map<string, Record<string, WorkspaceRole>>();
-    for (const membership of memberships) {
-      const rows = store.db
-        .query<{ user_id: string; role: WorkspaceRole }, [string]>(
-          "SELECT user_id, role FROM workspace_members WHERE workspace_id=?",
-        )
-        .all(membership.workspace_id);
-      const visible = new Set(
-        visibleTo(
-          store,
-          membership.workspace_id,
-          viewer.id,
-          membership.role,
-          rows.map((row) => row.user_id),
-        ),
-      );
-      for (const row of rows)
-        if (visible.has(row.user_id))
-          roles.set(row.user_id, {
-            ...roles.get(row.user_id),
-            [membership.workspace_id]: row.role,
-          });
-    }
-    const users: User[] = store
-      .users()
-      .filter((u) => !u.disabled && roles.has(u.id))
-      .map((u) => ({ ...publicUser(u), workspaces: roles.get(u.id) }));
-    return c.json({ users });
+    return c.json({ users: directoryUsers(store, viewer.id, workspaceId) });
   });
   app.get("/api/conversations", (c) => {
     const userId = c.get("user").id;

@@ -351,9 +351,9 @@ function Workspace({
     () => new Map(members.map((person) => [person.id, person])),
     [members],
   );
-  // Conversations, people and workspaces change together. A load that a
-  // newer one overtakes settles when that one does, so whoever awaits a
-  // reload sees the directory it asked for.
+  // Conversations, people and workspaces change together, so they come in
+  // one snapshot. A load that a newer one overtakes settles when that one
+  // does, so whoever awaits a reload sees the directory it asked for.
   const directoryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const loadDirectory = useCallback(() => {
     // It covers whatever changes and messages were announced until now.
@@ -364,17 +364,18 @@ function Workspace({
     directoryFetched.current = inboxFetched.current = Date.now();
     const generation = ++directoryGeneration.current;
     const request = (async () => {
-      const [a, b, c] = await Promise.all([
-        api<{ conversations: Conversation[] }>("/conversations"),
-        api<{ users: User[] }>("/users"),
-        api<{ workspaces: Workspace[]; joinable: Workspace[] }>("/workspaces"),
-      ]);
+      const directory = await api<{
+        conversations: Conversation[];
+        users: User[];
+        workspaces: Workspace[];
+        joinable: Workspace[];
+      }>("/directory");
       if (generation !== directoryGeneration.current)
         return latestDirectory.current;
-      setConversations(a.conversations);
-      setUsers(b.users);
-      setWorkspaces(c.workspaces);
-      setJoinable(c.joinable);
+      setConversations(directory.conversations);
+      setUsers(directory.users);
+      setWorkspaces(directory.workspaces);
+      setJoinable(directory.joinable);
       setLoaded(true);
     })();
     latestDirectory.current = request;

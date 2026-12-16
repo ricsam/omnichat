@@ -827,3 +827,25 @@ test("guests only see the channels they're added to and the people in them", asy
     f.cleanup();
   }
 });
+
+test("the directory returns conversations, people and workspaces in one snapshot", async () => {
+  const f = await fixture();
+  try {
+    const call = api(f.runtime);
+    const admin = await login(f.runtime);
+    const alice = await user(f.runtime, admin, "alice");
+    const a = await login(f.runtime, alice.email);
+    await call.create(admin, "Beta");
+    await channel(f.runtime, a, { name: "alpha" });
+    for (const cookie of [admin, a]) {
+      const directory = (await call.call(cookie, "/api/directory")).body;
+      expect(directory).toEqual({
+        conversations: await call.conversations(cookie),
+        users: await call.users(cookie),
+        ...(await call.workspaces(cookie)),
+      });
+    }
+  } finally {
+    f.cleanup();
+  }
+});
