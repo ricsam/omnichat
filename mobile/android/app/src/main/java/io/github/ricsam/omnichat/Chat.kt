@@ -61,10 +61,12 @@ fun Chat(model: WorkspaceModel, room: Conversation, me: Person) {
     val atBottom by remember { derivedStateOf { !state.canScrollBackward } }
     val visible by remember { derivedStateOf { state.layoutInfo.visibleItemsInfo.firstOrNull()?.key } }
     val origin = model.origin
-    val calls = model.workspace?.callsEnabled == true
+    val calls = model.config?.callsEnabled == true
     // This phone's huddle: there is at most one live huddle per conversation.
     val here = model.calls.call?.conversationId == room.id
     val join = rememberHuddleJoin(model)
+    // Archived channels are read-only; some channels let only their managers post.
+    val readOnly = composerNote(room, model.roleIn(room), me)
 
     // Stable keys preserve a reader's place when new messages arrive. At the end
     // of the conversation, explicitly follow new items instead of anchoring to the old one.
@@ -99,7 +101,9 @@ fun Chat(model: WorkspaceModel, room: Conversation, me: Person) {
             Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
                 Text(if (room.direct) title else "# $title", fontSize = 18.sp, fontWeight = FontWeight.Bold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Caption(listOfNotNull(if (room.muted) "Muted" else null,
+                room.topic?.takeIf { !room.direct && it.isNotBlank() }?.let { Caption(it) }
+                Caption(listOfNotNull(if (room.archived) "Archived" else null,
+                    if (room.muted) "Muted" else null,
                     if (room.isSelf(me.id)) "Only visible to you"
                     else if (room.direct) "Direct message"
                     else if (room.restricted) "Private channel"
@@ -111,7 +115,8 @@ fun Chat(model: WorkspaceModel, room: Conversation, me: Person) {
             Box {
                 IconButton({ menu = true }) { Icon(Icons.Default.MoreVert, "Conversation options") }
                 DropdownMenu(menu, onDismissRequest = { menu = false }) {
-                    if (calls) {
+                    // No huddles start or join in archived channels; leaving still works.
+                    if (calls && (here || !room.archived)) {
                         val live = messages.any { it.huddle && it.huddleState?.live == true }
                         DropdownMenuItem(text = { Text(if (here) "Leave huddle" else if (live) "Join huddle" else "Start huddle") },
                             onClick = { menu = false; if (here) model.leaveHuddle() else join(room) })
@@ -132,7 +137,7 @@ fun Chat(model: WorkspaceModel, room: Conversation, me: Person) {
                         Text("New messages", Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
                             color = colors.primary, style = MaterialTheme.typography.labelMedium)
                     }
-                    val actions = message.huddleState?.let { callActions(it, calls, here) }
+                    val actions = message.huddleState?.let { callActions(it, calls, here, room.archived) }
                     MessageRow(model, message, me,
                         onThread = { model.openThread(message) },
                         onJoin = if (actions?.join == true) { { join(room) } } else null,
@@ -140,6 +145,7 @@ fun Chat(model: WorkspaceModel, room: Conversation, me: Person) {
                         onBrowser = if (actions?.browser == true && origin != null) {
                             { browse(context, model, huddleUrl(origin, room)) }
                         } else null,
+                        writable = !room.archived,
                         highlighted = message.id == model.highlight)
                 }
                 if (model.history.hasMore) item {
@@ -157,6 +163,10 @@ fun Chat(model: WorkspaceModel, room: Conversation, me: Person) {
             }
         }
         HorizontalDivider()
+        if (readOnly != null) {
+            ReadOnly(readOnly)
+            return@Column
+        }
         Row(Modifier.fillMaxWidth().padding(12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(model.draft, model::edit, Modifier.weight(1f), readOnly = model.busy,
@@ -170,9 +180,18 @@ fun Chat(model: WorkspaceModel, room: Conversation, me: Person) {
     }
 }
 
+// What shows instead of a composer where I can't post: an archived channel, or one where only
+// its managers post.
+@Composable
+fun ReadOnly(text: String) {
+    Text(text, Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceVariant).padding(16.dp),
+        color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodyMedium)
+}
+
 // One message in the conversation or in a thread. Replying happens in threads: `onThread`
 // (conversation only) opens the message's thread from its reply count, its menu and a huddle
-// notice's chat button.
+// notice's chat button. Messages of archived channels aren't `writable`: they offer no reactions
+// or replies, but their threads still open.
 @Composable
 fun MessageRow(
     model: WorkspaceModel,
@@ -184,6 +203,7 @@ fun MessageRow(
     onBrowser: (() -> Unit)? = null,
     note: String? = null,
     quote: Boolean = true,
+    writable: Boolean = true,
     highlighted: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -224,13 +244,21 @@ fun MessageRow(
             if (message.reactions.isNotEmpty()) {
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     message.reactions.forEach { group ->
-                        FilterChip(user.id in group.userIds, { model.react(message, group.emoji) },
-                            label = { Text("${group.emoji} ${group.userIds.size}") }, enabled = !model.busy)
+                        val label = "${group.emoji} ${group.userIds.size}"
+                        if (writable) {
+                            FilterChip(user.id in group.userIds, { model.react(message, group.emoji) },
+                                label = { Text(label) }, enabled = !model.busy)
+                        } else {
+                            Text(label, Modifier.padding(vertical = 4.dp)
+                                .background(if (user.id in group.userIds) colors.primaryContainer else colors.surfaceVariant, control)
+                                .padding(horizontal = 12.dp, vertical = 6.dp), style = MaterialTheme.typography.labelLarge)
+                        }
                     }
                 }
             }
         }
-        Box {
+        // Every action in the menu writes: replies and reactions.
+        if (writable) Box {
             IconButton({ menu = true }, enabled = !model.busy) { Icon(Icons.Default.MoreVert, "Message actions", tint = colors.onSurfaceVariant) }
             DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                 if (onThread != null) {
@@ -242,6 +270,6 @@ fun MessageRow(
                     }
                 }
             }
-        }
+        } else Spacer(Modifier.width(14.dp))
     }
 }

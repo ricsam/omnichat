@@ -68,18 +68,18 @@ class ApiTest {
         assertEquals(401, (runCatching { signedIn.me() }.exceptionOrNull() as HttpFailure).status)
         take()
         server.enqueue(MockResponse().setBody("""{"name":"Team","push":{"android":true}}"""))
-        assertTrue(public.workspace().push.android)
+        assertTrue(public.config().push.android)
         assertNull(take().getHeader("Cookie"))
     }
 
     @Test fun oidcRequiresAdvertisedSupportAndIgnoresInvalidProviderIds() = runBlocking {
         val providers = """[{"id":"$room","label":"Company"},{"id":"../../../auth/login","label":"Ignore"}]"""
         server.enqueue(MockResponse().setBody("""{"name":"Team","providers":$providers}"""))
-        val old = public.workspace()
+        val old = public.config()
         assertFalse(old.mobileOidc)
         assertEquals(listOf(LoginProvider(room, "Company")), old.providers)
         server.enqueue(MockResponse().setBody("""{"name":"Team","providers":$providers,"mobileOidc":true}"""))
-        val current = public.workspace()
+        val current = public.config()
         assertTrue(current.mobileOidc)
         assertEquals(old.providers, current.providers)
     }
@@ -329,7 +329,7 @@ class ApiTest {
             assertEquals(body, request.body.readUtf8())
         }
         server.enqueue(MockResponse().setBody("""{"name":"Team","callsEnabled":true,"push":{"ios":false,"android":true,"rings":true}}"""))
-        val config = public.workspace()
+        val config = public.config()
         assertEquals(PushMode.LEGACY, config.pushMode(relay = null))
         assertTrue(config.callsEnabled && config.rings(pushAvailable = true, config.pushMode(relay = null)))
         assertFalse(config.rings(pushAvailable = false, PushMode.LEGACY))

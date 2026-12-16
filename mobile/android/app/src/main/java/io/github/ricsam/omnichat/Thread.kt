@@ -13,6 +13,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -74,8 +75,10 @@ fun ThreadScreen(model: WorkspaceModel, room: Conversation, me: Person) {
     val state = rememberLazyListState()
     val context = LocalContext.current
     val join = rememberHuddleJoin(model)
-    val calls = model.workspace?.callsEnabled == true
+    val calls = model.config?.callsEnabled == true
     val here = model.calls.call?.conversationId == room.id
+    // Where only managers post to the conversation, everyone else's replies stay in the thread.
+    val postable = canPost(room, model.roleIn(room), me)
     // Opens at the root, or at the reply it was opened for. Follow new replies only after
     // sending one, or while the reader stays at the end.
     var follow by remember { mutableStateOf(false) }
@@ -111,7 +114,7 @@ fun ThreadScreen(model: WorkspaceModel, room: Conversation, me: Person) {
         LazyColumn(Modifier.fillMaxWidth().weight(1f), state = state, contentPadding = PaddingValues(vertical = 8.dp)) {
             item(key = log.root.id) {
                 Column {
-                    val actions = log.root.huddleState?.let { callActions(it, calls, here) }
+                    val actions = log.root.huddleState?.let { callActions(it, calls, here, room.archived) }
                     val origin = model.origin
                     MessageRow(model, log.root, me,
                         onJoin = if (actions?.join == true) { { join(room) } } else null,
@@ -119,6 +122,7 @@ fun ThreadScreen(model: WorkspaceModel, room: Conversation, me: Person) {
                         onBrowser = if (actions?.browser == true && origin != null) {
                             { browse(context, model, huddleUrl(origin, room)) }
                         } else null,
+                        writable = !room.archived,
                         highlighted = log.root.id == open.highlight)
                     Row(Modifier.padding(horizontal = 16.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -140,6 +144,11 @@ fun ThreadScreen(model: WorkspaceModel, room: Conversation, me: Person) {
             items(log.sent, key = { it.id }) { reply -> Reply(model, room, log, reply, me, open.highlight) }
         }
         HorizontalDivider()
+        // Archived channels are read-only, their threads too.
+        if (room.archived) {
+            ReadOnly(ARCHIVED_NOTE)
+            return@Column
+        }
         model.threadNote?.let { note ->
             Row(Modifier.fillMaxWidth().background(colors.surfaceVariant).padding(start = 16.dp),
                 verticalAlignment = Alignment.CenterVertically) {
@@ -159,13 +168,16 @@ fun ThreadScreen(model: WorkspaceModel, room: Conversation, me: Person) {
             }
         }
         // Replies stay in the thread unless also sent to the conversation. Servers before 0.3.0
-        // show every reply there, so the choice is hidden for them.
+        // show every reply there, so the choice is hidden for them. Only those who may post to the
+        // conversation can make that choice.
         if (model.threadOnlyReplies) {
+            val also = model.alsoSend && postable
             Row(Modifier.fillMaxWidth()
-                .toggleable(model.alsoSend, enabled = !model.busy, role = Role.Checkbox) { model.alsoSend = it }
+                .toggleable(also, enabled = !model.busy && postable, role = Role.Checkbox) { model.alsoSend = it }
                 .padding(start = 4.dp, end = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(model.alsoSend, onCheckedChange = null, enabled = !model.busy)
-                Text(alsoSendLabel(room), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Checkbox(also, onCheckedChange = null, enabled = !model.busy && postable)
+                Text(alsoSendLabel(room), style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    color = if (postable) Color.Unspecified else colors.onSurface.copy(alpha = 0.38f))
             }
         }
     }
@@ -177,5 +189,6 @@ private fun Reply(model: WorkspaceModel, room: Conversation, log: ThreadLog, rep
         note = if (reply.threadOnly) null else alsoSentNote(room),
         // Every reply answers the root: only quotes of other replies say something.
         quote = reply.replyTo?.id != log.root.id,
+        writable = !room.archived,
         highlighted = reply.id == highlight)
 }

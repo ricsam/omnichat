@@ -76,9 +76,10 @@ fun huddleChat(message: Message): String? {
 // and video, or Leave while this phone is in it, and Open in browser to share a screen.
 class CallActions(val join: Boolean, val leave: Boolean, val browser: Boolean)
 
-fun callActions(state: HuddleState, callsEnabled: Boolean, here: Boolean) =
+// Archived channels offer no way into a huddle, only out of one this phone is in.
+fun callActions(state: HuddleState, callsEnabled: Boolean, here: Boolean, archived: Boolean = false) =
     if (!callsEnabled || !state.live) CallActions(join = false, leave = false, browser = false)
-    else CallActions(join = !here, leave = here, browser = true)
+    else CallActions(join = !here && !archived, leave = here, browser = !archived)
 
 // Built from the selected origin and a checked conversation ID, never from a server-supplied URL.
 fun huddleUrl(origin: Origin, conversationId: String, direct: Boolean): String {

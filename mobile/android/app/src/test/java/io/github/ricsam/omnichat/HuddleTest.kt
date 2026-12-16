@@ -141,11 +141,11 @@ class HuddleTest {
         assertTrue(reply.threadOnly)
         assertEquals(bob, old.threadRoot)
 
-        val legacy = json.decodeFromString<Workspace>("""{"name":"Team","push":{"ios":true,"android":true}}""")
+        val legacy = json.decodeFromString<ServerConfig>("""{"name":"Team","push":{"ios":true,"android":true}}""")
         assertFalse(legacy.callsEnabled)
         assertFalse(legacy.push.rings)
         assertFalse(legacy.rings(pushAvailable = true, legacy.pushMode(relay = null)))
-        val ringing = json.decodeFromString<Workspace>("""{"name":"Team","callsEnabled":true,"push":{"ios":false,"android":true,"rings":true}}""")
+        val ringing = json.decodeFromString<ServerConfig>("""{"name":"Team","callsEnabled":true,"push":{"ios":false,"android":true,"rings":true}}""")
         assertTrue(ringing.callsEnabled)
         assertTrue(ringing.rings(pushAvailable = true, ringing.pushMode(relay = null)))
         assertFalse(ringing.rings(pushAvailable = false, ringing.pushMode(relay = null)))
