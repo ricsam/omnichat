@@ -46,6 +46,8 @@ ingress:
   # className: your-ingress-class
 ```
 
+`app.workspaceName` names the server on the sign-in screen and, on a new or upgraded database, its first workspace. Rename workspaces and create more in the app afterwards.
+
 Run next to the downloaded package or set `chart=./charts/omnichat` from the source root. The first three Helm commands inspect local files only. Review the rendered resources before installing.
 
 ```sh
