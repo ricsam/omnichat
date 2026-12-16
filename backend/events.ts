@@ -51,11 +51,7 @@ export class RealtimeHub {
           if (timer) clearInterval(timer);
           this.clients.delete(client);
           if (!this.online().has(client.userId))
-            this.emit({
-              type: "presence.changed",
-              userId: client.userId,
-              online: false,
-            });
+            this.presence(client.userId, false);
           signal.removeEventListener("abort", stop);
           try {
             controller.close();
@@ -71,11 +67,7 @@ export class RealtimeHub {
           stop,
         };
         if (!this.online().has(client.userId))
-          this.emit({
-            type: "presence.changed",
-            userId: client.userId,
-            online: true,
-          });
+          this.presence(client.userId, true);
         this.clients.add(client);
         controller.enqueue(this.encoder.encode('data: {"type":"ready"}\n\n'));
         signal.addEventListener("abort", stop, { once: true });
@@ -105,16 +97,42 @@ export class RealtimeHub {
   emitTo(userId: string, event: RealtimeEvent) {
     this.broadcast(event, (client) => client.userId === userId);
   }
+  emitToUsers(userIds: Iterable<string>, event: RealtimeEvent) {
+    const recipients = new Set(userIds);
+    if (recipients.size)
+      this.broadcast(event, (client) => recipients.has(client.userId));
+  }
+  /** Everyone in the workspace. */
+  emitToWorkspace(workspaceId: string, event: RealtimeEvent) {
+    this.emitToUsers(this.store.workspaceMemberIds(workspaceId), event);
+  }
+  // Only people who share a workspace learn whether someone is online.
+  private presence(userId: string, online: boolean) {
+    this.broadcast({ type: "presence.changed", userId, online }, (client) =>
+      this.store.sharesWorkspace(client.userId, userId),
+    );
+  }
+  /**
+   * A conversation's members receive its events. Changes to a public
+   * channel's details reach everyone in its workspace.
+   */
   emit(
     event: RealtimeEvent,
     conversationId?: string,
     publicConversation = false,
   ) {
+    const workspaceId =
+      conversationId && publicConversation
+        ? this.store.getConversation(conversationId)?.workspace_id
+        : undefined;
+    const workspace = workspaceId
+      ? new Set(this.store.workspaceMemberIds(workspaceId))
+      : undefined;
     this.broadcast(
       event,
       (client) =>
         !conversationId ||
-        publicConversation ||
+        Boolean(workspace?.has(client.userId)) ||
         this.store.isMember(conversationId, client.userId),
     );
     for (const observer of this.observers) {

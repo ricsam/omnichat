@@ -16,6 +16,7 @@ import {
   type RateLimiter,
 } from "./security";
 import { type ConversationRow, type Store, id, nowIso } from "./store";
+import { writable } from "./access";
 
 // One row per huddle. A huddle lives in one LiveKit room instance (SID) from
 // the first verified connection until that room has stayed empty for a
@@ -390,6 +391,8 @@ export function registerHuddles(
   app.post("/api/conversations/:id/call", async (c) => {
     const conversation = member(c, c.req.param("id"));
     if (!config.livekit) return fail(503, "Calls are not configured");
+    // No new huddles in an archived channel.
+    writable(conversation);
     rateLimit(c, limiter, `calls:${c.get("user").id}`, 20, 60_000);
     const room = huddleRoom(conversation.id);
     const token = new AccessToken(
@@ -413,6 +416,7 @@ export function registerHuddles(
   app.post("/api/conversations/:id/call/connected", async (c) => {
     const conversation = member(c, c.req.param("id"));
     if (!config.livekit) return fail(503, "Calls are not configured");
+    writable(conversation);
     rateLimit(c, limiter, `connected:${c.get("user").id}`, 60, 60_000);
     const message = await huddles.connected(conversation, c.get("user").id);
     member(c, conversation.id);

@@ -432,7 +432,10 @@ test("a server sends encrypted notifications with sender and text through the re
     const admin = await login(runtime);
     const alice = await user(runtime, admin, "alice");
     const cookie = await login(runtime, alice.email);
-    const room = await channel(runtime, admin, { memberIds: [alice.id] });
+    const room = await channel(runtime, admin, {
+      name: "shipping",
+      memberIds: [alice.id],
+    });
     const token = "a1".repeat(32);
     const registration = {
       platform: "ios",
@@ -500,7 +503,7 @@ test("a server sends encrypted notifications with sender and text through the re
       conversationId: room.id,
       messageId: message.id,
       kind: "mention",
-      title: "#Test channel",
+      title: "#shipping",
       body: "Administrator: Ship it, @alice?",
       sentAt: expect.stringMatching(/^\d{13}$/),
     });

@@ -28,6 +28,8 @@ import { registerLibrary } from "./library";
 import { registerThreads } from "./threads";
 import { registerPush, pushCapabilities, stopRings } from "./push";
 import { Huddles, registerHuddles } from "./huddles";
+import { registerWorkspaces } from "./workspaces";
+import { registerChannels } from "./channels";
 
 export async function createApp(config: Config, existingStore?: Store) {
   const store = existingStore ?? (await createStore(config));
@@ -169,7 +171,9 @@ export async function createApp(config: Config, existingStore?: Store) {
       store.db
         .query("UPDATE users SET portrait=? WHERE id=?")
         .run(portrait, current.user.id);
-      hub.emit({ type: "conversations.changed" });
+      hub.emitToUsers(store.coworkerIds(current.user.id), {
+        type: "conversations.changed",
+      });
     }
     return c.json({ user: publicUser({ ...current.user, portrait }) });
   });
@@ -211,7 +215,9 @@ export async function createApp(config: Config, existingStore?: Store) {
   });
   registerOidc(app, config, store, limiter);
   registerAdmin(app, config, store, hub, limiter);
+  registerWorkspaces(app, store, hub, limiter);
   registerConversations(app, config, store, hub, limiter);
+  registerChannels(app, store, hub, limiter);
   registerHuddles(app, config, store, huddles, limiter);
   registerInbox(app, store, hub, limiter);
   registerLibrary(app, store, hub, limiter);

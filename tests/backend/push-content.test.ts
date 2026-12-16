@@ -30,6 +30,7 @@ test("notifications name the conversation as each recipient sees it", async () =
     const alice = await user(runtime, admin, "alice");
     const bob = await user(runtime, admin, "bob");
     const room = await channel(runtime, admin, {
+      name: "shipping",
       memberIds: [alice.id, bob.id],
     });
     const dm = async (userIds: string[]) =>
@@ -69,7 +70,7 @@ test("notifications name the conversation as each recipient sees it", async () =
     ) => notificationText(runtime.store, m, alice.id, kind);
 
     expect(text(message(room.id))).toEqual({
-      title: "#Test channel",
+      title: "#shipping",
       body: "Administrator: Are we shipping today?",
     });
     expect(text(message(pair))).toEqual({
@@ -88,13 +89,13 @@ test("notifications name the conversation as each recipient sees it", async () =
     const root = crypto.randomUUID();
     expect(
       text(message(room.id, { threadOnly: true, threadRootId: root })).title,
-    ).toBe("Thread in #Test channel");
+    ).toBe("Thread in #shipping");
     expect(
       text(message(pair, { threadOnly: true, threadRootId: root })).title,
     ).toBe("Thread with Administrator");
     // Replies also sent to the conversation read like any message.
     expect(text(message(room.id, { threadRootId: root })).title).toBe(
-      "#Test channel",
+      "#shipping",
     );
     const huddle = { markdown: "", huddle: true };
     expect(text(message(pair, huddle), "ring")).toEqual({
@@ -108,7 +109,7 @@ test("notifications name the conversation as each recipient sees it", async () =
       caller: `Huddle with ${others}`,
     });
     expect(text(message(room.id, huddle), "huddle")).toEqual({
-      title: "#Test channel",
+      title: "#shipping",
       body: "Administrator started a huddle",
     });
     const file = (name: string) => ({

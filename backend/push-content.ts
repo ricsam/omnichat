@@ -77,11 +77,17 @@ function names(store: Store, ids: string[]) {
 function place(store: Store, conversationId: string, recipientId: string) {
   const row = store.getConversation(conversationId);
   if (!row) return { title: "Omnichat", channel: true, group: true };
+  // Someone in several workspaces learns which one it's from.
+  const workspace =
+    store.workspaceMemberships(recipientId).length > 1
+      ? store.getWorkspace(row.workspace_id)?.name
+      : undefined;
+  const where = workspace ? ` · ${workspace}` : "";
   if (row.kind === "channel")
-    return { title: `#${row.name}`, channel: true, group: true };
+    return { title: `#${row.name}${where}`, channel: true, group: true };
   const others = store.memberIds(row.id).filter((id) => id !== recipientId);
   return {
-    title: others.length ? names(store, others) : "Just you",
+    title: `${others.length ? names(store, others) : "Just you"}${where}`,
     channel: false,
     group: others.length > 1,
   };

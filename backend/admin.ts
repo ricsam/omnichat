@@ -1,7 +1,15 @@
 import { z } from "zod";
 import type { Hono } from "hono";
+import type { User } from "../shared/types";
 import type { Config } from "./config";
-import { type Store, id, nowIso, publicProvider, publicUser } from "./store";
+import {
+  type Store,
+  type UserRow,
+  id,
+  nowIso,
+  publicProvider,
+  publicUser,
+} from "./store";
 import {
   type AppEnv,
   encrypt,
@@ -12,6 +20,7 @@ import {
 } from "./security";
 import {
   emailSchema,
+  idSchema,
   json,
   nameSchema,
   passwordSchema,
@@ -53,8 +62,15 @@ export function registerAdmin(
     if (!u || u.disabled || u.role !== "admin")
       return fail(403, "Administrator access required");
   };
+  // Every account with all its workspace roles.
+  const account = (user: UserRow): User => ({
+    ...publicUser(user),
+    workspaces: Object.fromEntries(
+      store.workspaceMemberships(user.id).map((m) => [m.workspace_id, m.role]),
+    ),
+  });
   app.get("/api/admin/users", (c) =>
-    c.json({ users: store.users().map(publicUser) }),
+    c.json({ users: store.users().map(account) }),
   );
   app.post("/api/admin/users", async (c) => {
     const input = await json(
@@ -65,17 +81,38 @@ export function registerAdmin(
           name: nameSchema,
           password: passwordSchema,
           role: roleSchema,
+          // Without workspaces, the account joins the default ones.
+          workspaceIds: z.array(idSchema).max(100).optional(),
         })
         .strict(),
     );
     if (store.getUserByEmail(input.email))
       return fail(409, "Email already exists");
     const hash = await passwordHash(input.password);
-    requireStillAdmin(c.get("user").id);
-    if (store.getUserByEmail(input.email))
-      return fail(409, "Email already exists");
-    const user = store.createUser(input.email, input.name, hash, input.role);
-    return c.json({ user: publicUser(user) }, 201);
+    const user = store.db.transaction(() => {
+      requireStillAdmin(c.get("user").id);
+      if (store.getUserByEmail(input.email))
+        return fail(409, "Email already exists");
+      const workspaceIds = [...new Set(input.workspaceIds ?? [])];
+      if (workspaceIds.some((id) => !store.getWorkspace(id)))
+        return fail(400, "One or more workspaces are unavailable");
+      const created = store.createUser(
+        input.email,
+        input.name,
+        hash,
+        input.role,
+      );
+      if (input.workspaceIds === undefined)
+        store.joinDefaultWorkspaces(created.id);
+      else
+        for (const workspaceId of workspaceIds)
+          store.addWorkspaceMember(workspaceId, created.id, "member");
+      return created;
+    })();
+    hub.emitToUsers(store.coworkerIds(user.id), {
+      type: "conversations.changed",
+    });
+    return c.json({ user: account(user) }, 201);
   });
   app.patch("/api/admin/users/:id", async (c) => {
     const input = await json(
@@ -133,7 +170,11 @@ export function registerAdmin(
       return store.getUser(userId)!;
     })();
     if (input.disabled === true || hash !== undefined) hub.revoke(userId);
-    return c.json({ user: publicUser(updated) });
+    // Names and suspensions change everyone's directory.
+    hub.emitToUsers(store.coworkerIds(userId), {
+      type: "conversations.changed",
+    });
+    return c.json({ user: account(updated) });
   });
   app.get("/api/admin/oidc", (c) =>
     c.json({ providers: store.providers().map(publicProvider) }),

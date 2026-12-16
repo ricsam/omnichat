@@ -1,6 +1,17 @@
 import type { Hono } from "hono";
 import { z } from "zod";
 import { chmodSync } from "node:fs";
+import {
+  canCreateChannel,
+  isWorkspaceAdmin,
+  type Actor,
+} from "../shared/permissions";
+import {
+  DESCRIPTION_MAX,
+  TOPIC_MAX,
+  channelNameProblem,
+} from "../shared/channels";
+import type { User, WorkspaceRole } from "../shared/types";
 import { indexMentions, publishMessage } from "./inbox";
 import {
   conversationAnchor,
@@ -15,6 +26,7 @@ import {
   type MessageRow,
   type ConversationRow,
   type AttachmentRow,
+  type WorkspaceRow,
   id,
   nowIso,
   publicAttachment,
@@ -28,8 +40,11 @@ import {
   RateLimiter,
   readBoundedBody,
 } from "./security";
-import { idSchema, json, markdownSchema, nameSchema } from "./validation";
+import { idSchema, json, markdownSchema } from "./validation";
 import { type RealtimeHub } from "./events";
+import { actorFor, channelAccess, writable } from "./access";
+import { defaultWorkspace, dmKey, visibleTo } from "./workspaces";
+import { channelNameTaken } from "./channels";
 
 // Bun's Unicode string property covers one full emoji, including ZWJ sequences,
 // flags and skin tone modifiers. It excludes arbitrary text and multiple emoji.
@@ -62,88 +77,191 @@ export function registerConversations(
         root.conversation_id,
       );
   }
-  function validMembers(userIds: string[]) {
+  /** A workspace the person belongs to: the one named, or their first. */
+  function workspaceFor(c: AppContext, workspaceId: string | undefined) {
+    const user = c.get("user");
+    const workspace = workspaceId
+      ? store.getWorkspace(workspaceId)
+      : defaultWorkspace(store, user.id);
+    if (!workspace || !store.workspaceMember(workspace.id, user.id))
+      return fail(404, "Workspace not found");
+    return { workspace, actor: actorFor(store, user, workspace) };
+  }
+  /** Active accounts in the workspace; guests only when an owner or admin adds them. */
+  function validMembers(
+    workspace: WorkspaceRow,
+    actor: Actor,
+    userIds: string[],
+  ) {
     for (const userId of userIds) {
       const user = store.getUser(userId);
-      if (!user || user.disabled)
+      const membership = store.workspaceMember(workspace.id, userId);
+      if (!user || user.disabled || !membership)
         return fail(400, "One or more members are unavailable");
+      if (
+        membership.role === "guest" &&
+        userId !== actor.id &&
+        !isWorkspaceAdmin(actor)
+      )
+        return fail(403, "Only owners and admins can add guests to channels");
     }
   }
   function addConversation(
     c: AppContext,
+    workspace: WorkspaceRow,
     kind: "channel" | "dm",
-    name: string,
-    description: string,
-    privateConversation: boolean,
+    fields: {
+      name: string;
+      topic: string;
+      description: string;
+      private: boolean;
+    },
     userIds: string[],
-    dmKey: string | null = null,
+    key: string | null = null,
   ) {
     const conversationId = id();
+    const creator = c.get("user").id;
     store.db.transaction(() => {
+      if (
+        kind === "channel" &&
+        channelNameTaken(store, workspace.id, fields.name)
+      )
+        return fail(409, "A channel with this name already exists");
       store.db
         .query(
-          "INSERT INTO conversations(id,kind,name,description,private,dm_key,created_at) VALUES(?,?,?,?,?,?,?)",
+          `INSERT INTO conversations(id,kind,name,description,private,dm_key,created_at,workspace_id,topic,created_by)
+           VALUES(?,?,?,?,?,?,?,?,?,?)`,
         )
         .run(
           conversationId,
           kind,
-          name,
-          description,
-          Number(privateConversation),
-          dmKey,
+          fields.name,
+          fields.description,
+          Number(fields.private),
+          key,
           nowIso(),
+          workspace.id,
+          fields.topic,
+          kind === "channel" ? creator : null,
         );
+      // The creator manages the channel they made.
       for (const userId of userIds)
         store.db
-          .query("INSERT INTO members(conversation_id,user_id) VALUES(?,?)")
-          .run(conversationId, userId);
+          .query(
+            "INSERT INTO members(conversation_id,user_id,role) VALUES(?,?,?)",
+          )
+          .run(
+            conversationId,
+            userId,
+            kind === "channel" && userId === creator ? "manager" : "member",
+          );
     })();
-    hub.emit(
-      { type: "conversations.changed" },
-      conversationId,
-      !privateConversation,
-    );
-    return store.conversation(
-      store.getConversation(conversationId)!,
-      c.get("user").id,
-    );
+    if (kind === "channel" && !fields.private)
+      hub.emitToWorkspace(workspace.id, { type: "conversations.changed" });
+    else hub.emitToUsers(userIds, { type: "conversations.changed" });
+    return store.conversation(store.getConversation(conversationId)!, creator);
   }
-  app.get("/api/users", (c) =>
-    c.json({
-      users: store
-        .users()
-        .filter((u) => !u.disabled)
-        .map(publicUser),
-    }),
-  );
-  app.get("/api/conversations", (c) =>
-    c.json({ conversations: store.conversations(c.get("user").id) }),
-  );
+  // Everyone in the person's workspaces (in one with workspaceId), with
+  // their role in each; guests see only the people in their conversations.
+  app.get("/api/users", (c) => {
+    const viewer = c.get("user");
+    const workspaceId = c.req.query("workspaceId");
+    const memberships = store
+      .workspaceMemberships(viewer.id)
+      .filter(
+        (m) => workspaceId === undefined || m.workspace_id === workspaceId,
+      );
+    if (workspaceId !== undefined && !memberships.length)
+      return fail(404, "Workspace not found");
+    const roles = new Map<string, Record<string, WorkspaceRole>>();
+    for (const membership of memberships) {
+      const rows = store.db
+        .query<{ user_id: string; role: WorkspaceRole }, [string]>(
+          "SELECT user_id, role FROM workspace_members WHERE workspace_id=?",
+        )
+        .all(membership.workspace_id);
+      const visible = new Set(
+        visibleTo(
+          store,
+          membership.workspace_id,
+          viewer.id,
+          membership.role,
+          rows.map((row) => row.user_id),
+        ),
+      );
+      for (const row of rows)
+        if (visible.has(row.user_id))
+          roles.set(row.user_id, {
+            ...roles.get(row.user_id),
+            [membership.workspace_id]: row.role,
+          });
+    }
+    const users: User[] = store
+      .users()
+      .filter((u) => !u.disabled && roles.has(u.id))
+      .map((u) => ({ ...publicUser(u), workspaces: roles.get(u.id) }));
+    return c.json({ users });
+  });
+  app.get("/api/conversations", (c) => {
+    const userId = c.get("user").id;
+    const workspaceId = c.req.query("workspaceId");
+    if (
+      workspaceId !== undefined &&
+      !store.workspaceMember(workspaceId, userId)
+    )
+      return fail(404, "Workspace not found");
+    return c.json({ conversations: store.conversations(userId, workspaceId) });
+  });
+  app.get("/api/conversations/:id", (c) => {
+    const conversation = store.getConversation(c.req.param("id"));
+    if (
+      !conversation ||
+      !channelAccess(store, c.get("user"), conversation).can.visible
+    )
+      return fail(404, "Conversation not found");
+    return c.json({
+      conversation: store.conversation(conversation, c.get("user").id),
+    });
+  });
   app.post("/api/conversations", async (c) => {
     rateLimit(c, limiter, `conversation:${c.get("user").id}`, 20, 60_000);
     const input = await json(
       c,
       z
         .object({
-          name: nameSchema,
-          description: z.string().trim().max(1000).optional(),
+          workspaceId: idSchema.optional(),
+          name: z.string().trim().max(400),
+          topic: z.string().trim().max(TOPIC_MAX).optional(),
+          description: z.string().trim().max(DESCRIPTION_MAX).optional(),
           private: z.boolean().optional(),
           memberIds: z.array(idSchema).max(49).optional(),
         })
         .strict(),
     );
-    const members = [
-      ...new Set([c.get("user").id, ...(input.memberIds ?? [])]),
-    ];
-    validMembers(members);
+    const problem = channelNameProblem(input.name);
+    if (problem) return fail(400, problem);
+    const { workspace, actor } = workspaceFor(c, input.workspaceId);
+    if (
+      !canCreateChannel(actor, { channelCreation: workspace.channel_creation })
+    )
+      return fail(
+        403,
+        "You don't have permission to create channels in this workspace",
+      );
+    const members = [...new Set([actor.id, ...(input.memberIds ?? [])])];
+    validMembers(workspace, actor, members);
     return c.json(
       {
         conversation: addConversation(
           c,
+          workspace,
           "channel",
-          input.name,
-          input.description ?? "",
-          input.private ?? false,
+          {
+            name: input.name,
+            topic: input.topic ?? "",
+            description: input.description ?? "",
+            private: input.private ?? false,
+          },
           members,
         ),
       },
@@ -154,24 +272,60 @@ export function registerConversations(
     rateLimit(c, limiter, `conversation:${c.get("user").id}`, 20, 60_000);
     const input = await json(
       c,
-      z.object({ userIds: z.array(idSchema).min(1).max(49) }).strict(),
+      z
+        .object({
+          workspaceId: idSchema.optional(),
+          userIds: z.array(idSchema).min(1).max(49),
+        })
+        .strict(),
     );
-    const members = [...new Set([c.get("user").id, ...input.userIds])].sort();
+    const userId = c.get("user").id;
+    const members = [...new Set([userId, ...input.userIds])].sort();
     if (members.length < 2)
       return fail(400, "Choose at least one other person");
-    validMembers(members);
-    const key = members.join(",");
+    // Without a workspace, the person's first one that everyone shares.
+    const memberships = store.workspaceMemberships(userId);
+    const membership = input.workspaceId
+      ? memberships.find((m) => m.workspace_id === input.workspaceId)
+      : memberships.find((m) =>
+          members.every((id) => store.workspaceMember(m.workspace_id, id)),
+        );
+    if (input.workspaceId && !membership)
+      return fail(404, "Workspace not found");
+    const workspace = membership && store.getWorkspace(membership.workspace_id);
+    if (!workspace) return fail(400, "One or more members are unavailable");
+    const visible = new Set(
+      visibleTo(store, workspace.id, userId, membership.role, members),
+    );
+    for (const memberId of members) {
+      const user = store.getUser(memberId);
+      if (
+        !user ||
+        user.disabled ||
+        !store.workspaceMember(workspace.id, memberId) ||
+        !visible.has(memberId)
+      )
+        return fail(400, "One or more members are unavailable");
+    }
+    const key = dmKey(workspace.id, members);
     const existing = store.db
       .query<ConversationRow, [string]>(
         "SELECT * FROM conversations WHERE dm_key=?",
       )
       .get(key);
     if (existing)
-      return c.json({
-        conversation: store.conversation(existing, c.get("user").id),
-      });
+      return c.json({ conversation: store.conversation(existing, userId) });
     return c.json(
-      { conversation: addConversation(c, "dm", "", "", true, members, key) },
+      {
+        conversation: addConversation(
+          c,
+          workspace,
+          "dm",
+          { name: "", topic: "", description: "", private: true },
+          members,
+          key,
+        ),
+      },
       201,
     );
   });
@@ -183,15 +337,23 @@ export function registerConversations(
       conversation.kind !== "channel"
     )
       return fail(404, "Public channel not found");
-    store.db
-      .query(
-        "INSERT OR IGNORE INTO members(conversation_id,user_id) VALUES(?,?)",
-      )
-      .run(conversation.id, c.get("user").id);
-    hub.emit({ type: "conversations.changed" }, conversation.id, true);
-    return c.json({
-      conversation: store.conversation(conversation, c.get("user").id),
-    });
+    const user = c.get("user");
+    const access = channelAccess(store, user, conversation);
+    if (!access.member) {
+      if (!access.can.join)
+        return conversation.archived_at !== null && access.can.visible
+          ? fail(403, "This channel is archived")
+          : fail(404, "Public channel not found");
+      store.db
+        .query(
+          "INSERT OR IGNORE INTO members(conversation_id,user_id) VALUES(?,?)",
+        )
+        .run(conversation.id, user.id);
+      hub.emitToWorkspace(conversation.workspace_id, {
+        type: "conversations.changed",
+      });
+    }
+    return c.json({ conversation: store.conversation(conversation, user.id) });
   });
   app.get("/api/conversations/:id/messages", (c) => {
     const conversation = member(c, c.req.param("id"));
@@ -282,8 +444,21 @@ export function registerConversations(
       return fail(400, "Message must contain text, a GIF or attachments");
     const attachmentIds = [...new Set(input.attachmentIds ?? [])];
     const messageId = id();
+    // Archived channels are read-only. Where posting is limited to channel
+    // managers, everyone can still reply in threads.
+    const allowed = () => {
+      const current = member(c, conversation.id);
+      writable(current);
+      const { can } = channelAccess(store, c.get("user"), current);
+      if (!(input.threadOnly ? can.reply : can.post))
+        return fail(
+          403,
+          "Only channel managers, owners and admins can post in this channel",
+        );
+    };
+    allowed();
     store.db.transaction(() => {
-      member(c, conversation.id);
+      allowed();
       if (
         input.replyToId &&
         store.getMessage(input.replyToId)?.conversation_id !== conversation.id
@@ -334,7 +509,7 @@ export function registerConversations(
     const { emoji } = await json(c, z.object({ emoji: emojiSchema }).strict());
     const message = store.getMessage(c.req.param("id"));
     if (!message) return fail(404, "Message not found");
-    member(c, message.conversation_id);
+    writable(member(c, message.conversation_id));
     const add = c.req.method === "PUT";
     if (add) {
       const existing = store.db
@@ -372,7 +547,7 @@ export function registerConversations(
     );
     const message = store.getMessage(c.req.param("id"));
     if (!message) return fail(404, "Message not found");
-    member(c, message.conversation_id);
+    writable(member(c, message.conversation_id));
     if (message.author_id !== c.get("user").id)
       return fail(403, "Only the author may edit this message");
     if (store.isHuddle(message.id))
@@ -399,10 +574,12 @@ export function registerConversations(
   app.delete("/api/messages/:id", (c) => {
     const message = store.getMessage(c.req.param("id"));
     if (!message) return fail(404, "Message not found");
-    member(c, message.conversation_id);
+    const conversation = member(c, message.conversation_id);
+    writable(conversation);
+    // Owners and admins moderate the conversations they're in.
     if (
       message.author_id !== c.get("user").id &&
-      c.get("user").role !== "admin"
+      !isWorkspaceAdmin(channelAccess(store, c.get("user"), conversation).actor)
     )
       return fail(
         403,
@@ -439,6 +616,7 @@ export function registerConversations(
   });
   app.post("/api/conversations/:id/uploads", async (c) => {
     const conversation = member(c, c.req.param("id"));
+    writable(conversation);
     rateLimit(c, limiter, `uploads:${c.get("user").id}`, 20, 60_000);
     const pending = store.db
       .query<{ n: number }, [string]>(
@@ -489,7 +667,7 @@ export function registerConversations(
         await Bun.write(previewPath, preview.blob);
         chmodSync(previewPath, 0o600);
       }
-      member(c, conversation.id);
+      writable(member(c, conversation.id));
       const currentPending = store.db
         .query<{ n: number }, [string]>(
           "SELECT COUNT(*) AS n FROM attachments WHERE uploader_id=? AND message_id IS NULL",

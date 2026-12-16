@@ -436,7 +436,7 @@ test("upgrading to schema 4 keeps every earlier reply in the conversation histor
     const upgraded = await createStore(config);
     try {
       expect(upgraded.db.query("PRAGMA user_version").get()).toEqual({
-        user_version: 7,
+        user_version: 8,
       });
       expect(upgraded.message(upgraded.getMessage(reply.id)!)).toEqual(reply);
     } finally {

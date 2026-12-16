@@ -129,11 +129,14 @@ export function publishMessage(
   );
   if (!pushEnabled(store.config)) return;
   // Push is a best-effort side effect. Never let provider failures roll back or
-  // report a failed send after a message is committed.
+  // report a failed send after a message is committed. Members only count
+  // while they're in the conversation's workspace.
   const recipients = store.db
     .query<{ user_id: string }, [string, string, number]>(
       `
     SELECT m.user_id FROM members m JOIN users u ON u.id=m.user_id
+    JOIN conversations c ON c.id=m.conversation_id
+    JOIN workspace_members w ON w.workspace_id=c.workspace_id AND w.user_id=m.user_id
     LEFT JOIN do_not_disturb d ON d.user_id=m.user_id
     WHERE m.conversation_id=? AND m.user_id<>? AND m.muted=0 AND u.disabled=0
       AND (d.until_ms IS NULL OR d.until_ms<=?)
@@ -224,7 +227,13 @@ export function registerInbox(
       dndUntil: until > Date.now() ? new Date(until).toISOString() : null,
     });
   });
-  app.get("/api/presence", (c) => c.json({ userIds: [...hub.online()] }));
+  app.get("/api/presence", (c) => {
+    // Only people who share a workspace see each other's presence.
+    const coworkers = new Set(store.coworkerIds(c.get("user").id));
+    return c.json({
+      userIds: [...hub.online()].filter((id) => coworkers.has(id)),
+    });
+  });
   app.put("/api/conversations/:id/typing", async (c) => {
     rateLimit(c, limiter, `typing:${c.get("user").id}`, 90, 60_000);
     const { typing } = await json(
@@ -233,6 +242,9 @@ export function registerInbox(
     );
     const conversationId = c.req.param("id");
     const userId = member(c, conversationId);
+    // Nobody writes in an archived channel.
+    if (store.getConversation(conversationId)?.archived_at)
+      return fail(403, "This channel is archived");
     hub.emit(
       { type: "typing", conversationId, userId, typing },
       conversationId,

@@ -147,8 +147,7 @@ export function channelAbilities(
   const guest = isGuest(actor);
   const inWorkspace = actor.role !== null || actor.serverAdmin;
   const visible =
-    channel.member ||
-    (isChannel && !channel.private && !guest && inWorkspace);
+    channel.member || (isChannel && !channel.private && !guest && inWorkspace);
   const open = visible && !channel.archived;
   // Channel managers, owners and admins manage a channel's settings.
   const manage = isChannel && open && (channel.manager || admin);
@@ -203,7 +202,9 @@ export function channelAbilities(
     removeMembers:
       isChannel &&
       open &&
-      (admin || channel.manager || (channel.private && channel.member && !guest)),
+      (admin ||
+        channel.manager ||
+        (channel.private && channel.member && !guest)),
     setManagers: manage,
   };
 }
