@@ -98,7 +98,11 @@ const createChannel = async (
     })
   ).conversation;
 // Adds a person to a workspace, creating their account the first time.
-async function addToWorkspace(page: Page, person: Account, workspaceId: string) {
+async function addToWorkspace(
+  page: Page,
+  person: Account,
+  workspaceId: string,
+) {
   const created = await page.request.post("/api/admin/users", {
     headers: headers(page),
     data: { ...person, role: "member", workspaceIds: [workspaceId] },
@@ -126,7 +130,9 @@ test("a second workspace keeps its own channels, and the workspace menu switches
   const { button, menu } = menuOf(page);
   const link = (name: string) => page.getByRole("link", { name, exact: true });
   await expect(button).toContainText("The Common Room");
-  await page.getByRole("button", { name: "Create channel", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Create channel", exact: true })
+    .click();
   await page.getByLabel("Channel name").fill("Commons Notes");
   // Channel names follow Slack's rules as people type them.
   await expect(page.getByLabel("Channel name")).toHaveValue("commons-notes");
@@ -158,7 +164,9 @@ test("a second workspace keeps its own channels, and the workspace menu switches
   await expect(page).toHaveURL(/\/channels\/[0-9a-f-]{36}$/);
   await expect(button).toContainText("Design Studio");
   await expect(link("commons-notes")).toHaveCount(0);
-  await page.getByRole("button", { name: "Create channel", exact: true }).click();
+  await page
+    .getByRole("button", { name: "Create channel", exact: true })
+    .click();
   await expect(page).toHaveURL(/\/w\/[0-9a-f-]{36}\/new\/channel$/);
   await page.getByLabel("Channel name").fill("sketches");
   await page
@@ -190,23 +198,28 @@ test("a second workspace keeps its own channels, and the workspace menu switches
   // Search covers the workspace in view.
   await page.getByRole("button", { name: "Search messages" }).click();
   await expect(page).toHaveURL(/\/w\/[0-9a-f-]{36}\/search$/);
-  await page.getByRole("searchbox", { name: "Search messages" }).fill("palette");
+  await page
+    .getByRole("searchbox", { name: "Search messages" })
+    .fill("palette");
   await expect(page.getByRole("dialog")).toContainText("No matching messages");
   await page.getByRole("button", { name: "Close dialog" }).click();
 
   // The workspace used last opens next time.
   await button.click();
-  await menu.getByRole("button", { name: "Design Studio", exact: true }).click();
+  await menu
+    .getByRole("button", { name: "Design Studio", exact: true })
+    .click();
   await expect(link("sketches")).toBeVisible();
   await page.goto("/");
   await expect(link("sketches")).toBeVisible();
   await expect(button).toContainText("Design Studio");
-  await page.getByRole("button", { name: "Search messages" }).click();
-  await page.getByRole("searchbox", { name: "Search messages" }).fill("palette");
+  // Links from before workspaces mean the current one.
+  await page.goto("/search?q=palette");
   await expect(
     page.getByRole("dialog").getByRole("button", { name: /Studio palette/ }),
   ).toBeVisible();
   await page.getByRole("button", { name: "Close dialog" }).click();
+  await expect(link("sketches")).toBeVisible();
 
   // Server administration lists every workspace.
   await button.click();
@@ -223,7 +236,9 @@ test("a second workspace keeps its own channels, and the workspace menu switches
   await expect(studio).toContainText("Your role: Primary owner");
   await expect(automatic(studio)).toHaveCount(0);
   await expect(
-    automatic(server.getByRole("listitem").filter({ hasText: "The Common Room" })),
+    automatic(
+      server.getByRole("listitem").filter({ hasText: "The Common Room" }),
+    ),
   ).toBeVisible();
   await studio
     .getByRole("button", { name: "Workspace options for Design Studio" })
@@ -231,7 +246,9 @@ test("a second workspace keeps its own channels, and the workspace menu switches
   await studio
     .getByRole("button", { name: "New accounts join this workspace" })
     .click();
-  await expect(server.getByText("New accounts join Design Studio.")).toBeVisible();
+  await expect(
+    server.getByText("New accounts join Design Studio."),
+  ).toBeVisible();
   await expect(automatic(studio)).toBeVisible();
   await studio
     .getByRole("button", { name: "Workspace options for Design Studio" })
@@ -300,7 +317,9 @@ test("workspace administration adds an account, changes roles and limits who cre
     await row(riley.name).getByRole("button", { name: action }).click();
     await expect(badge).toHaveText(label);
   }
-  await expect(dialog.getByText(`${riley.name} is now a member.`)).toBeVisible();
+  await expect(
+    dialog.getByText(`${riley.name} is now a member.`),
+  ).toBeVisible();
 
   // An existing account joins by email alone, and leaves again.
   const existing = await page.request.post("/api/admin/users", {
@@ -311,7 +330,9 @@ test("workspace administration adds an account, changes roles and limits who cre
   await dialog.getByRole("button", { name: "Add people" }).click();
   await dialog.getByLabel("Email").fill(sam.email);
   await dialog.getByRole("button", { name: "Add person" }).click();
-  await expect(dialog.getByText(`${sam.name} added to Field Team.`)).toBeVisible();
+  await expect(
+    dialog.getByText(`${sam.name} added to Field Team.`),
+  ).toBeVisible();
   await row(sam.name)
     .getByRole("button", { name: `Member options for ${sam.name}` })
     .click();
@@ -346,6 +367,26 @@ test("workspace administration adds an account, changes roles and limits who cre
   await dialog.getByRole("button", { name: "Save settings" }).click();
   await expect(dialog.getByText("Settings saved.")).toBeVisible();
   await expect(create).toHaveCount(0);
+  // Members don't administer the workspace, nor see other workspaces.
+  for (const path of [
+    `/w/${workspace.id}/admin/members`,
+    `/w/${crypto.randomUUID()}`,
+  ]) {
+    await other.goto(path);
+    await expect(other.getByText("This view isn't available")).toBeVisible();
+  }
+  // People leave a workspace from its menu; with none left, they're told.
+  await other.goto(`/w/${workspace.id}`);
+  const theirs = menuOf(other);
+  await theirs.button.click();
+  other.once("dialog", (confirm) => void confirm.accept());
+  await theirs.menu.getByRole("button", { name: "Leave workspace" }).click();
+  await expect(
+    other.getByRole("heading", { name: "You're not in a workspace yet" }),
+  ).toBeVisible();
+  await dialog.getByRole("button", { name: "Members", exact: true }).click();
+  await expect(row(admin.name)).toBeVisible();
+  await expect(row(riley.name)).toHaveCount(0);
   await other.close();
 });
 
@@ -433,9 +474,9 @@ test("channel settings rename the channel, set its topic and limit posting to ch
   await expect(own.getByRole("button", { name: "Save posting" })).toHaveCount(
     0,
   );
-  await expect(
-    own.getByRole("button", { name: "Delete channel" }),
-  ).toHaveCount(0);
+  await expect(own.getByRole("button", { name: "Delete channel" })).toHaveCount(
+    0,
+  );
   await other.close();
 });
 
@@ -463,7 +504,9 @@ test("archived channels are read-only until someone unarchives them", async ({
 
   // No composer, reactions, pins, edits or deletions.
   await expect(
-    page.getByText(/This channel was archived on .+\. Its history is read-only\./),
+    page.getByText(
+      /This channel was archived on .+\. Its history is read-only\./,
+    ),
   ).toBeVisible();
   await expect(
     page.getByRole("textbox", { name: "Message", exact: true }),
@@ -475,7 +518,9 @@ test("archived channels are read-only until someone unarchives them", async ({
     .getByTestId("message")
     .filter({ hasText: "What went well" });
   await message.hover();
-  await expect(message.getByRole("button", { name: "Open thread" })).toBeVisible();
+  await expect(
+    message.getByRole("button", { name: "Open thread" }),
+  ).toBeVisible();
   for (const action of [
     "Add reaction",
     "Pin message",
@@ -507,7 +552,9 @@ test("archived channels are read-only until someone unarchives them", async ({
   ).toBeVisible();
   await expect(page.locator(".chat-header .title-badge")).toHaveCount(0);
   await message.hover();
-  await expect(message.getByRole("button", { name: "Add reaction" })).toBeVisible();
+  await expect(
+    message.getByRole("button", { name: "Add reaction" }),
+  ).toBeVisible();
 });
 
 test("the channel browser finds channels to join and leave", async ({
@@ -524,7 +571,9 @@ test("the channel browser finds channels to join and leave", async ({
   await other.goto(`/w/${workspace.id}/browse`);
   const browse = other.getByRole("dialog", { name: "Browse channels" });
   await expect(browse).toContainText("Garden Club");
-  await browse.getByRole("searchbox", { name: "Search channels" }).fill("seeds");
+  await browse
+    .getByRole("searchbox", { name: "Search channels" })
+    .fill("seeds");
   const row = browse.getByRole("listitem").filter({ hasText: "seed-swap" });
   await expect(browse.getByRole("listitem")).toHaveCount(1);
   await expect(row).toContainText("Trade seeds every Saturday");
@@ -536,7 +585,9 @@ test("the channel browser finds channels to join and leave", async ({
   await expect(row).toContainText("2 members");
   await expect(sidebar).toBeVisible();
   await row.getByRole("button", { name: "Leave #seed-swap" }).click();
-  await expect(row.getByRole("button", { name: "Join #seed-swap" })).toBeVisible();
+  await expect(
+    row.getByRole("button", { name: "Join #seed-swap" }),
+  ).toBeVisible();
   await expect(sidebar).toHaveCount(0);
   // Selecting a channel opens it, as a preview until joined.
   await row.getByRole("button", { name: "#seed-swap", exact: true }).click();
@@ -559,7 +610,9 @@ test("channel members: add and remove people, and choose channel managers", asyn
   const dialog = page.getByRole("dialog", { name: "Channel members" });
   await dialog.getByRole("checkbox", { name: new RegExp(sam.name) }).check();
   await dialog.getByRole("button", { name: "Add to channel" }).click();
-  await expect(dialog.getByText(`${sam.name} added to #deck-crew.`)).toBeVisible();
+  await expect(
+    dialog.getByText(`${sam.name} added to #deck-crew.`),
+  ).toBeVisible();
   const row = dialog.getByRole("listitem").filter({ hasText: sam.name });
   await expect(
     dialog.getByRole("listitem").filter({ hasText: admin.name }),
@@ -629,11 +682,11 @@ test("deleting a channel or a workspace asks for its name first", async ({
   await dialog.getByRole("button", { name: "Channels", exact: true }).click();
   await expect(page).toHaveURL(/\/admin\/channels$/);
   const row = dialog.getByRole("listitem").filter({ hasText: "old-room" });
-  await row.getByRole("button", { name: "Channel options for old-room" }).click();
+  await row
+    .getByRole("button", { name: "Channel options for old-room" })
+    .click();
   await row.getByRole("button", { name: "Delete…" }).click();
-  await dialog
-    .getByLabel("Type the channel name to confirm")
-    .fill("old-room");
+  await dialog.getByLabel("Type the channel name to confirm").fill("old-room");
   await dialog.getByRole("button", { name: "Delete channel" }).click();
   await expect(dialog.getByText("#old-room deleted.")).toBeVisible();
   await expect(row).toHaveCount(0);

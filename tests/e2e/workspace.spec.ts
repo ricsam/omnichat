@@ -911,9 +911,7 @@ test("workspace activity, drafts, threads, private saves and shared pins", async
   other.on("pageerror", (e) => errors.push(e.message));
   await login(other, guest);
   await other.getByRole("button", { name: "Browse channels" }).click();
-  await other
-    .getByRole("button", { name: "#team-notes", exact: true })
-    .click();
+  await other.getByRole("button", { name: "#team-notes", exact: true }).click();
   await other
     .getByRole("button", { name: "Join channel", exact: true })
     .click();
