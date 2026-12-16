@@ -13,7 +13,8 @@ struct MessageBrowser: View {
     var body: some View {
         List {
             if panel == .search {
-                TextField("Search all conversations", text: $query).submitLabel(.search).autocorrectionDisabled()
+                TextField(space.team.map { "Search \($0.name)" } ?? "Search all conversations", text: $query)
+                    .submitLabel(.search).autocorrectionDisabled()
             }
             if let error { WarningText(message: error) }
             ForEach(matches) { message in
@@ -47,24 +48,14 @@ struct MessageBrowser: View {
         if !older { matches = []; more = false }
         busy = true
         defer { if request == id { busy = false } }
-        var items: [URLQueryItem] = []
-        if older, let cursor = matches.last?.id { items.append(.init(name: "before", value: cursor)) }
-        let endpoint: String
         do {
-            switch panel {
-            case .search:
+            if panel == .search {
                 guard !query.trimmed.isEmpty else { return }
                 try await Task.sleep(for: .milliseconds(350))
-                items.append(.init(name: "q", value: query.trimmed))
-                endpoint = "/search"
-            case .saved: endpoint = "/saved"
-            case .pins:
-                guard let room = space.path.last?.roomID else { return }
-                endpoint = "/conversations/\(room)/pins"
-            default: return
             }
-            let page = try await space.api.get(MessagePage.self, endpoint, query: items)
-            guard request == id, !Task.isCancelled else { return }
+            // Search and saved messages stay in the current workspace.
+            guard let page = try await space.browse(panel, text: query, before: older ? matches.last?.id : nil),
+                  request == id, !Task.isCancelled else { return }
             matches += page.messages
             more = page.hasMore
         } catch {

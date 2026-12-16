@@ -8,6 +8,8 @@ final class Account {
     nonisolated let pushKeychain: PushKeychain
     /// This build's bundle ID, APNs environment and compiled-in relay.
     let pushApp: PushApp
+    /// Where each account's chosen workspace is remembered.
+    private let preferences: UserDefaults
     private let makeTransport: (Server) -> Transport
     /// The time push registrations and content keys go by. Tests replace it.
     @ObservationIgnored var now: () -> Date = Date.init
@@ -30,10 +32,12 @@ final class Account {
     @ObservationIgnored private(set) var voipToken: String?
 
     init(keychain: Keychain = Keychain(), pushKeychain: PushKeychain = PushKeychain(), pushApp: PushApp = .current,
+         preferences: UserDefaults = .standard,
          makeTransport: @escaping (Server) -> Transport = { Transport($0) }) {
         self.keychain = keychain
         self.pushKeychain = pushKeychain
         self.pushApp = pushApp
+        self.preferences = preferences
         self.makeTransport = makeTransport
     }
 
@@ -141,7 +145,7 @@ final class Account {
             guard let self, self.workspace?.id == id else { return }
             self.clearExpired()
         }
-        let space = Workspace(id: id, api: api, me: user, config: config)
+        let space = Workspace(id: id, api: api, me: user, config: config, preferences: preferences)
         workspace = space
         restoring = false
         #if OMNICHAT_PUSH

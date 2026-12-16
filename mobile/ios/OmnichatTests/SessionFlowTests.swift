@@ -51,6 +51,16 @@ final class StubServer: URLProtocol {
     static let devices = Locked([(method: String, body: [String: Any])]())
     /// Registrations fail with 503, as when the server is busy.
     static let failDevices = Locked(false)
+    /// `GET /api/workspaces`; nil answers 404, like servers before workspaces.
+    static let workspaces = Locked<String?>(nil)
+    /// The `workspace` that `POST /api/workspaces/:id/join` returns; nil refuses with 403.
+    static let joined = Locked<String?>(nil)
+    /// Replacements for `GET /api/conversations` and `GET /api/users`, such as a server with workspaces.
+    static let conversations = Locked<String?>(nil)
+    static let users = Locked<String?>(nil)
+    /// Every request's URL, query included, and the bodies of new channels and direct messages.
+    static let urls = Locked([URL]())
+    static let bodies = Locked([(path: String, fields: [String: Any])]())
 
     static func reset() {
         huddle { $0 = .live }
@@ -64,6 +74,12 @@ final class StubServer: URLProtocol {
         deviceBodies { $0 = [] }
         devices { $0 = [] }
         failDevices { $0 = false }
+        workspaces { $0 = nil }
+        joined { $0 = nil }
+        conversations { $0 = nil }
+        users { $0 = nil }
+        urls { $0 = [] }
+        bodies { $0 = [] }
     }
 
     static func notice(_ mode: Huddle) -> String {
@@ -100,6 +116,7 @@ final class StubServer: URLProtocol {
         let cookie = request.value(forHTTPHeaderField: "Cookie")
         let invalidFields = #"{"error":"Invalid request fields"}"#
         Self.requests { $0.append("\(request.httpMethod ?? "") \(url.path)") }
+        Self.urls { $0.append(url) }
         switch (request.httpMethod, url.path) {
         case ("GET", "/api/config") where cookie == nil:
             let rings = Self.rings.current ? #","rings":true"# : ""
@@ -127,6 +144,7 @@ final class StubServer: URLProtocol {
         case ("GET", "/api/me") where cookie == Self.cookie:
             respond(200, #"{"user":\#(Self.user)}"#)
         case ("GET", "/api/conversations") where cookie == Self.cookie:
+            if let replacement = Self.conversations.current { return respond(200, replacement) }
             respond(200, #"{"conversations":[{"id":"\#(Self.room)","name":"General","description":"","memberIds":[],"kind":"channel","joined":true,"private":false,"unreadCount":2},{"id":"\#(Self.legacyRoom)","name":"","description":"","memberIds":["\#(Self.id)"],"kind":"dm","joined":true,"private":true},{"id":"\#(Self.dm)","name":"","description":"","memberIds":["\#(Self.id)","\#(Self.jamieID)"],"kind":"dm","joined":true,"private":true}]}"#)
         case ("GET", "/api/conversations/\(Self.room)/messages") where cookie == Self.cookie:
             respond(200, #"{"messages":[\#(Self.message)],"hasMore":false,"hasNewer":false}"#)
@@ -177,7 +195,33 @@ final class StubServer: URLProtocol {
             if let flat = fields as? [String: String] { Self.deviceBodies { $0.append(flat) } }
             respond(200, #"{"ok":true}"#)
         case ("GET", "/api/users") where cookie == Self.cookie:
-            respond(200, #"{"users":[\#(Self.user),\#(Self.jamie)]}"#)
+            respond(200, Self.users.current ?? #"{"users":[\#(Self.user),\#(Self.jamie)]}"#)
+        case ("GET", "/api/workspaces") where cookie == Self.cookie:
+            if let list = Self.workspaces.current { respond(200, list) }
+            else { respond(404, #"{"error":"API route not found"}"#) }
+        case ("POST", let path) where cookie == Self.cookie && path.hasPrefix("/api/workspaces/") && path.hasSuffix("/join"):
+            if let workspace = Self.joined.current { respond(200, #"{"workspace":\#(workspace)}"#) }
+            else { respond(403, #"{"error":"This workspace is invite only"}"#) }
+        case ("POST", "/api/dms") where cookie == Self.cookie:
+            Self.bodies { $0.append((url.path, Self.json(request) ?? [:])) }
+            respond(200, #"{"conversation":{"id":"\#(Self.dm)","name":"","description":"","memberIds":["\#(Self.id)","\#(Self.jamieID)"],"kind":"dm","joined":true,"private":true}}"#)
+        case ("POST", "/api/conversations") where cookie == Self.cookie:
+            let fields = Self.json(request) ?? [:]
+            Self.bodies { $0.append((url.path, fields)) }
+            if fields["name"] as? String == "taken" {
+                return respond(409, #"{"error":"A channel with this name already exists"}"#)
+            }
+            respond(201, #"{"conversation":{"id":"\#(Self.room)","name":"general","description":"","memberIds":["\#(Self.id)"],"kind":"channel","joined":true,"private":false}}"#)
+        case ("GET", let path) where cookie == Self.cookie
+            && (path == "/api/search" || path == "/api/saved" || path.hasSuffix("/pins")):
+            respond(200, #"{"messages":[],"hasMore":false}"#)
+        case ("GET", "/api/refuse") where cookie == Self.cookie:
+            // Answers with the status and `{error}` the query names, as the server refuses actions.
+            let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+            let status = query.first { $0.name == "status" }?.value.flatMap(Int.init) ?? 400
+            let reason = query.first { $0.name == "error" }?.value
+            let body = reason.flatMap { try? JSONSerialization.data(withJSONObject: ["error": $0]) }
+            respond(status, body.flatMap { String(data: $0, encoding: .utf8) } ?? "{}")
         case ("GET", "/api/saved/ids") where cookie == Self.cookie:
             respond(200, #"{"ids":[]}"#)
         case ("GET", "/api/me/notifications") where cookie == Self.cookie:
