@@ -1,0 +1,341 @@
+/* Channel browser */
+.browser-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--oc-space-12);
+}
+.browser-controls .library-search {
+  flex: 1;
+  min-width: 0;
+}
+.browser-controls .primary {
+  flex: none;
+  min-height: 44px;
+}
+.browser-archived {
+  margin: var(--oc-space-12) 0 var(--oc-space-8);
+  font-weight: 500;
+}
+.channel-list {
+  max-height: clamp(180px, 100dvh - 300px, 470px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin: 0 -4px;
+  padding: 0 4px;
+  border-top: var(--border);
+  list-style: none;
+}
+.channel-list:empty {
+  display: none;
+}
+.channel-row {
+  display: flex;
+  align-items: center;
+  gap: var(--oc-space-8);
+  border-bottom: var(--border);
+}
+.channel-open {
+  display: flex;
+  flex: 1;
+  align-items: flex-start;
+  gap: var(--oc-space-12);
+  min-width: 0;
+  padding: var(--oc-space-12) var(--oc-space-8);
+  border-radius: var(--oc-radius-control);
+  text-align: left;
+}
+.channel-open:hover {
+  background: var(--oc-soft);
+}
+.channel-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  color: var(--oc-secondary);
+}
+.channel-copy {
+  display: grid;
+  flex: 1;
+  gap: 3px;
+  min-width: 0;
+}
+.channel-title strong {
+  display: block;
+  overflow: hidden;
+  font-size: 15px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.channel-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  color: var(--oc-secondary);
+  font-size: 13px;
+}
+.channel-meta .admin-badge {
+  padding: 1px 8px;
+}
+.channel-about {
+  overflow: hidden;
+  max-width: 100%;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.browser-empty {
+  height: auto;
+  padding-block: var(--oc-space-40);
+}
+
+/* Channel settings */
+.channel-settings {
+  overflow-wrap: anywhere;
+}
+.channel-facts-line {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-top: -6px;
+  font-size: 13px;
+}
+.channel-section {
+  padding: 18px 0 16px;
+  border-bottom: var(--border);
+}
+.channel-section:first-of-type {
+  margin-top: 6px;
+}
+.channel-section h3 {
+  font: var(--oc-font-h3);
+}
+.channel-section label {
+  margin: 12px 0 0;
+}
+.channel-section textarea {
+  display: block;
+  margin-top: 7px;
+  font-weight: 430;
+  resize: vertical;
+}
+.channel-section .form-actions {
+  margin-top: 12px;
+}
+.channel-options {
+  display: grid;
+  gap: 2px;
+  margin-top: 10px;
+}
+.channel-options label {
+  margin: 0;
+  min-height: 34px;
+  font-weight: 500;
+}
+.field-problem {
+  color: var(--oc-error);
+}
+.channel-actions {
+  display: grid;
+  justify-items: start;
+  gap: 2px;
+  margin: 14px -8px 0;
+}
+.channel-actions .text-button {
+  min-height: 38px;
+  color: var(--oc-ink);
+  font-weight: 560;
+}
+.channel-actions .text-button svg {
+  color: var(--oc-secondary);
+}
+.channel-actions .text-button.danger,
+.channel-actions .text-button.danger svg {
+  color: var(--oc-error);
+}
+.channel-facts {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 8px 18px;
+  margin: 18px 0 0;
+  font-size: 14px;
+}
+.channel-facts dt {
+  color: var(--oc-secondary);
+  font-weight: 560;
+}
+.channel-facts dd {
+  margin: 0;
+  white-space: pre-wrap;
+}
+.channel-settings .admin-info {
+  margin: 12px 0 0;
+}
+.typed-confirmation h3 {
+  margin-bottom: 8px;
+  font: var(--oc-font-h3);
+}
+.primary.destructive {
+  background: var(--oc-error);
+  color: var(--oc-canvas);
+}
+.primary.destructive:not(:disabled):hover {
+  background: var(--oc-error);
+  filter: brightness(0.92);
+}
+
+/* Members */
+.members-tools {
+  display: flex;
+  align-items: center;
+  gap: var(--oc-space-12);
+  margin-bottom: var(--oc-space-12);
+}
+.members-tools .library-search {
+  flex: 1;
+  min-width: 0;
+}
+.members-tools .primary {
+  flex: none;
+  min-height: 44px;
+}
+.member-rows {
+  max-height: clamp(180px, 100dvh - 320px, 440px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.member-rows .person-row {
+  min-height: 58px;
+  gap: 10px;
+}
+.member-rows .person-info strong {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.member-badges {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px;
+}
+.add-members {
+  display: grid;
+  gap: var(--oc-space-12);
+  margin-bottom: var(--oc-space-16);
+}
+.add-members .form-actions {
+  margin-top: 0;
+}
+.members-footer {
+  display: flex;
+  justify-content: flex-start;
+  margin: var(--oc-space-12) -8px 0;
+}
+
+/* The conversation's footer when the composer isn't available */
+.channel-notice {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 20px var(--gutter);
+  border-top: var(--border);
+  color: var(--oc-secondary);
+  font-size: 14px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+.channel-notice p {
+  max-width: 60ch;
+}
+.channel-notice svg {
+  color: var(--oc-secondary);
+}
+.title-badge {
+  flex: none;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: var(--oc-soft);
+  color: var(--oc-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0;
+}
+.chat-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.chat-heading h1 {
+  min-width: 0;
+}
+.thread-composer-note {
+  margin: 0;
+  padding: 12px 4px 4px;
+  color: var(--oc-secondary);
+  font-size: 14px;
+  text-align: center;
+}
+
+/* Details panel */
+.detail-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0 8px;
+}
+.about .detail-topic {
+  color: var(--oc-ink);
+  font-weight: 520;
+}
+.about .detail-topic + p {
+  margin-top: 6px;
+}
+.about .detail-created {
+  margin-top: 8px;
+  font-size: 13px;
+}
+
+@media (max-width: 560px) {
+  .browser-controls,
+  .members-tools {
+    flex-wrap: wrap;
+  }
+  .browser-controls .primary,
+  .members-tools .primary {
+    width: 100%;
+  }
+  .channel-row {
+    flex-wrap: wrap;
+    gap: 0 4px;
+    padding-bottom: 6px;
+  }
+  .channel-open {
+    flex-basis: 100%;
+    padding-inline: 4px;
+  }
+  .channel-row > button:not(.channel-open) {
+    margin-left: 38px;
+  }
+  .member-rows .person-row {
+    grid-template-columns: 30px minmax(0, 1fr) auto;
+  }
+  .member-rows .member-badges {
+    grid-column: 2 / -1;
+    justify-content: flex-start;
+  }
+  .channel-facts {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+  }
+  .channel-facts dd {
+    margin-bottom: 8px;
+  }
+}

@@ -5,13 +5,18 @@ import {
   ChevronDown,
   Globe,
   LockKeyhole,
+  LogOut,
+  Settings2,
+  UserPlus,
   X,
 } from "lucide-react";
+import type { ChannelAbilities } from "../shared/permissions";
 import type { Conversation, Message, User } from "../shared/types";
-import { Avatar, Modal } from "./ui";
+import { Avatar } from "./ui";
 import { FileCard } from "./Attachments";
 import type { People } from "./Navigation";
 import SidePanel from "./SidePanel";
+import { longDate } from "./workspaces";
 
 type MembersProps = {
   conversation: Conversation;
@@ -19,13 +24,7 @@ type MembersProps = {
   self: User;
   online: ReadonlySet<string>;
 };
-function Members({
-  conversation,
-  people,
-  self,
-  online,
-  roles,
-}: { roles?: boolean } & MembersProps) {
+function Members({ conversation, people, self, online }: MembersProps) {
   const ids = [...conversation.memberIds].sort((a, b) =>
     a === self.id
       ? -1
@@ -51,10 +50,8 @@ function Members({
             </div>
             <span title={name}>{name}</span>
             {id === self.id && <small>(you)</small>}
-            {roles && (
-              <small className="role">
-                {person?.role || "Inactive account"}
-              </small>
+            {conversation.managerIds.includes(id) && (
+              <small className="role">Channel manager</small>
             )}
           </div>
         );
@@ -62,30 +59,30 @@ function Members({
     </div>
   );
 }
-export function MembersDialog({
-  onClose,
-  ...props
-}: MembersProps & { onClose: () => void }) {
-  return (
-    <Modal title="Conversation members" onClose={onClose}>
-      <Members {...props} roles />
-    </Modal>
-  );
-}
 export function Details({
   messages,
+  abilities: can,
   onPins,
   onMute,
+  onSettings,
+  onAddPeople,
+  onLeave,
   onClose,
   ...props
 }: MembersProps & {
   messages: Message[];
+  abilities: ChannelAbilities;
   onPins: () => void;
   onMute: () => void;
+  onSettings: () => void;
+  onAddPeople: () => void;
+  onLeave: () => void;
   onClose: () => void;
 }) {
   const { conversation: c, people } = props;
-  const title = c.kind === "dm" ? "Conversation details" : "Channel details";
+  const channel = c.kind === "channel";
+  const title = channel ? "Channel details" : "Conversation details";
+  const creator = c.createdBy ? people.get(c.createdBy)?.name : undefined;
   // Only summarize this conversation's loaded history. Never expose a previous
   // selection's files while the next page is being fetched.
   const recent = messages
@@ -120,10 +117,19 @@ export function Details({
         </div>
         <div className="about">
           <h3>About</h3>
+          {(c.archived || c.defaultChannel) && (
+            <div className="detail-badges">
+              {c.archived && <span className="title-badge">Archived</span>}
+              {c.defaultChannel && (
+                <span className="title-badge">Default channel</span>
+              )}
+            </div>
+          )}
+          {c.topic && <p className="detail-topic">{c.topic}</p>}
           {c.description && <p>{c.description}</p>}
           <div className="visibility">
             {c.private ? <LockKeyhole size={15} /> : <Globe size={15} />}
-            {c.kind === "dm"
+            {!channel
               ? c.memberIds.length === 1
                 ? "Only visible to you"
                 : "Private conversation"
@@ -131,6 +137,11 @@ export function Details({
                 ? "Private channel"
                 : "Public channel"}
           </div>
+          {creator && (
+            <p className="detail-created">
+              Created by {creator} on {longDate(c.createdAt)}
+            </p>
+          )}
           <div className="detail-controls">
             <button onClick={onPins}>
               <Pin size={16} />
@@ -139,8 +150,26 @@ export function Details({
             <button onClick={onMute} aria-pressed={c.muted}>
               {c.muted ? <Bell size={16} /> : <BellOff size={16} />}
               {c.muted ? "Unmute" : "Mute"}{" "}
-              {c.kind === "dm" ? "conversation" : "channel"}
+              {channel ? "channel" : "conversation"}
             </button>
+            {channel && (
+              <button onClick={onSettings}>
+                <Settings2 size={16} />
+                Channel settings
+              </button>
+            )}
+            {can.addMembers && (
+              <button onClick={onAddPeople}>
+                <UserPlus size={16} />
+                Add people
+              </button>
+            )}
+            {can.leave && (
+              <button onClick={onLeave}>
+                <LogOut size={16} />
+                Leave channel
+              </button>
+            )}
           </div>
         </div>
         <details open>

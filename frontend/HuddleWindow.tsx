@@ -20,6 +20,8 @@ import { conversationUrl } from "./routing";
 import { Brand, ErrorNotice } from "./ui";
 import { useActivity } from "./useActivity";
 import { usePreference } from "./usePreference";
+import { isWorkspaceAdmin } from "../shared/permissions";
+import { workspaceActor, workspaceRole } from "./workspaces";
 
 // The workspace window shows errors about saves, presence and settings.
 const ignore = () => {};
@@ -200,6 +202,12 @@ export default function HuddleWindow({
         savedIds,
         onSave: toggleSave,
         onPin: togglePin,
+        moderator: isWorkspaceAdmin(
+          workspaceActor(user, {
+            role: workspaceRole(user, conversation.workspaceId) ?? null,
+            primaryOwnerId: null,
+          }),
+        ),
       }}
       autoJoin={!!handoff}
       handoff={handoff ?? undefined}

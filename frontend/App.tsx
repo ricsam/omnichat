@@ -8,14 +8,26 @@ import {
   useCallback,
   useMemo,
 } from "react";
-import { Hash, LockKeyhole, MessageCircle, Plus, Users, X } from "lucide-react";
+import {
+  Archive,
+  Building2,
+  Hash,
+  LockKeyhole,
+  Megaphone,
+  MessageCircle,
+  Plus,
+  Users,
+  X,
+} from "lucide-react";
 import type {
   Conversation,
   Message,
   PublicConfig,
   RealtimeEvent,
   User,
+  Workspace,
 } from "../shared/types";
+import { canCreateChannel, isWorkspaceAdmin } from "../shared/permissions";
 import { api, ApiError, errorMessage, json } from "./api";
 import { Brand, ErrorNotice, useMedia } from "./ui";
 import Login from "./Login";
@@ -25,7 +37,8 @@ import { useNotificationSounds } from "./sounds";
 import { useWorkspaceRoute } from "./routing";
 import { Link, useLocation } from "react-router";
 import Navigation, { displayName, isSelfDm } from "./Navigation";
-import { Details, MembersDialog } from "./Details";
+import { Details } from "./Details";
+import MembersDialog from "./ChannelMembers";
 import ChatHeader from "./ChatHeader";
 import MessageRow from "./MessageRow";
 import CreateConversation from "./CreateConversation";
@@ -35,10 +48,20 @@ import Library from "./Library";
 import Thread from "./Thread";
 import Composer from "./Composer";
 import Admin from "./Admin";
+import ChannelBrowser from "./ChannelBrowser";
+import ChannelSettings, { confirmLeave } from "./ChannelSettings";
+import CreateWorkspace from "./CreateWorkspace";
+import WorkspaceAdmin from "./WorkspaceAdmin";
 import IncomingHuddles, { type IncomingCall } from "./IncomingHuddle";
 import { RING_MS, ringsFor } from "./huddle-state";
 import type { MessageEvent } from "./message-state";
 import { huddleWindowTarget } from "./huddle-window";
+import {
+  abilitiesFor,
+  longDate,
+  sidebarConversations,
+  workspaceActor,
+} from "./workspaces";
 const Huddle = lazy(() => import("./Huddle"));
 const HuddleWindow = lazy(() => import("./HuddleWindow"));
 
@@ -136,6 +159,9 @@ function Workspace({
   const [loaded, setLoaded] = useState(false);
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [users, setUsers] = useState<User[]>([]);
+  // The workspaces the person belongs to, and those they may join.
+  const [workspaces, setWorkspaces] = useState<Workspace[]>([]);
+  const [joinable, setJoinable] = useState<Workspace[]>([]);
   const [error, setError] = useState("");
   const people = useMemo(
     () => new Map(users.map((person) => [person.id, person])),
@@ -149,14 +175,30 @@ function Workspace({
     conversations,
     dndUntil,
   );
-  const route = useWorkspaceRoute(
-    conversations,
+  const [remembered, remember] = usePreference(user.id, "workspace", "");
+  const route = useWorkspaceRoute({
+    rooms: conversations,
+    workspaces,
     loaded,
     user,
-    config.callsEnabled,
-  );
-  const { selection, view: dialog } = route;
+    callsEnabled: config.callsEnabled,
+    remembered,
+  });
+  const { selection, view: dialog, workspace } = route;
   const selectedId = selection?.id ?? null;
+  // The next visit without a link opens the workspace used last.
+  useEffect(() => {
+    if (
+      loaded &&
+      !route.unavailable &&
+      workspace &&
+      workspace.id !== remembered
+    )
+      remember(workspace.id);
+  }, [loaded, route.unavailable, workspace?.id, remembered]);
+  const actor = workspaceActor(user, workspace);
+  const moderator = isWorkspaceAdmin(actor);
+  const can = selection && abilitiesFor(actor, selection, workspace);
   const [enterToSend, setEnterToSend] = usePreference(
     user.id,
     "enterToSend",
@@ -249,24 +291,34 @@ function Workspace({
 
   const title = selection
     ? displayName(selection, people, user.id)
-    : "Your workspace";
+    : (workspace?.name ?? config.name);
   const selfDm = selection ? isSelfDm(selection, user.id) : false;
   const joinedRef = useRef(false);
   joinedRef.current = Boolean(selection?.joined);
   const directoryGeneration = useRef(0);
+  const latestDirectory = useRef<Promise<void>>(Promise.resolve());
   const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // When the inbox and the whole directory were last fetched: live events
+  // refresh them at most every half second and every second, so a busy
+  // workspace doesn't flood the server (it limits requests per person).
+  const inboxFetched = useRef(0);
+  const directoryFetched = useRef(0);
   const refreshInbox = useCallback(() => {
     if (refreshTimer.current) return;
-    refreshTimer.current = setTimeout(() => {
-      refreshTimer.current = null;
-      const generation = directoryGeneration.current;
-      void api<{ conversations: Conversation[] }>("/conversations")
-        .then((data) => {
-          if (generation === directoryGeneration.current)
-            setConversations(data.conversations);
-        })
-        .catch(() => {});
-    }, 150);
+    refreshTimer.current = setTimeout(
+      () => {
+        refreshTimer.current = null;
+        inboxFetched.current = Date.now();
+        const generation = directoryGeneration.current;
+        void api<{ conversations: Conversation[] }>("/conversations")
+          .then((data) => {
+            if (generation === directoryGeneration.current)
+              setConversations(data.conversations);
+          })
+          .catch(() => {});
+      },
+      Math.max(150, inboxFetched.current + 500 - Date.now()),
+    );
   }, []);
   const timeline = useTimeline(
     selection,
@@ -299,23 +351,55 @@ function Workspace({
     () => new Map(members.map((person) => [person.id, person])),
     [members],
   );
-  const loadConversations = useCallback(async () => {
+  // Conversations, people and workspaces change together. A load that a
+  // newer one overtakes settles when that one does, so whoever awaits a
+  // reload sees the directory it asked for.
+  const directoryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const loadDirectory = useCallback(() => {
+    // It covers whatever changes and messages were announced until now.
+    for (const timer of [directoryTimer, refreshTimer]) {
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = null;
+    }
+    directoryFetched.current = inboxFetched.current = Date.now();
     const generation = ++directoryGeneration.current;
-    const [a, b] = await Promise.all([
-      api<{ conversations: Conversation[] }>("/conversations"),
-      api<{ users: User[] }>("/users"),
-    ]);
-    if (generation !== directoryGeneration.current) return;
-    setConversations(a.conversations);
-    setUsers(b.users);
-    setLoaded(true);
+    const request = (async () => {
+      const [a, b, c] = await Promise.all([
+        api<{ conversations: Conversation[] }>("/conversations"),
+        api<{ users: User[] }>("/users"),
+        api<{ workspaces: Workspace[]; joinable: Workspace[] }>("/workspaces"),
+      ]);
+      if (generation !== directoryGeneration.current)
+        return latestDirectory.current;
+      setConversations(a.conversations);
+      setUsers(b.users);
+      setWorkspaces(c.workspaces);
+      setJoinable(c.joinable);
+      setLoaded(true);
+    })();
+    latestDirectory.current = request;
+    return request;
   }, []);
+  // Changes come in bursts, such as several people joining, and often right
+  // after a change of this person's own, which reloads anyway: one reload
+  // answers them all.
+  const changedDirectory = useCallback(() => {
+    if (directoryTimer.current) return;
+    directoryTimer.current = setTimeout(
+      () => {
+        directoryTimer.current = null;
+        void loadDirectory().catch(() => {});
+      },
+      Math.max(150, directoryFetched.current + 1000 - Date.now()),
+    );
+  }, [loadDirectory]);
   useEffect(() => {
-    void loadConversations().catch((e) => setError(errorMessage(e)));
+    void loadDirectory().catch((e) => setError(errorMessage(e)));
     return () => {
-      if (refreshTimer.current) clearTimeout(refreshTimer.current);
+      for (const timer of [directoryTimer, refreshTimer])
+        if (timer.current) clearTimeout(timer.current);
     };
-  }, [loadConversations]);
+  }, [loadDirectory]);
   useEffect(() => {
     setMobileOpen(false);
     setError("");
@@ -328,12 +412,11 @@ function Workspace({
       handleActivity(data);
       if (data.type === "ready") {
         setConnected(true);
-        void loadConversations().catch(() => {});
+        void loadDirectory().catch(() => {});
         const id = selectedRef.current;
         if (reconnect && id && joinedRef.current) void load(id);
         reconnect = true;
-      } else if (data.type === "conversations.changed")
-        void loadConversations().catch(() => {});
+      } else if (data.type === "conversations.changed") changedDirectory();
       else if (data.type === "inbox.changed") refreshInbox();
       else if ("message" in data || "messageId" in data) {
         soundFor(data);
@@ -349,7 +432,8 @@ function Workspace({
     };
     return () => events.close();
   }, [
-    loadConversations,
+    loadDirectory,
+    changedDirectory,
     load,
     onLogout,
     receive,
@@ -367,6 +451,48 @@ function Workspace({
     const room = conversations.find((c) => c.id === id);
     if (room && (selectedId !== id || dialog !== "room")) route.select(room);
     setMobileOpen(false);
+  }
+  // A conversation that was deleted, or a private one the person left, has
+  // nothing left to show: go to the workspace's next one at once instead of
+  // waiting for the directory to catch up.
+  function gone(id: string) {
+    setConversations((list) => list.filter((c) => c.id !== id));
+    route.leave();
+    void loadDirectory().catch(() => {});
+  }
+  async function joinWorkspace(id: string) {
+    await api(`/workspaces/${id}/join`, json("POST"));
+    await loadDirectory();
+  }
+  async function openJoined(id: string) {
+    try {
+      await joinWorkspace(id);
+      setMobileOpen(false);
+      route.openWorkspace(id);
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }
+  async function leaveWorkspace(id: string) {
+    try {
+      await api(`/workspaces/${id}/leave`, json("POST"));
+      await loadDirectory();
+      setMobileOpen(false);
+      route.goHome();
+    } catch (e) {
+      setError(errorMessage(e));
+    }
+  }
+  async function createdWorkspace(created: Workspace) {
+    await loadDirectory();
+    setMobileOpen(false);
+    route.openWorkspace(created.id);
+  }
+  function leaveChannel(c: Conversation) {
+    if (!confirmLeave(c)) return;
+    void api(`/conversations/${c.id}/leave`, json("POST"))
+      .then(() => (c.private ? gone(c.id) : loadDirectory()))
+      .catch(failed);
   }
   function openHuddle() {
     // A huddle in its own window: bring that window forward.
@@ -446,6 +572,10 @@ function Workspace({
     !threadOpen &&
     (dialog === "details" ||
       (wide && selection.kind === "channel" && !route.detailsHidden));
+  const rooms = workspace
+    ? conversations.filter((c) => c.workspaceId === workspace.id)
+    : [];
+  const creates = !!workspace && canCreateChannel(actor, workspace);
   return (
     <div className="workspace">
       <Navigation
@@ -453,20 +583,33 @@ function Workspace({
         open={mobile ? mobileOpen : sidebar}
         onOpen={openNav}
         onClose={() => (mobile ? setMobileOpen(false) : setSidebar(false))}
-        workspace={config.name}
+        workspace={workspace}
+        workspaces={workspaces}
+        joinable={joinable}
         user={user}
         connected={connected}
         online={online}
         typing={activity.typing}
         paused={!!dndUntil}
         people={people}
-        conversations={conversations}
+        conversations={
+          workspace
+            ? sidebarConversations(conversations, workspace.id, selectedId)
+            : []
+        }
+        allConversations={conversations}
         selectedId={selectedId}
         onSelect={select}
         onDialog={(action) => {
           setMobileOpen(false);
           route.open(action);
         }}
+        onWorkspace={(id) => {
+          setMobileOpen(false);
+          route.openWorkspace(id);
+        }}
+        onJoinWorkspace={openJoined}
+        onLeaveWorkspace={leaveWorkspace}
       />
       <main className="chat-main">
         <ChatHeader
@@ -513,20 +656,75 @@ function Workspace({
                   Back to workspace
                 </Link>
               </div>
+            ) : !workspace ? (
+              <div className="workspace-empty">
+                <span className="welcome-icon">
+                  <Building2 size={32} />
+                </span>
+                <h2>You're not in a workspace yet</h2>
+                <p>
+                  {joinable.length
+                    ? "Join a workspace to start talking with your team."
+                    : user.role === "admin"
+                      ? "Create a workspace for your team."
+                      : "Ask an owner or admin of a workspace to add you."}
+                </p>
+                {joinable.length > 0 && (
+                  <ul className="join-list" aria-label="Workspaces to join">
+                    {joinable.map((other) => (
+                      <li key={other.id}>
+                        <span>
+                          <strong>{other.name}</strong>
+                          {other.description && (
+                            <small>{other.description}</small>
+                          )}
+                        </span>
+                        <button
+                          className="secondary small"
+                          onClick={() => void openJoined(other.id)}
+                        >
+                          Join {other.name}
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                {user.role === "admin" && (
+                  <button
+                    className="primary"
+                    onClick={() => route.open("newWorkspace")}
+                  >
+                    <Plus size={16} />
+                    Create a workspace
+                  </button>
+                )}
+              </div>
             ) : !selection ? (
               <div className="workspace-empty">
                 <span className="welcome-icon">
                   <MessageCircle size={34} />
                 </span>
-                <h2>Welcome to {config.name}</h2>
-                <p>Create a channel for your team or start a direct message.</p>
+                <h2>Welcome to {workspace.name}</h2>
+                <p>
+                  {creates
+                    ? "Create a channel for your team or start a direct message."
+                    : "Find a channel to join or start a direct message."}
+                </p>
                 <div className="button-row">
+                  {creates && (
+                    <button
+                      className="primary"
+                      onClick={() => route.open("channel")}
+                    >
+                      <Plus size={16} />
+                      Create a channel
+                    </button>
+                  )}
                   <button
-                    className="primary"
-                    onClick={() => route.open("channel")}
+                    className="secondary"
+                    onClick={() => route.open("browse")}
                   >
-                    <Plus size={16} />
-                    Create a channel
+                    Browse channels
                   </button>
                   <button
                     className="secondary"
@@ -604,7 +802,7 @@ function Workspace({
                             : "Private conversation"
                           : selection.private
                             ? "Private channel · invitees only"
-                            : "Open to everyone in the workspace"}
+                            : `Open to everyone in ${workspace.name}`}
                       </span>
                     </div>
                   )}
@@ -650,6 +848,8 @@ function Workspace({
                         openHuddle={
                           config.callsEnabled ? openHuddle : undefined
                         }
+                        readOnly={selection.archived}
+                        moderator={moderator}
                         onReacted={(reactions) => {
                           // An SSE echo or a newer reaction can beat this response.
                           setMessages((list) =>
@@ -700,7 +900,39 @@ function Workspace({
                     </div>
                   )}
                 </div>
-                {selection.joined ? (
+                {selection.archived ? (
+                  <div className="channel-notice">
+                    <Archive size={20} aria-hidden="true" />
+                    <p>
+                      {selection.archivedAt
+                        ? `This channel was archived on ${longDate(selection.archivedAt)}. Its history is read-only.`
+                        : "This channel was archived. Its history is read-only."}
+                    </p>
+                    {can?.unarchive && (
+                      <button
+                        className="primary small"
+                        onClick={() =>
+                          void api(
+                            `/conversations/${selection.id}/unarchive`,
+                            json("POST"),
+                          )
+                            .then(loadDirectory)
+                            .catch(failed)
+                        }
+                      >
+                        Unarchive channel
+                      </button>
+                    )}
+                  </div>
+                ) : selection.joined && can && !can.post && can.reply ? (
+                  <div className="channel-notice">
+                    <Megaphone size={20} aria-hidden="true" />
+                    <p>
+                      Only channel managers, owners and admins can post in #
+                      {title}. You can still reply in threads.
+                    </p>
+                  </div>
+                ) : selection.joined ? (
                   <div className="composer-wrap">
                     <div className="typing-indicator" role="status">
                       {typing}
@@ -746,19 +978,21 @@ function Workspace({
                       Join this channel to read messages, share files, and join
                       huddles.
                     </p>
-                    <button
-                      className="primary"
-                      onClick={() =>
-                        void api(
-                          `/conversations/${selection.id}/join`,
-                          json("POST"),
-                        )
-                          .then(loadConversations)
-                          .catch((e) => setError(errorMessage(e)))
-                      }
-                    >
-                      Join channel
-                    </button>
+                    {can?.join && (
+                      <button
+                        className="primary"
+                        onClick={() =>
+                          void api(
+                            `/conversations/${selection.id}/join`,
+                            json("POST"),
+                          )
+                            .then(loadDirectory)
+                            .catch((e) => setError(errorMessage(e)))
+                        }
+                      >
+                        Join channel
+                      </button>
+                    )}
                   </div>
                 )}
               </>
@@ -784,9 +1018,13 @@ function Workspace({
           onSave={activity.toggleSave}
           onPin={togglePin}
           onTyping={onTyping}
+          readOnly={selection.archived}
+          moderator={moderator}
+          canAlsoSend={!!can?.post}
         />
       ) : (
         selection &&
+        can &&
         panelOpen && (
           <Details
             key={selection.id}
@@ -795,6 +1033,7 @@ function Workspace({
             self={user}
             messages={visibleMessages}
             online={online}
+            abilities={can}
             // On a phone the details are a sheet the pins replace.
             onPins={() => route.open("pins", dialog === "details" && mobile)}
             onMute={() =>
@@ -802,9 +1041,14 @@ function Workspace({
                 `/conversations/${selection.id}/mute`,
                 json("PUT", { muted: !selection.muted }),
               )
-                .then(loadConversations)
+                .then(loadDirectory)
                 .catch(failed)
             }
+            onSettings={() => route.open("settings")}
+            onAddPeople={() =>
+              route.open("members", false, { addPeople: true })
+            }
+            onLeave={() => leaveChannel(selection)}
             onClose={() => route.setDetails(false)}
           />
         )
@@ -812,7 +1056,8 @@ function Workspace({
       {(dialog === "pins" || dialog === "search" || dialog === "saved") && (
         <Library
           mode={dialog}
-          conversations={conversations}
+          workspaceId={workspace?.id}
+          conversations={rooms}
           conversationId={selection?.id}
           people={people}
           user={user}
@@ -820,32 +1065,103 @@ function Workspace({
           onJump={route.openMessage}
         />
       )}
-      {(dialog === "channel" || dialog === "dm") && (
+      {(dialog === "channel" || dialog === "dm") && workspace && (
         <CreateConversation
           kind={dialog}
           users={users}
-          self={user.id}
+          user={user}
+          workspace={workspace}
           onClose={() => route.close()}
           onCreated={async (c) => {
-            await loadConversations();
+            await loadDirectory();
             route.select(c, true);
             setMobileOpen(false);
           }}
         />
       )}
-      {(dialog === "admin" || dialog === "authentication") && (
-        <Admin
-          tab={dialog === "admin" ? "users" : "oidc"}
-          setTab={(tab) =>
-            route.open(tab === "users" ? "admin" : "authentication", true)
-          }
-          workspaceName={config.name}
-          currentUserId={user.id}
+      {dialog === "browse" && workspace && (
+        <ChannelBrowser
+          workspace={workspace}
+          conversations={conversations}
+          user={user}
           onClose={() => route.close()}
-          onChanged={() => {
-            void loadConversations();
-            void onConfigChanged();
+          onOpen={(c) => route.select(c)}
+          onCreate={() => route.open("channel")}
+          onChanged={loadDirectory}
+        />
+      )}
+      {dialog === "settings" && selection && (
+        <ChannelSettings
+          conversation={selection}
+          workspace={workspace}
+          user={user}
+          people={people}
+          onClose={() => route.close()}
+          onChanged={loadDirectory}
+          onGone={() => gone(selection.id)}
+        />
+      )}
+      {(dialog === "adminMembers" ||
+        dialog === "adminChannels" ||
+        dialog === "adminSettings") &&
+        workspace && (
+          <WorkspaceAdmin
+            workspace={workspace}
+            tab={
+              dialog === "adminMembers"
+                ? "members"
+                : dialog === "adminChannels"
+                  ? "channels"
+                  : "settings"
+            }
+            setTab={(tab) =>
+              route.open(
+                tab === "members"
+                  ? "adminMembers"
+                  : tab === "channels"
+                    ? "adminChannels"
+                    : "adminSettings",
+                true,
+              )
+            }
+            user={user}
+            conversations={conversations}
+            onClose={() => route.close()}
+            onChanged={loadDirectory}
+            onOpenChannel={(c) => route.select(c)}
+            onChannelGone={(id) => {
+              setConversations((list) => list.filter((c) => c.id !== id));
+              void loadDirectory().catch(() => {});
+            }}
+            onDeleted={async () => {
+              await loadDirectory();
+              route.goHome();
+            }}
+          />
+        )}
+      {(dialog === "people" ||
+        dialog === "workspaces" ||
+        dialog === "authentication") && (
+        <Admin
+          tab={dialog}
+          setTab={(tab) => route.open(tab, true)}
+          serverName={config.name}
+          currentUserId={user.id}
+          workspaces={workspaces}
+          joinable={joinable}
+          onClose={() => route.close()}
+          onChanged={async () => {
+            await Promise.all([loadDirectory(), onConfigChanged()]);
           }}
+          onOpenWorkspace={(id) => route.openWorkspace(id)}
+          onJoinWorkspace={joinWorkspace}
+          onCreatedWorkspace={createdWorkspace}
+        />
+      )}
+      {dialog === "newWorkspace" && (
+        <CreateWorkspace
+          onClose={() => route.close()}
+          onCreated={createdWorkspace}
         />
       )}
       {(dialog === "account" || dialog === "keyboard") && (
@@ -873,8 +1189,13 @@ function Workspace({
           online={online}
           conversation={selection}
           people={people}
+          users={users}
           self={user}
+          workspace={workspace}
+          addPeople={route.addPeople}
           onClose={() => route.close()}
+          onChanged={loadDirectory}
+          onGone={() => gone(selection.id)}
         />
       )}
       {dialog === "huddle" && selection && (
@@ -897,6 +1218,7 @@ function Workspace({
                 onSave: activity.toggleSave,
                 onPin: togglePin,
                 onTyping,
+                moderator,
               }}
               autoJoin={
                 answered?.id === selection.id &&

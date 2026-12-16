@@ -8,7 +8,7 @@ import Navigation, {
   isSelfDm,
 } from "../../frontend/Navigation";
 import CreateConversation from "../../frontend/CreateConversation";
-import type { Conversation, User } from "../../shared/types";
+import type { Conversation, User, Workspace } from "../../shared/types";
 
 const createdAt = new Date(0).toISOString();
 const alex: User = {
@@ -19,6 +19,7 @@ const alex: User = {
   portrait: null,
   disabled: false,
   createdAt,
+  workspaces: { workspace: "owner" },
 };
 const jamie: User = {
   id: "jamie",
@@ -28,6 +29,7 @@ const jamie: User = {
   portrait: 2,
   disabled: false,
   createdAt,
+  workspaces: { workspace: "member" },
 };
 const conversation = (overrides: Partial<Conversation> = {}): Conversation => ({
   id: "11111111-1111-4111-8111-111111111111",
@@ -40,9 +42,30 @@ const conversation = (overrides: Partial<Conversation> = {}): Conversation => ({
   unreadCount: 0,
   mentionCount: 0,
   muted: false,
+  workspaceId: "workspace",
+  topic: "",
+  managerIds: [],
+  archived: false,
+  archivedAt: null,
+  defaultChannel: false,
+  posting: "everyone",
+  createdBy: null,
   createdAt,
   ...overrides,
 });
+const workspace: Workspace = {
+  id: "workspace",
+  name: "Omnichat",
+  description: "",
+  primaryOwnerId: "alex",
+  joinMode: "invite",
+  channelCreation: "members",
+  channelArchiving: "members",
+  defaultForNewAccounts: true,
+  memberCount: 2,
+  role: "owner",
+  createdAt,
+};
 
 test("self-DMs format their name, avatar initials, portrait and presence for the current user", () => {
   const selfDm = conversation();
@@ -89,7 +112,9 @@ test("self-DMs format their name, avatar initials, portrait and presence for the
         open: true,
         onOpen: () => {},
         onClose: () => {},
-        workspace: "Omnichat",
+        workspace,
+        workspaces: [workspace],
+        joinable: [],
         user: alex,
         connected: true,
         online: new Set([alex.id]),
@@ -97,9 +122,13 @@ test("self-DMs format their name, avatar initials, portrait and presence for the
         paused: false,
         people,
         conversations: [selfDm],
+        allConversations: [selfDm],
         selectedId: selfDm.id,
         onSelect: () => {},
         onDialog: () => {},
+        onWorkspace: () => {},
+        onJoinWorkspace: async () => {},
+        onLeaveWorkspace: async () => {},
       }),
     ),
   );
@@ -112,7 +141,8 @@ test("DM creation picker lists yourself first while private channel picker exclu
     createElement(CreateConversation, {
       kind: "dm",
       users: [jamie, alex],
-      self: alex.id,
+      user: alex,
+      workspace,
       onClose: () => {},
       onCreated: async () => {},
     }),
@@ -126,7 +156,8 @@ test("DM creation picker lists yourself first while private channel picker exclu
     createElement(CreateConversation, {
       kind: "channel",
       users: [jamie, alex],
-      self: alex.id,
+      user: alex,
+      workspace,
       onClose: () => {},
       onCreated: async () => {},
     }),

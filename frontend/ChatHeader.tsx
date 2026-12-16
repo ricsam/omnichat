@@ -46,11 +46,15 @@ export default function ChatHeader({
 }) {
   const dm = c?.kind === "dm";
   const count = c?.memberIds.length ?? 0;
-  const reason = !c?.joined
-    ? "Join this channel to use huddles"
-    : !callsEnabled
-      ? "An administrator must configure LiveKit to enable huddles"
-      : "";
+  // A channel's topic is what's happening now; its purpose stands in.
+  const topic = c && !dm ? c.topic || c.description : "";
+  const reason = c?.archived
+    ? "This channel is archived"
+    : !c?.joined
+      ? "Join this channel to use huddles"
+      : !callsEnabled
+        ? "An administrator must configure LiveKit to enable huddles"
+        : "";
   const join = liveHuddle && !reason && !huddleWindow;
   return (
     <header className="chat-header">
@@ -73,12 +77,15 @@ export default function ChatHeader({
           />
         ) : null}
         <div className="chat-name">
-          <h1 title={title}>
-            {c &&
-              !dm &&
-              (c.private ? <LockKeyhole size={21} /> : <Hash size={24} />)}
-            <span>{title}</span>
-          </h1>
+          <div className="chat-heading">
+            <h1 title={title}>
+              {c &&
+                !dm &&
+                (c.private ? <LockKeyhole size={21} /> : <Hash size={24} />)}
+              <span>{title}</span>
+            </h1>
+            {c?.archived && <span className="title-badge">Archived</span>}
+          </div>
           {dm && (
             <p>
               <LockKeyhole size={12} />
@@ -90,9 +97,9 @@ export default function ChatHeader({
             </p>
           )}
         </div>
-        {!dm && c?.description && (
-          <p className="topic" title={c.description}>
-            {c.description}
+        {topic && (
+          <p className="topic" title={topic}>
+            {topic}
           </p>
         )}
       </div>

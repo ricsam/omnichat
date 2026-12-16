@@ -213,7 +213,7 @@ export default function Settings({
           })}
         </div>
         <p className="muted" role="status">
-          {busy ? "Saving picture…" : "Visible to everyone in your workspace."}
+          {busy ? "Saving picture…" : "Visible to people in your workspaces."}
         </p>
       </fieldset>
       <ErrorNotice message={error} />
