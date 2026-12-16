@@ -49,6 +49,7 @@ private class Mutation(data: JsonObject?) : RequestBody() {
 @Serializable private class Directory(val users: List<Person>)
 @Serializable private class Inbox(val conversations: List<Conversation>)
 @Serializable private class RoomResponse(val conversation: Conversation)
+@Serializable private class Joined(val workspace: Workspace)
 @Serializable private class Post(val message: Message)
 @Serializable private class Announced(val message: Message? = null)
 
@@ -176,16 +177,37 @@ class Api(
 
     suspend fun conversations() = decode<Inbox>(request("conversations")).conversations.distinctBy { id(it.id) }
 
+    // My workspaces and those I may join, or null for a server before workspaces, which has no
+    // such route (0.5.0 and earlier answer 404).
+    suspend fun workspaces(): WorkspaceList? {
+        val list = try {
+            decode<WorkspaceList>(request("workspaces"))
+        } catch (e: HttpFailure) {
+            if (e.status == 404) return null else throw e
+        }
+        val mine = list.workspaces.distinctBy { id(it.id) }
+        return WorkspaceList(mine, list.joinable.distinctBy { id(it.id) }.filter { open -> mine.none { it.id == open.id } })
+    }
+
+    suspend fun joinWorkspace(workspace: String) =
+        decode<Joined>(request("workspaces/${id(workspace)}/join", "POST")).workspace.also { require(it.id == workspace) }
+
     suspend fun join(room: String) = decode<RoomResponse>(request("conversations/${id(room)}/join", "POST"))
         .conversation.also { require(it.joined && it.id == room) }
 
-    suspend fun createChannel(name: String) = decode<RoomResponse>(request("conversations", "POST", buildJsonObject {
+    // A public channel, in `workspace` on servers with workspaces. Older servers refuse unknown
+    // fields, so the field is sent only with a workspace.
+    suspend fun createChannel(name: String, workspace: String? = null) = decode<RoomResponse>(request("conversations", "POST", buildJsonObject {
         put("name", name.trim())
-    })).conversation.also { require(it.joined && !it.direct && validId(it.id)) }
+        workspace?.let { put("workspaceId", id(it)) }
+    })).conversation.also { require(it.joined && !it.direct && validId(it.id) && (workspace == null || it.workspaceId == workspace)) }
 
-    suspend fun dm(user: String) = decode<RoomResponse>(request("dms", "POST", buildJsonObject {
+    suspend fun dm(user: String, workspace: String? = null) = decode<RoomResponse>(request("dms", "POST", buildJsonObject {
         putJsonArray("userIds") { add(id(user)) }
-    })).conversation.also { require(it.joined && it.direct && user in it.memberIds && validId(it.id)) }
+        workspace?.let { put("workspaceId", id(it)) }
+    })).conversation.also {
+        require(it.joined && it.direct && user in it.memberIds && validId(it.id) && (workspace == null || it.workspaceId == workspace))
+    }
 
     suspend fun history(room: String, before: String? = null): Page {
         val page = decode<Page>(request(

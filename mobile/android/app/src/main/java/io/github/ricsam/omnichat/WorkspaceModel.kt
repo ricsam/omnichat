@@ -64,8 +64,14 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
         private set
     var people by mutableStateOf<Map<String, Person>>(emptyMap())
         private set
+    // Every conversation of every workspace I belong to; the inbox shows those of one workspace.
     var rooms by mutableStateOf<List<Conversation>?>(null)
         private set
+    // Which workspace shows, for this sign-in; remembered per account.
+    private val memory: WorkspaceMemory = PreferenceMemory(application)
+    private var selection by mutableStateOf<WorkspaceSelection?>(null)
+    // The server's workspaces and the one shown, or null for servers before workspaces.
+    val workspaces get() = selection?.state
     var panel by mutableStateOf(Panel.INBOX)
         private set
     var room by mutableStateOf<Conversation?>(null)
@@ -109,7 +115,8 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
     init { restore() }
 
     private fun errorText(error: Exception): String = when (error) {
-        is HttpFailure -> when (error.status) {
+        // In the app the server says itself why it refuses, such as "This channel is archived".
+        is HttpFailure -> serverReason(error)?.takeIf { api?.session != null } ?: when (error.status) {
             in 300..399 -> "Redirect refused. Use your server’s exact HTTPS address."
             401 -> "Check your email and password."
             403 -> "Access denied. Check the server’s public address."
@@ -151,6 +158,7 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
         ringsEnabled = client.session?.pushRings == true
         launchRefresh = true
         threadOnlyReplies = true
+        selection = client.session?.let { WorkspaceSelection(memory, it.server, it.userId) }
         me = user
         loading = false
     }
@@ -256,6 +264,7 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
         panel = Panel.INBOX
         room = null
         rooms = null
+        selection = null
         people = emptyMap()
         history = Page(emptyList(), false)
         unreadMarker = null
@@ -377,6 +386,8 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
         val page = client.history(selected.id)
         closeThread()
         room?.let { drafts[it.id] = draft }
+        // A conversation in another workspace, such as one a notification named, switches there.
+        selection?.open(selected)
         room = selected
         rooms = rooms.orEmpty().filterNot { it.id == selected.id } + selected
         history = page
@@ -388,8 +399,41 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun select(target: Conversation) = action { open(target) }
-    fun direct(person: Person) = action { open(client.dm(person.id)) }
-    fun createChannel(name: String) = action { open(client.createChannel(name)) }
+    // New direct messages and channels go to the workspace shown (servers with workspaces).
+    fun direct(person: Person) = action { open(client.dm(person.id, workspaces?.current?.id)) }
+    fun createChannel(name: String) = action { open(client.createChannel(name, workspaces?.current?.id)) }
+
+    // Show another of my workspaces in the inbox.
+    fun showWorkspace(workspace: Workspace) {
+        if (!busy) selection?.show(workspace.id)
+    }
+
+    // Join a workspace I may join (an open one, or any for server administrators), then show it.
+    fun joinWorkspace(workspace: Workspace) = action {
+        val joined = client.joinWorkspace(workspace.id)
+        loadDirectory(client)
+        selection?.show(joined.id)
+    }
+
+    // My role in a conversation's workspace: owner, admin, member or guest.
+    fun roleIn(target: Conversation): String? {
+        val id = target.workspaceId ?: return null
+        return workspaces?.role(id) ?: me?.let { people[it.id]?.workspaces?.get(id) }
+    }
+
+    // The directory as each poll loads it: conversations, people and workspaces.
+    private suspend fun loadDirectory(active: Api): List<Conversation> = coroutineScope {
+        val inbox = async { active.conversations() }
+        val directory = async { active.people() }
+        val teams = async { active.workspaces() }
+        val list = inbox.await()
+        val users = directory.await()
+        val known = teams.await()
+        rooms = list
+        people = users
+        selection?.update(known)
+        list
+    }
 
     fun older() = action {
         val before = history.messages.firstOrNull()?.id ?: return@action
@@ -501,7 +545,9 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
         val open = checkNotNull(thread)
         val log = checkNotNull(open.log)
         if (threadDraft.isBlank()) return@action
-        val only = keepsInThread(threadOnlyReplies, alsoSend)
+        // Where only managers post to the conversation, other people's replies stay in the thread.
+        val also = alsoSend && room?.let { canPost(it, roleIn(it), checkNotNull(me)) } != false
+        val only = keepsInThread(threadOnlyReplies, also)
         val message = try {
             client.send(open.roomId, threadDraft, open.rootId, only)
         } catch (e: HttpFailure) {
@@ -590,7 +636,8 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
             val to = tap.destination
             action {
                 active.me()
-                val target = active.conversations().find { it.id == to.conversationId && it.joined } ?: return@action
+                // The conversation may be in another workspace, or archived: it opens all the same.
+                val target = loadDirectory(active).find { it.id == to.conversationId && it.joined } ?: return@action
                 open(target, to.messageId.takeIf { to.threadRootId == null })
                 // The thread opens on top: Back returns to the conversation.
                 to.threadRootId?.let { showThread(target, it, to.messageId, seek = true) }
@@ -606,15 +653,18 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
             coroutineScope {
                 val inbox = async { active.conversations() }
                 val directory = async { active.people() }
+                val teams = async { active.workspaces() }
                 val page = selected?.let { async { active.history(it.id) } }
                 val replies = open?.let { async { refreshThread(active, it) } }
                 val list = inbox.await()
                 val users = directory.await()
+                val known = teams.await()
                 val latest = page?.await()
                 val fresh = replies?.await()
                 if (current != revision) return@coroutineScope
                 rooms = list
                 people = users
+                selection?.update(known)
                 if (selected != null && latest != null) {
                     val entry = list.find { it.id == selected.id && it.joined }
                     if (entry == null) exitRoom() else {
@@ -670,7 +720,8 @@ class WorkspaceModel(application: Application) : AndroidViewModel(application) {
     fun startHuddle(target: Conversation) {
         val user = me ?: return
         val active = api ?: return
-        if (config?.callsEnabled != true || !target.joined) return
+        // Archived channels start or join no huddles.
+        if (config?.callsEnabled != true || !target.joined || target.archived) return
         app.calls.join(active, user.id, target, target.id, people)
         callOpen = app.calls.call != null
     }
