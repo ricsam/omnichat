@@ -40,14 +40,20 @@ test("real browser collaboration, Markdown, files, administration and mobile", a
   ).toBeVisible();
   await page.screenshot({ path: info.outputPath("login.png"), fullPage: true });
   await login(page);
-  await page.getByRole("button", { name: "Workspace administration" }).click();
+  // Server administrators add accounts in Server administration, from the
+  // workspace menu. New accounts join the workspace new accounts join.
+  await page.getByRole("button", { name: "Workspace menu" }).click();
+  await page.getByRole("button", { name: "Server administration" }).click();
   await expect(page).toHaveURL(/\/admin\/people$/);
-  await page.getByRole("button", { name: "Add person" }).click();
+  await page.getByRole("button", { name: "Add account" }).click();
   await page.getByLabel("Full name").fill("Jamie Chen");
   await page.getByLabel("Email", { exact: true }).fill(member.email);
   await page.getByLabel("Password", { exact: true }).fill(member.password);
-  await page.getByRole("button", { name: "Save person" }).click();
-  await expect(page.getByText("User saved.")).toBeVisible();
+  await page.getByRole("button", { name: "Save account" }).click();
+  await expect(page.getByText("Account saved.")).toBeVisible();
+  await expect(
+    page.locator(".person-row").filter({ hasText: "Jamie Chen" }),
+  ).toContainText("The Common Room (Member)");
   await page.getByRole("button", { name: "Close dialog" }).click();
   await page
     .getByRole("button", { name: "Create channel", exact: true })
@@ -88,9 +94,21 @@ test("real browser collaboration, Markdown, files, administration and mobile", a
   const memberContext = await browser.newContext();
   const other = await memberContext.newPage();
   await login(other, member);
+  // Members open the same workspace menu, without administration.
+  await other.getByRole("button", { name: "Workspace menu" }).click();
+  const menu = other.getByRole("group", { name: "Workspace menu" });
   await expect(
-    other.getByRole("button", { name: "Workspace administration" }),
+    menu.getByRole("button", { name: "Browse channels" }),
+  ).toBeVisible();
+  await expect(menu).toContainText("Your role: Member");
+  await expect(
+    menu.getByRole("button", { name: "Workspace administration" }),
   ).toHaveCount(0);
+  await expect(
+    menu.getByRole("button", { name: "Server administration" }),
+  ).toHaveCount(0);
+  await other.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
   await other
     .getByRole("button", { name: "Join channel", exact: true })
     .click();
@@ -255,10 +273,11 @@ test("real browser collaboration, Markdown, files, administration and mobile", a
   ).toBeVisible();
   await expect(other.getByRole("link", { name: /launch.png/ })).toHaveCount(0);
   // User suspension closes the member's event stream and revokes their session.
-  await page.getByRole("button", { name: "Workspace administration" }).click();
+  await page.getByRole("button", { name: "Workspace menu" }).click();
+  await page.getByRole("button", { name: "Server administration" }).click();
   const person = page.locator(".person-row").filter({ hasText: "Jamie Chen" });
   const options = person.getByRole("button", {
-    name: "Member options for Jamie Chen",
+    name: "Account options for Jamie Chen",
   });
   await options.click();
   page.once("dialog", (dialog) => {
@@ -669,7 +688,9 @@ test("emoji at the caret, live reactions, quotes, and incoming-only chimes", asy
   expect(created.status()).toBe(201);
   const other = await browser.newPage();
   await login(other, guest);
-  await other.getByRole("link", { name: "launch Join", exact: true }).click();
+  // Channels people haven't joined are in the channel browser.
+  await other.getByRole("button", { name: "Browse channels" }).click();
+  await other.getByRole("button", { name: "#launch", exact: true }).click();
   await other
     .getByRole("button", { name: "Join channel", exact: true })
     .click();
@@ -881,8 +902,9 @@ test("workspace activity, drafts, threads, private saves and shared pins", async
   const other = await browser.newPage();
   other.on("pageerror", (e) => errors.push(e.message));
   await login(other, guest);
+  await other.getByRole("button", { name: "Browse channels" }).click();
   await other
-    .getByRole("link", { name: "team-notes Join", exact: true })
+    .getByRole("button", { name: "#team-notes", exact: true })
     .click();
   await other
     .getByRole("button", { name: "Join channel", exact: true })
