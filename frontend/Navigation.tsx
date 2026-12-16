@@ -14,10 +14,15 @@ import {
   Search,
   Settings,
   X,
+  Archive,
+  LayoutList,
 } from "lucide-react";
-import type { Conversation, User } from "../shared/types";
+import { canCreateChannel } from "../shared/permissions";
+import type { Conversation, User, Workspace } from "../shared/types";
 import { Avatar, Brand, Dialog } from "./ui";
 import { readDraft, DRAFT_EVENT } from "./composer-draft";
+import WorkspaceMenu, { type WorkspaceMenuAction } from "./WorkspaceMenu";
+import { workspaceActor } from "./workspaces";
 
 export type People = ReadonlyMap<string, User>;
 export const recipients = (c: Conversation, self: string) =>
@@ -52,37 +57,57 @@ export function DirectAvatar({
 }
 
 export type NavDialog =
-  "admin" | "account" | "channel" | "dm" | "search" | "saved";
+  | WorkspaceMenuAction
+  | "account"
+  | "channel"
+  | "dm"
+  | "search"
+  | "saved";
 export default function Navigation({
   mobile,
   open,
   onOpen,
   onClose,
   workspace,
+  workspaces,
+  joinable,
   user,
   connected,
   online,
   paused,
   people,
   conversations,
+  allConversations,
   selectedId,
   onSelect,
   onDialog,
+  onWorkspace,
+  onJoinWorkspace,
+  onLeaveWorkspace,
 }: {
   mobile: boolean;
   open: boolean;
   onOpen: () => void;
   onClose: () => void;
-  workspace: string;
+  // The workspace in view, if the person is in any.
+  workspace?: Workspace;
+  workspaces: Workspace[];
+  joinable: Workspace[];
   user: User;
   connected: boolean;
   online: ReadonlySet<string>;
   paused: boolean;
   people: People;
+  // The sidebar's conversations, in the workspace in view.
   conversations: Conversation[];
+  // Every workspace's conversations, for their unread badges.
+  allConversations: Conversation[];
   selectedId: string | null;
   onSelect: (id: string) => void;
   onDialog: (action: NavDialog) => void;
+  onWorkspace: (id: string) => void;
+  onJoinWorkspace: (id: string) => Promise<void>;
+  onLeaveWorkspace: (id: string) => Promise<void>;
 }) {
   const [query, setQuery] = useState("");
   const [collapsed, setCollapsed] = useState({ channel: false, dm: false });
@@ -128,6 +153,8 @@ export default function Navigation({
   const visible = conversations.filter((c) =>
     displayName(c, people, user.id).toLowerCase().includes(filter),
   );
+  const creates =
+    !!workspace && canCreateChannel(workspaceActor(user, workspace), workspace);
   const content = (
     <nav className="nav" aria-label="Conversations">
       <div className="nav-brand">
@@ -141,188 +168,138 @@ export default function Navigation({
         </button>
       </div>
       <div className="nav-scroll">
-        {user.role === "admin" ? (
-          <button
-            className="workspace-name"
-            title="Workspace administration"
-            aria-label="Workspace administration"
-            onClick={() => onDialog("admin")}
-          >
-            <span>{workspace}</span>
-            <ChevronDown size={16} />
-          </button>
-        ) : (
-          <div className="workspace-name">
-            <span>{workspace}</span>
-          </div>
+        <WorkspaceMenu
+          workspace={workspace}
+          workspaces={workspaces}
+          joinable={joinable}
+          conversations={allConversations}
+          user={user}
+          onAction={onDialog}
+          onWorkspace={onWorkspace}
+          onJoin={onJoinWorkspace}
+          onLeave={onLeaveWorkspace}
+        />
+        {!workspace && (
+          <span className="nav-hint">You're not in a workspace yet.</span>
         )}
-        <div className="find">
-          <Search size={17} />
-          <input
-            ref={search}
-            aria-label="Find a conversation"
-            placeholder="Find a conversation"
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Escape" && query) {
-                event.preventDefault();
-                setQuery("");
-              }
-              if (event.key === "Enter" && visible.length) {
-                onSelect(visible[0].id);
-                setQuery("");
-              }
-            }}
-          />
-          {query ? (
-            <button
-              aria-label="Clear filter"
-              onClick={() => {
-                setQuery("");
-                search.current?.focus();
-              }}
-            >
-              <X size={16} />
-            </button>
-          ) : (
-            <kbd>/</kbd>
-          )}
-        </div>
-        {!filter && (
-          <div className="nav-library">
-            <button onClick={() => onDialog("search")}>
-              <SearchCheck size={17} />
-              Search messages
-            </button>
-            <button onClick={() => onDialog("saved")}>
-              <Bookmark size={17} />
-              Saved messages
-            </button>
-          </div>
-        )}
-        {filter && !visible.length && (
-          <div className="no-results">
-            <p>No conversations found</p>
-            <button className="text-button" onClick={() => setQuery("")}>
-              Clear filter
-            </button>
-          </div>
-        )}
-        {(["channel", "dm"] as const).map((kind) => {
-          const channel = kind === "channel";
-          const group = visible.filter((c) => c.kind === kind);
-          if (filter && !group.length) return null;
-          const expanded = Boolean(filter) || !collapsed[kind];
-          const action = channel ? "Create channel" : "New direct message";
-          return (
-            <section key={kind}>
-              <div className="nav-group">
-                <button
-                  aria-expanded={expanded}
-                  disabled={Boolean(filter)}
-                  onClick={() =>
-                    setCollapsed({ ...collapsed, [kind]: !collapsed[kind] })
+        {workspace && (
+          <>
+            <div className="find">
+              <Search size={17} />
+              <input
+                ref={search}
+                aria-label="Find a conversation"
+                placeholder="Find a conversation"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape" && query) {
+                    event.preventDefault();
+                    setQuery("");
                   }
-                >
-                  <ChevronDown size={15} />
-                  {channel ? "Channels" : "Direct messages"}
-                </button>
+                  if (event.key === "Enter" && visible.length) {
+                    onSelect(visible[0].id);
+                    setQuery("");
+                  }
+                }}
+              />
+              {query ? (
                 <button
-                  className="icon-button"
-                  aria-label={action}
-                  title={action}
+                  aria-label="Clear filter"
                   onClick={() => {
                     setQuery("");
-                    setCollapsed({ ...collapsed, [kind]: false });
-                    onDialog(kind);
+                    search.current?.focus();
                   }}
                 >
-                  <Plus size={18} />
+                  <X size={16} />
+                </button>
+              ) : (
+                <kbd>/</kbd>
+              )}
+            </div>
+            {!filter && (
+              <div className="nav-library">
+                <button onClick={() => onDialog("search")}>
+                  <SearchCheck size={17} />
+                  Search messages
+                </button>
+                <button onClick={() => onDialog("saved")}>
+                  <Bookmark size={17} />
+                  Saved messages
+                </button>
+                <button onClick={() => onDialog("browse")}>
+                  <LayoutList size={17} />
+                  Browse channels
                 </button>
               </div>
-              {expanded &&
-                group.map((c) => {
-                  const name = displayName(c, people, user.id);
-                  const active =
-                    !channel &&
-                    recipients(c, user.id).some((id) => online.has(id));
-                  return (
-                    <Link
-                      to={conversationUrl(c)}
-                      key={c.id}
-                      title={name}
-                      aria-label={c.joined ? name : `${name} Join`}
-                      aria-description={
-                        c.unreadCount
-                          ? `${c.unreadCount} unread, ${c.mentionCount} mentions`
-                          : undefined
+            )}
+            {filter && !visible.length && (
+              <div className="no-results">
+                <p>No conversations found</p>
+                <button className="text-button" onClick={() => setQuery("")}>
+                  Clear filter
+                </button>
+              </div>
+            )}
+            {(["channel", "dm"] as const).map((kind) => {
+              const channel = kind === "channel";
+              const group = visible.filter((c) => c.kind === kind);
+              if (filter && !group.length) return null;
+              const expanded = Boolean(filter) || !collapsed[kind];
+              const action = channel ? "Create channel" : "New direct message";
+              return (
+                <section key={kind}>
+                  <div className="nav-group">
+                    <button
+                      aria-expanded={expanded}
+                      disabled={Boolean(filter)}
+                      onClick={() =>
+                        setCollapsed({ ...collapsed, [kind]: !collapsed[kind] })
                       }
-                      data-unread={c.unreadCount > 0}
-                      aria-current={c.id === selectedId ? "page" : undefined}
-                      className={"nav-link " + kind}
-                      onClick={(event) => {
-                        if (
-                          event.metaKey ||
-                          event.ctrlKey ||
-                          event.shiftKey ||
-                          event.altKey ||
-                          event.button !== 0
-                        )
-                          return;
-                        event.preventDefault();
-                        setQuery("");
-                        onSelect(c.id);
-                      }}
                     >
-                      {channel ? (
-                        c.private ? (
-                          <LockKeyhole size={16} />
-                        ) : (
-                          <Hash size={18} />
-                        )
-                      ) : (
-                        <div className="presence-avatar">
-                          <DirectAvatar
-                            conversation={c}
-                            people={people}
-                            self={user.id}
-                            size={26}
-                          />
-                          <i
-                            title={active ? "Online" : "Offline"}
-                            className={active ? "online" : ""}
-                          />
-                        </div>
-                      )}
-                      <span>{name}</span>
-                      {c.joined && (
-                        <div className="nav-badges">
-                          {c.id !== selectedId &&
-                            readDraft(`${user.id}.${c.id}`) && (
-                              <FilePenLine size={14} aria-label="Draft" />
-                            )}
-                          {c.muted && <BellOff size={14} aria-label="Muted" />}
-                          {c.mentionCount > 0 && (
-                            <b className="mention-count">@{c.mentionCount}</b>
-                          )}
-                          {c.unreadCount > 0 && (
-                            <b className="unread-count">{c.unreadCount}</b>
-                          )}
-                        </div>
-                      )}
-                      {!c.joined && <small>Join</small>}
-                    </Link>
-                  );
-                })}
-              {expanded && !group.length && (
-                <span className="nav-hint">
-                  {channel ? "No channels yet" : "No direct messages yet"}
-                </span>
-              )}
-            </section>
-          );
-        })}
+                      <ChevronDown size={15} />
+                      {channel ? "Channels" : "Direct messages"}
+                    </button>
+                    {(!channel || creates) && (
+                      <button
+                        className="icon-button"
+                        aria-label={action}
+                        title={action}
+                        onClick={() => {
+                          setQuery("");
+                          setCollapsed({ ...collapsed, [kind]: false });
+                          onDialog(kind);
+                        }}
+                      >
+                        <Plus size={18} />
+                      </button>
+                    )}
+                  </div>
+                  {expanded &&
+                    group.map((c) => (
+                      <NavLink
+                        key={c.id}
+                        conversation={c}
+                        people={people}
+                        user={user}
+                        online={online}
+                        selected={c.id === selectedId}
+                        onSelect={() => {
+                          setQuery("");
+                          onSelect(c.id);
+                        }}
+                      />
+                    ))}
+                  {expanded && !group.length && (
+                    <span className="nav-hint">
+                      {channel ? "No channels yet" : "No direct messages yet"}
+                    </span>
+                  )}
+                </section>
+              );
+            })}
+          </>
+        )}
       </div>
       <div className="profile">
         <button
@@ -356,5 +333,96 @@ export default function Navigation({
     </Dialog>
   ) : (
     content
+  );
+}
+
+function NavLink({
+  conversation: c,
+  people,
+  user,
+  online,
+  selected,
+  onSelect,
+}: {
+  conversation: Conversation;
+  people: People;
+  user: User;
+  online: ReadonlySet<string>;
+  selected: boolean;
+  onSelect: () => void;
+}) {
+  const channel = c.kind === "channel";
+  const name = displayName(c, people, user.id);
+  const active =
+    !channel && recipients(c, user.id).some((id) => online.has(id));
+  // Only the open conversation is listed while it's a preview or archived.
+  const state = c.archived ? "Archived" : !c.joined ? "Preview" : undefined;
+  return (
+    <Link
+      to={conversationUrl(c)}
+      title={name}
+      aria-label={name}
+      aria-description={
+        state ??
+        (c.unreadCount
+          ? `${c.unreadCount} unread, ${c.mentionCount} mentions`
+          : undefined)
+      }
+      data-unread={c.unreadCount > 0}
+      aria-current={selected ? "page" : undefined}
+      className={`nav-link ${c.kind}`}
+      onClick={(event) => {
+        if (
+          event.metaKey ||
+          event.ctrlKey ||
+          event.shiftKey ||
+          event.altKey ||
+          event.button !== 0
+        )
+          return;
+        event.preventDefault();
+        onSelect();
+      }}
+    >
+      {channel ? (
+        c.archived ? (
+          <Archive size={16} />
+        ) : c.private ? (
+          <LockKeyhole size={16} />
+        ) : (
+          <Hash size={18} />
+        )
+      ) : (
+        <div className="presence-avatar">
+          <DirectAvatar
+            conversation={c}
+            people={people}
+            self={user.id}
+            size={26}
+          />
+          <i
+            title={active ? "Online" : "Offline"}
+            className={active ? "online" : ""}
+          />
+        </div>
+      )}
+      <span>{name}</span>
+      {state ? (
+        <small>{state}</small>
+      ) : (
+        <div className="nav-badges">
+          {!selected && readDraft(`${user.id}.${c.id}`) && (
+            <FilePenLine size={14} aria-label="Draft" />
+          )}
+          {c.muted && <BellOff size={14} aria-label="Muted" />}
+          {c.mentionCount > 0 && (
+            <b className="mention-count">@{c.mentionCount}</b>
+          )}
+          {c.unreadCount > 0 && (
+            <b className="unread-count">{c.unreadCount}</b>
+          )}
+        </div>
+      )}
+    </Link>
   );
 }

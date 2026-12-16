@@ -11,6 +11,8 @@ import "./library.css";
 
 interface LibraryProps {
   mode: "search" | "saved" | "pins";
+  // Search and saved messages cover one workspace: its conversations.
+  workspaceId?: string;
   conversations: Conversation[];
   conversationId?: string;
   people: People;
@@ -72,25 +74,28 @@ export function libraryExcerpt(
   return `${start ? "…" : ""}${excerpt}${text.length > start + 180 ? "…" : ""}`;
 }
 
-function libraryPath(
+export function libraryPath(
   mode: LibraryProps["mode"],
   term: string,
   scope: string,
   conversationId?: string,
+  workspaceId?: string,
 ) {
-  if (mode === "saved") return "/saved";
   if (mode === "pins")
     return conversationId
       ? `/conversations/${encodeURIComponent(conversationId)}/pins`
       : "";
+  const params = new URLSearchParams(workspaceId ? { workspaceId } : {});
+  if (mode === "saved") return workspaceId ? `/saved?${params}` : "/saved";
   if (!/[\p{L}\p{N}]/u.test(term)) return "";
-  const params = new URLSearchParams({ q: term });
+  params.set("q", term);
   if (scope) params.set("conversationId", scope);
   return `/search?${params}`;
 }
 
 export default function Library({
   mode,
+  workspaceId,
   conversations,
   conversationId,
   people,
@@ -122,7 +127,7 @@ export default function Library({
   }
   const term = mode === "search" ? query.trim() : "";
   const filter = locations.has(scope) ? scope : "";
-  const path = libraryPath(mode, term, filter, conversationId);
+  const path = libraryPath(mode, term, filter, conversationId, workspaceId);
   const { title, subtitle } = views[mode];
 
   return (

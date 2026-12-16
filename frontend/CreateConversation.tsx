@@ -1,28 +1,50 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { LockKeyhole, Search, X } from "lucide-react";
-import type { Conversation, User } from "../shared/types";
+import { channelNameProblem, DESCRIPTION_MAX } from "../shared/channels";
+import { isWorkspaceAdmin } from "../shared/permissions";
+import type { Conversation, User, Workspace } from "../shared/types";
 import { api, json, errorMessage } from "./api";
+import { ChannelNameField } from "./ChannelSettings";
 import { findPeople } from "./search";
 import { Avatar, Modal, ErrorNotice } from "./ui";
+import { workspaceActor, workspaceMembers, workspaceRole } from "./workspaces";
 export default function CreateConversation({
   kind,
   users,
-  self,
+  user,
+  workspace,
   onClose,
   onCreated,
 }: {
   kind: "channel" | "dm";
+  // The directory: everyone the signed-in person shares a workspace with.
   users: User[];
-  self: string;
+  user: User;
+  // Where the conversation goes.
+  workspace: Workspace;
   onClose: () => void;
   onCreated: (c: Conversation) => Promise<void>;
 }) {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [name, setName] = useState("");
+  const [touched, setTouched] = useState(false);
   const [privateChannel, setPrivate] = useState(false);
   const [members, setMembers] = useState<string[]>([]);
+  // People of this workspace; only owners and admins invite guests to
+  // private channels.
+  const guests = kind === "dm" || isWorkspaceAdmin(workspaceActor(user, workspace));
+  const people = workspaceMembers(users, workspace.id).filter(
+    (person) =>
+      person.id !== user.id &&
+      (guests || workspaceRole(person, workspace.id) !== "guest"),
+  );
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (kind === "channel" && channelNameProblem(name)) {
+      setTouched(true);
+      return;
+    }
     const form = new FormData(event.currentTarget);
     setBusy(true);
     setError("");
@@ -32,12 +54,13 @@ export default function CreateConversation({
         json(
           "POST",
           kind === "dm"
-            ? { userIds: members }
+            ? { workspaceId: workspace.id, userIds: members }
             : {
-                name: form.get("name"),
+                workspaceId: workspace.id,
+                name,
                 description: form.get("description"),
                 private: privateChannel,
-                memberIds: members,
+                memberIds: privateChannel ? members : [],
               },
         ),
       );
@@ -51,6 +74,7 @@ export default function CreateConversation({
   return (
     <Modal
       title={kind === "channel" ? "Create a channel" : "Start a conversation"}
+      subtitle={workspace.name}
       onClose={onClose}
     >
       <p className="muted">
@@ -62,24 +86,19 @@ export default function CreateConversation({
         <ErrorNotice message={error} />
         {kind === "channel" && (
           <>
-            <label>
-              Channel name
-              <input
-                name="name"
-                required
-                maxLength={64}
-                pattern="[a-z0-9][a-z0-9\-]*"
-                placeholder="e.g. design-studio"
-              />
-              <span className="field-help">
-                Lowercase letters, numbers, and hyphens.
-              </span>
-            </label>
+            <ChannelNameField
+              value={name}
+              onChange={(next) => {
+                setName(next);
+                setTouched(true);
+              }}
+              touched={touched}
+            />
             <label>
               Description <span className="muted">(optional)</span>
               <input
                 name="description"
-                maxLength={300}
+                maxLength={DESCRIPTION_MAX}
                 placeholder="What's this channel for?"
               />
             </label>
@@ -96,7 +115,7 @@ export default function CreateConversation({
         {(kind === "dm" || privateChannel) && (
           <PeoplePicker
             legend={kind === "dm" ? "To" : "Invite people"}
-            people={users.filter((u) => u.id !== self)}
+            people={people}
             selected={members}
             onChange={setMembers}
             autoFocus={kind === "dm"}
@@ -124,18 +143,21 @@ export default function CreateConversation({
 
 // Everyone else in the workspace, narrowed by name or email. The people
 // already picked stay listed above the search while it hides them.
-function PeoplePicker({
+export function PeoplePicker({
   legend,
   people,
   selected,
   onChange,
   autoFocus,
+  empty = "No other people yet. An owner or admin can add people in workspace administration.",
 }: {
   legend: string;
   people: User[];
   selected: string[];
   onChange: (ids: string[]) => void;
   autoFocus: boolean;
+  // What to say when there's nobody to pick.
+  empty?: string;
 }) {
   const [query, setQuery] = useState("");
   const search = useRef<HTMLInputElement>(null);
@@ -223,12 +245,7 @@ function PeoplePicker({
             No one matches “{query.trim()}”.
           </p>
         )}
-        {!people.length && (
-          <p className="muted">
-            No other people yet. An administrator can add accounts in workspace
-            administration.
-          </p>
-        )}
+        {!people.length && <p className="muted">{empty}</p>}
       </div>
     </fieldset>
   );

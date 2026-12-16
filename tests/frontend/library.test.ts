@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import { createElement } from "react";
 import { MemoryRouter } from "react-router";
 import { renderToStaticMarkup } from "react-dom/server";
-import Library, { libraryExcerpt } from "../../frontend/Library";
+import Library, { libraryExcerpt, libraryPath } from "../../frontend/Library";
 import type { Conversation, User } from "../../shared/types";
 
 test("search scope offers only joined channels and identifies DMs by the other people", () => {
@@ -17,14 +17,22 @@ test("search scope offers only joined channels and identifies DMs by the other p
   const room: Conversation = {
     id: "a",
     kind: "channel",
+    workspaceId: "w",
     name: "Planning",
+    topic: "",
     joined: true,
     memberIds: [user.id],
+    managerIds: [],
     description: "",
     private: false,
     muted: false,
     mentionCount: 0,
     unreadCount: 0,
+    archived: false,
+    archivedAt: null,
+    defaultChannel: false,
+    posting: "everyone",
+    createdBy: null,
     createdAt: user.createdAt,
   };
   const markup = renderToStaticMarkup(
@@ -56,6 +64,25 @@ test("search scope offers only joined channels and identifies DMs by the other p
   expect(markup).toContain("#Planning");
   expect(markup).toContain("DM with Riley");
   expect(markup).not.toContain("Unjoined");
+});
+
+test("search and saved messages cover the current workspace, pins one conversation", () => {
+  const workspaceId = crypto.randomUUID();
+  const room = crypto.randomUUID();
+  expect(libraryPath("saved", "", "", room, workspaceId)).toBe(
+    `/saved?workspaceId=${workspaceId}`,
+  );
+  expect(libraryPath("saved", "", "")).toBe("/saved");
+  expect(libraryPath("pins", "", "", room, workspaceId)).toBe(
+    `/conversations/${room}/pins`,
+  );
+  expect(libraryPath("search", "plan b", "", room, workspaceId)).toBe(
+    `/search?workspaceId=${workspaceId}&q=plan+b`,
+  );
+  expect(libraryPath("search", "plan", room, undefined, workspaceId)).toBe(
+    `/search?workspaceId=${workspaceId}&q=plan&conversationId=${room}`,
+  );
+  expect(libraryPath("search", "…", "", room, workspaceId)).toBe("");
 });
 
 test("plain excerpts clean mentions and include matching prefixes deep in long text", () => {
