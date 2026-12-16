@@ -1,6 +1,103 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Message, RealtimeEvent, User } from "../shared/types";
+import type {
+  Conversation,
+  Message,
+  RealtimeEvent,
+  User,
+} from "../shared/types";
 import { api, json, errorMessage } from "./api";
+
+export const TYPING_TTL_MS = 6000;
+
+export function formatTypingLabel(names: string[]) {
+  if (!names.length) return "";
+  if (names.length === 1) return `${names[0]} is typing…`;
+  if (names.length === 2) return `${names.join(" and ")} are typing…`;
+  return `${names[0]} and ${names.length - 1} others are typing…`;
+}
+
+export function applyTypingEvent(
+  previous: Map<string, number>,
+  event: RealtimeEvent,
+  self: string,
+  now = Date.now(),
+): Map<string, number> {
+  if (event.type === "ready") return previous.size ? new Map() : previous;
+  if (event.type === "presence.changed" && !event.online) {
+    const suffix = `:${event.userId}`;
+    let changed = false;
+    for (const key of previous.keys()) {
+      if (key.endsWith(suffix)) {
+        changed = true;
+        break;
+      }
+    }
+    if (!changed) return previous;
+    return new Map([...previous].filter(([key]) => !key.endsWith(suffix)));
+  }
+  if (event.type !== "typing" && event.type !== "message.created")
+    return previous;
+  const userId =
+    event.type === "typing" ? event.userId : event.message.author.id;
+  const conversationId =
+    event.type === "typing"
+      ? event.conversationId
+      : event.message.conversationId;
+  if (userId === self) return previous;
+  const key = `${conversationId}:${userId}`;
+  if (event.type === "typing" && event.typing) {
+    const next = new Map(previous);
+    next.set(key, now + TYPING_TTL_MS);
+    return next;
+  }
+  if (!previous.has(key)) return previous;
+  const next = new Map(previous);
+  next.delete(key);
+  return next;
+}
+
+export function pruneExpiredTyping(
+  previous: Map<string, number>,
+  now = Date.now(),
+): Map<string, number> {
+  let expired = false;
+  for (const until of previous.values()) {
+    if (until <= now) {
+      expired = true;
+      break;
+    }
+  }
+  if (!expired) return previous;
+  return new Map([...previous].filter(([, until]) => until > now));
+}
+
+export function conversationTypingLabel(
+  typing: ReadonlyMap<string, number>,
+  conversationId: string,
+  members: Iterable<User>,
+) {
+  const names: string[] = [];
+  for (const user of members) {
+    if (typing.has(`${conversationId}:${user.id}`)) names.push(user.name);
+  }
+  return formatTypingLabel(names);
+}
+
+export function dmTypingLabel(
+  typing: ReadonlyMap<string, number>,
+  conversation: Pick<Conversation, "id" | "kind" | "memberIds">,
+  people: ReadonlyMap<string, User>,
+  self: string,
+) {
+  if (conversation.kind !== "dm") return "";
+  const names: string[] = [];
+  for (const id of conversation.memberIds) {
+    if (id === self) continue;
+    if (typing.has(`${conversation.id}:${id}`))
+      names.push(people.get(id)?.name || "Someone");
+  }
+  return formatTypingLabel(names);
+}
 
 export function useActivity(self: string, onError: (message: string) => void) {
   const [online, setOnline] = useState<ReadonlySet<string>>(new Set());
@@ -34,12 +131,8 @@ export function useActivity(self: string, onError: (message: string) => void) {
   useEffect(() => {
     if (!typing.size) return;
     const timer = setTimeout(
-      () =>
-        setTyping(
-          (previous) =>
-            new Map([...previous].filter(([, until]) => until > Date.now())),
-        ),
-      Math.max(0, Math.min(...typing.values()) - Date.now()),
+      () => setTyping((previous) => pruneExpiredTyping(previous)),
+      Math.max(0, Math.min(...typing.values()) - Date.now()) + 50,
     );
     return () => clearTimeout(timer);
   }, [typing]);
@@ -49,7 +142,7 @@ export function useActivity(self: string, onError: (message: string) => void) {
       if (event.type === "ready") {
         const changes = new Map<string, boolean>();
         pendingPresence.current = changes;
-        setTyping(new Map());
+        setTyping((prev) => applyTypingEvent(prev, event, self));
         void api<{ userIds: string[] }>("/presence")
           .then(({ userIds }) => {
             if (pendingPresence.current !== changes) return;
@@ -75,22 +168,10 @@ export function useActivity(self: string, onError: (message: string) => void) {
           else next.delete(event.userId);
           return next;
         });
+        if (!event.online)
+          setTyping((prev) => applyTypingEvent(prev, event, self));
       } else if (event.type === "typing" || event.type === "message.created") {
-        const userId =
-          event.type === "typing" ? event.userId : event.message.author.id;
-        const conversationId =
-          event.type === "typing"
-            ? event.conversationId
-            : event.message.conversationId;
-        if (userId === self) return;
-        const key = `${conversationId}:${userId}`;
-        setTyping((prev) => {
-          const next = new Map(prev);
-          if (event.type === "typing" && event.typing)
-            next.set(key, Date.now() + 6000);
-          else next.delete(key);
-          return next;
-        });
+        setTyping((prev) => applyTypingEvent(prev, event, self));
       } else if (event.type === "saved.changed")
         void refreshSaved().catch(failure);
       else if (event.type === "inbox.changed")
@@ -113,16 +194,11 @@ export function useActivity(self: string, onError: (message: string) => void) {
     await refreshSaved();
   }
   function typingLabel(conversationId: string, members: User[]) {
-    const names = members
-      .filter((u) => typing.has(`${conversationId}:${u.id}`))
-      .map((u) => u.name);
-    if (!names.length) return "";
-    if (names.length === 1) return `${names[0]} is typing…`;
-    if (names.length === 2) return `${names.join(" and ")} are typing…`;
-    return `${names[0]} and ${names.length - 1} others are typing…`;
+    return conversationTypingLabel(typing, conversationId, members);
   }
   return {
     online,
+    typing: typing as ReadonlyMap<string, number>,
     savedIds,
     dndUntil,
     preferences,

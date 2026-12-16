@@ -902,6 +902,11 @@ test("workspace activity, drafts, threads, private saves and shared pins", async
   );
   await editor(other).fill("A roadmap for the spring");
   await expect(page.getByText("Frankie Rivers is typing…")).toBeVisible();
+  await expect(
+    page
+      .getByRole("link", { name: "team-notes", exact: true })
+      .locator(".nav-typing"),
+  ).toHaveCount(0);
   await editor(other).press("Control+Enter");
   const original = page.getByTestId("message").first();
   await expect(original).toContainText("roadmap");
@@ -1039,7 +1044,41 @@ test("workspace activity, drafts, threads, private saves and shared pins", async
     .getByRole("button", { name: /roadmap/ })
     .click();
   await expect(page.locator(".message-target")).toContainText("roadmap");
+  // Direct messages show a typing indicator in the sidebar both from another
+  // room and while viewing the DM, clearing when typing stops or they disconnect.
+  await nav(other, "New direct message").click();
+  await other
+    .getByRole("dialog")
+    .getByRole("checkbox", { name: /Alex Morgan/ })
+    .check();
+  await other
+    .getByRole("button", { name: "Start conversation", exact: true })
+    .click();
+  await expect(
+    other.getByRole("heading", { name: "Alex Morgan", exact: true, level: 1 }),
+  ).toBeVisible();
+  const dmLink = page.getByRole("link", {
+    name: "Frankie Rivers",
+    exact: true,
+  });
+  await expect(dmLink).toBeVisible();
+  await editor(other).fill("Quick question about the release");
+  await expect(
+    dmLink.getByRole("img", { name: "Frankie Rivers is typing…" }),
+  ).toBeVisible();
+  await expect(page.getByText("Frankie Rivers is typing…")).toBeHidden();
+  await editor(other).fill("");
+  await expect(dmLink.locator(".nav-typing")).toHaveCount(0);
+  await dmLink.click();
+  await nav(page, "Conversation details").click();
+  await editor(other).fill("Are you free for a quick sync?");
+  await expect(page.getByText("Frankie Rivers is typing…")).toBeVisible();
+  await expect(
+    dmLink.getByRole("img", { name: "Frankie Rivers is typing…" }),
+  ).toBeVisible();
   await other.close();
+  await expect(dmLink.locator(".nav-typing")).toHaveCount(0);
+  await expect(page.getByText("Frankie Rivers is typing…")).toBeHidden();
   await expect(page.getByLabel("Frankie Rivers is offline")).toBeVisible();
   expect(errors).toEqual([]);
 });
