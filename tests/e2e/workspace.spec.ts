@@ -203,7 +203,11 @@ test("real browser collaboration, Markdown, files, administration and mobile", a
   // Escape clears the search before it closes the dialog.
   await findPerson.press("Escape");
   await expect(findPerson).toHaveValue("");
-  await expect(picker.getByRole("checkbox")).toHaveCount(1);
+  // Jamie, and you first for a note to yourself.
+  await expect(picker.getByRole("checkbox")).toHaveCount(2);
+  await expect(picker.getByRole("checkbox").first()).toHaveAccessibleName(
+    /Alex Morgan \(you\)/,
+  );
   // Enter picks the best match instead of submitting.
   await findPerson.fill("CHEN");
   await findPerson.press("Enter");
@@ -1290,4 +1294,100 @@ test("thread-only replies skip unread counts, and a deleted root's earliest repl
   ).not.toBeChecked();
   await page.screenshot({ path: info.outputPath("dm-thread.png") });
   await guest.close();
+});
+
+test("users can DM themselves with one private reusable conversation", async ({
+  page,
+  browser,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  await login(page);
+
+  await page
+    .getByRole("button", { name: "New direct message", exact: true })
+    .click();
+  const dialog = page.getByRole("dialog");
+  const selfOption = dialog.getByRole("checkbox").first();
+  await expect(selfOption).toHaveAccessibleName(/Alex Morgan \(you\)/);
+  await selfOption.check();
+  await dialog
+    .getByRole("button", { name: "Start conversation", exact: true })
+    .click();
+
+  await expect(page).toHaveURL(/\/dm\/[0-9a-f-]{36}$/);
+  const selfDmUrl = page.url();
+  const selfDmId = selfDmUrl.split("/").pop()!;
+  await expect(
+    page.getByRole("heading", {
+      name: "Alex Morgan (you)",
+      exact: true,
+      level: 1,
+    }),
+  ).toBeVisible();
+  await expect(page.locator(".chat-header")).toContainText(
+    "Only visible to you",
+  );
+  await expect(page.locator(".composer-footnote")).toContainText(
+    "Only visible to you",
+  );
+  const selfLink = page.getByRole("link", {
+    name: "Alex Morgan (you)",
+    exact: true,
+  });
+  await expect(selfLink).toHaveCount(1);
+  await expect(selfLink.locator("i.online")).toBeVisible();
+
+  await page
+    .getByRole("textbox", { name: "Message", exact: true })
+    .fill("Private note to myself");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  await expect(
+    page.getByTestId("message").filter({ hasText: "Private note to myself" }),
+  ).toHaveCount(1);
+  await expect(selfLink.locator(".unread-count")).toHaveCount(0);
+
+  await page.reload();
+  await expect(
+    page.getByTestId("message").filter({ hasText: "Private note to myself" }),
+  ).toHaveCount(1);
+
+  // Opening a self-DM again reuses the existing conversation instead of duplicating it.
+  await page
+    .getByRole("button", { name: "New direct message", exact: true })
+    .click();
+  await page
+    .getByRole("dialog")
+    .getByRole("checkbox", { name: /Alex Morgan \(you\)/ })
+    .check();
+  await page
+    .getByRole("dialog")
+    .getByRole("button", { name: "Start conversation", exact: true })
+    .click();
+  await expect(page).toHaveURL(selfDmUrl);
+  await expect(selfLink).toHaveCount(1);
+
+  // Another user cannot see or read the self-DM.
+  const headers = { Origin: new URL(page.url()).origin };
+  const otherAccount = {
+    email: "self-dm-other@example.test",
+    password: "test-only-self-dm-password",
+  };
+  await page.request.post("/api/admin/users", {
+    headers,
+    data: { ...otherAccount, name: "Morgan Park", role: "member" },
+  });
+  const otherContext = await browser.newContext();
+  const other = await otherContext.newPage();
+  await login(other, otherAccount);
+  await expect(
+    other.getByRole("link", { name: /Alex Morgan \(you\)/ }),
+  ).toHaveCount(0);
+  expect(
+    (
+      await other.request.get(`/api/conversations/${selfDmId}/messages`)
+    ).status(),
+  ).toBe(404);
+  await otherContext.close();
+  expect(errors).toEqual([]);
 });

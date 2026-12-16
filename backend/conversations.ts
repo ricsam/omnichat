@@ -154,11 +154,11 @@ export function registerConversations(
     rateLimit(c, limiter, `conversation:${c.get("user").id}`, 20, 60_000);
     const input = await json(
       c,
-      z.object({ userIds: z.array(idSchema).min(1).max(49) }).strict(),
+      z.object({ userIds: z.array(idSchema).min(1).max(50) }).strict(),
     );
     const members = [...new Set([c.get("user").id, ...input.userIds])].sort();
-    if (members.length < 2)
-      return fail(400, "Choose at least one other person");
+    if (members.length > 50)
+      return fail(400, "Direct messages support up to 50 members");
     validMembers(members);
     const key = members.join(",");
     const existing = store.db

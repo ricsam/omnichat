@@ -34,7 +34,10 @@ test("search scope offers only joined channels and identifies DMs by the other p
       createElement(Library, {
         mode: "search",
         user,
-        people: new Map([["them", { ...user, id: "them", name: "Riley" }]]),
+        people: new Map([
+          [user.id, user],
+          ["them", { ...user, id: "them", name: "Riley" }],
+        ]),
         conversations: [
           room,
           { ...room, id: "b", name: "Unjoined", joined: false, memberIds: [] },
@@ -46,6 +49,14 @@ test("search scope offers only joined channels and identifies DMs by the other p
             private: true,
             memberIds: [user.id, "them"],
           },
+          {
+            ...room,
+            id: "d",
+            kind: "dm",
+            name: "",
+            private: true,
+            memberIds: [user.id],
+          },
         ],
         onClose: () => {},
         onJump: () => {},
@@ -55,6 +66,7 @@ test("search scope offers only joined channels and identifies DMs by the other p
   expect(markup).toContain("All conversations");
   expect(markup).toContain("#Planning");
   expect(markup).toContain("DM with Riley");
+  expect(markup).toContain("DM with Admin (you)");
   expect(markup).not.toContain("Unjoined");
 });
 

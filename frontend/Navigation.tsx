@@ -23,13 +23,16 @@ import { dmTypingLabel } from "./useActivity";
 export type People = ReadonlyMap<string, User>;
 export const recipients = (c: Conversation, self: string) =>
   c.memberIds.filter((id) => id !== self);
+export const isSelfDm = (c: Conversation, self: string) =>
+  c.kind === "dm" && recipients(c, self).length === 0;
 export function displayName(c: Conversation, people: People, self: string) {
   if (c.kind === "channel") return c.name;
-  return (
-    recipients(c, self)
-      .map((id) => people.get(id)?.name || "Former member")
-      .join(", ") || "Just you"
-  );
+  const others = recipients(c, self);
+  if (!others.length) {
+    const me = people.get(self);
+    return me ? `${me.name} (you)` : "Just you";
+  }
+  return others.map((id) => people.get(id)?.name || "Former member").join(", ");
 }
 export function DirectAvatar({
   conversation,
@@ -43,11 +46,17 @@ export function DirectAvatar({
   size: number;
 }) {
   const ids = recipients(conversation, self);
+  const person =
+    ids.length === 1
+      ? people.get(ids[0])
+      : ids.length === 0
+        ? people.get(self)
+        : undefined;
   return (
     <Avatar
-      name={displayName(conversation, people, self)}
+      name={person?.name ?? displayName(conversation, people, self)}
       size={size}
-      portrait={ids.length === 1 ? people.get(ids[0])?.portrait : null}
+      portrait={person?.portrait ?? null}
     />
   );
 }
@@ -247,9 +256,12 @@ export default function Navigation({
               {expanded &&
                 group.map((c) => {
                   const name = displayName(c, people, user.id);
+                  const others = recipients(c, user.id);
                   const active =
                     !channel &&
-                    recipients(c, user.id).some((id) => online.has(id));
+                    (others.length
+                      ? others.some((id) => online.has(id))
+                      : online.has(user.id));
                   const dmTyping = channel
                     ? ""
                     : dmTypingLabel(typing, c, people, user.id);

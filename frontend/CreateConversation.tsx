@@ -21,6 +21,13 @@ export default function CreateConversation({
   const [busy, setBusy] = useState(false);
   const [privateChannel, setPrivate] = useState(false);
   const [members, setMembers] = useState<string[]>([]);
+  const options =
+    kind === "dm"
+      ? [
+          ...users.filter((u) => u.id === self),
+          ...users.filter((u) => u.id !== self),
+        ]
+      : users.filter((u) => u.id !== self);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
@@ -56,7 +63,7 @@ export default function CreateConversation({
       <p className="muted">
         {kind === "channel"
           ? "Give your project, topic, or team a place to come together."
-          : "Pick one person for a DM, or a few for a group conversation."}
+          : "Pick yourself for private notes, one person for a DM, or a few for a group conversation."}
       </p>
       <form onSubmit={submit}>
         <ErrorNotice message={error} />
@@ -96,7 +103,8 @@ export default function CreateConversation({
         {(kind === "dm" || privateChannel) && (
           <PeoplePicker
             legend={kind === "dm" ? "To" : "Invite people"}
-            people={users.filter((u) => u.id !== self)}
+            people={options}
+            self={self}
             selected={members}
             onChange={setMembers}
             autoFocus={kind === "dm"}
@@ -122,21 +130,25 @@ export default function CreateConversation({
   );
 }
 
-// Everyone else in the workspace, narrowed by name or email. The people
-// already picked stay listed above the search while it hides them.
+// The people to pick from (for a DM, yourself first, for notes to yourself),
+// narrowed by name or email. The people already picked stay listed above the
+// search while it hides them.
 function PeoplePicker({
   legend,
   people,
+  self,
   selected,
   onChange,
   autoFocus,
 }: {
   legend: string;
   people: User[];
+  self: string;
   selected: string[];
   onChange: (ids: string[]) => void;
   autoFocus: boolean;
 }) {
+  const label = (u: User) => (u.id === self ? `${u.name} (you)` : u.name);
   const [query, setQuery] = useState("");
   const search = useRef<HTMLInputElement>(null);
   // Start typing a name right away. The dialog opens after this mounts, so
@@ -162,7 +174,7 @@ function PeoplePicker({
           {chosen.map((u) => (
             <li key={u.id}>
               <Avatar name={u.name} portrait={u.portrait} size={22} />
-              <span>{u.name}</span>
+              <span>{label(u)}</span>
               <button
                 type="button"
                 aria-label={`Remove ${u.name}`}
@@ -213,7 +225,7 @@ function PeoplePicker({
             />
             <Avatar name={u.name} portrait={u.portrait} size="small" />
             <span>
-              {u.name}
+              {label(u)}
               <small>{u.email}</small>
             </span>
           </label>
@@ -227,6 +239,12 @@ function PeoplePicker({
           <p className="muted">
             No other people yet. An administrator can add accounts in workspace
             administration.
+          </p>
+        )}
+        {people.length > 0 && people.every((u) => u.id === self) && (
+          <p className="muted">
+            You can message yourself now. An administrator can add more accounts
+            in workspace administration.
           </p>
         )}
       </div>

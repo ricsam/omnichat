@@ -24,7 +24,7 @@ import { usePreference } from "./usePreference";
 import { useNotificationSounds } from "./sounds";
 import { useWorkspaceRoute } from "./routing";
 import { Link, useLocation } from "react-router";
-import Navigation, { displayName } from "./Navigation";
+import Navigation, { displayName, isSelfDm } from "./Navigation";
 import { Details, MembersDialog } from "./Details";
 import ChatHeader from "./ChatHeader";
 import MessageRow from "./MessageRow";
@@ -250,6 +250,7 @@ function Workspace({
   const title = selection
     ? displayName(selection, people, user.id)
     : "Your workspace";
+  const selfDm = selection ? isSelfDm(selection, user.id) : false;
   const joinedRef = useRef(false);
   joinedRef.current = Boolean(selection?.joined);
   const directoryGeneration = useRef(0);
@@ -586,7 +587,9 @@ function Workspace({
                       <p>
                         {selection.description ||
                           (selection.kind === "dm"
-                            ? "Send the first message in this conversation."
+                            ? selfDm
+                              ? "Jot down notes, save links, or keep files handy for yourself."
+                              : "Send the first message in this conversation."
                             : "Share a message or a file with your team.")}
                       </p>
                       <span className="welcome-meta">
@@ -596,7 +599,9 @@ function Workspace({
                           <Users size={14} />
                         )}
                         {selection.kind === "dm"
-                          ? "Private conversation"
+                          ? selfDm
+                            ? "Only visible to you"
+                            : "Private conversation"
                           : selection.private
                             ? "Private channel · invitees only"
                             : "Open to everyone in the workspace"}
@@ -718,9 +723,11 @@ function Workspace({
                         <Users size={14} />
                       )}
                       <span>
-                        {selection.kind === "dm" || selection.private
-                          ? "Private conversation"
-                          : "Visible to channel members"}
+                        {selfDm
+                          ? "Only visible to you"
+                          : selection.kind === "dm" || selection.private
+                            ? "Private conversation"
+                            : "Visible to channel members"}
                       </span>
                       <button
                         type="button"

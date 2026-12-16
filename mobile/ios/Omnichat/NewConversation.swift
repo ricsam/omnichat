@@ -10,10 +10,18 @@ struct NewConversation: View {
     @State private var busy = false
 
     private var people: [User] {
-        space.users.values.filter {
-            $0.id != space.me.id && (filter.isEmpty || $0.name.localizedCaseInsensitiveContains(filter)
-                || $0.email.localizedCaseInsensitiveContains(filter))
-        }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+        space.users.values.filter { user in
+            if channel && user.id == space.me.id { return false }
+            let label = user.id == space.me.id ? "\(user.name) (you)" : user.name
+            return filter.isEmpty || label.localizedCaseInsensitiveContains(filter)
+                || user.email.localizedCaseInsensitiveContains(filter)
+        }.sorted { a, b in
+            if a.id != b.id {
+                if a.id == space.me.id { return true }
+                if b.id == space.me.id { return false }
+            }
+            return a.name.localizedCaseInsensitiveCompare(b.name) == .orderedAscending
+        }
     }
 
     var body: some View {
@@ -33,12 +41,15 @@ struct NewConversation: View {
                 ForEach(people) { user in
                     Button {
                         if members.contains(user.id) { members.remove(user.id) }
-                        else if members.count < 49 { members.insert(user.id) }
+                        else if user.id == space.me.id || members.subtracting([space.me.id]).count < 49 {
+                            members.insert(user.id)
+                        }
                     } label: {
                         HStack {
                             Avatar(user: user)
                             VStack(alignment: .leading) {
-                                Text(user.name).foregroundStyle(Color.ink)
+                                Text(user.id == space.me.id ? "\(user.name) (you)" : user.name)
+                                    .foregroundStyle(Color.ink)
                                 Text(user.email).font(.caption).foregroundStyle(.secondary)
                             }
                             Spacer()
@@ -53,6 +64,9 @@ struct NewConversation: View {
                 Button(channel ? "Create" : "Chat") { Task { await create() } }
                     .disabled(channel ? name.trimmed.isEmpty : members.isEmpty)
             }
+        }
+        .onChange(of: channel) { _, isChannel in
+            if isChannel { members.remove(space.me.id) }
         }
         .disabled(busy)
     }
