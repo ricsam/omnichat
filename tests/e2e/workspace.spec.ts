@@ -176,10 +176,14 @@ test("real browser collaboration, Markdown, files, administration and mobile", a
   const original = page
     .getByTestId("message")
     .filter({ hasText: "Welcome to our new home, team!" });
-  await original.hover();
-  await original
-    .getByRole("button", { name: "Edit message", exact: true })
-    .click();
+  // Hovering shows a message's actions. Previews still loading can move the
+  // timeline under the pointer, so hover again until the click lands.
+  await expect(async () => {
+    await original.hover();
+    await original
+      .getByRole("button", { name: "Edit message", exact: true })
+      .click({ timeout: 1_000 });
+  }).toPass();
   await original
     .getByLabel("Edit message Markdown")
     .fill("Welcome to our new home, everyone!");

@@ -9,11 +9,17 @@ import type { Conversation, Workspace } from "../../shared/types";
 
 // Workspaces, their administration and channel management. Each test works
 // in a workspace of its own, so they don't depend on each other or on the
-// rest of the suite.
-const admin = {
+// rest of the suite. A server administrator of their own does the work: the
+// server limits requests per account, and the bootstrap administrator's
+// budget goes to the rest of the suite.
+const bootstrap = {
   email: "admin@example.test",
   password: "test-admin-password-omnichat",
-  name: "Alex Morgan",
+};
+const admin = {
+  email: "dana@example.test",
+  password: "test-only-dana-password",
+  name: "Dana Brooks",
 };
 const sam = {
   email: "sam@example.test",
@@ -30,6 +36,20 @@ type Account = typeof admin;
 // The server limits sign-ins per account: sign each account in through the
 // form once per run, then reuse its session.
 const sessions = new Map<string, Cookie[]>();
+test.beforeAll(async ({ playwright }, info) => {
+  const baseURL = info.project.use.baseURL!;
+  const api = await playwright.request.newContext({ baseURL });
+  const headers = { Origin: new URL(baseURL).origin };
+  expect(
+    (await api.post("/api/auth/login", { headers, data: bootstrap })).ok(),
+  ).toBe(true);
+  const created = await api.post("/api/admin/users", {
+    headers,
+    data: { ...admin, role: "admin" },
+  });
+  expect([201, 409]).toContain(created.status());
+  await api.dispose();
+});
 async function signIn(page: Page, account: Account = admin) {
   const session = sessions.get(account.email);
   if (session) {
@@ -120,8 +140,12 @@ test("a second workspace keeps its own channels, and the workspace menu switches
 
   // Server administrators create workspaces from the menu; each starts with
   // a #general channel.
+  // Server administrators manage every workspace, whatever their role.
   await button.click();
-  await expect(menu).toContainText("Your role: Primary owner");
+  await expect(menu).toContainText("Your role: Member");
+  await expect(
+    menu.getByRole("button", { name: "Workspace administration" }),
+  ).toBeVisible();
   await menu.getByRole("button", { name: "Create a workspace" }).click();
   await expect(page).toHaveURL(/\/new\/workspace$/);
   const create = page.getByRole("dialog", { name: "Create a workspace" });
@@ -168,7 +192,7 @@ test("a second workspace keeps its own channels, and the workspace menu switches
   await expect(page).toHaveURL(/\/w\/[0-9a-f-]{36}\/search$/);
   await page.getByRole("searchbox", { name: "Search messages" }).fill("palette");
   await expect(page.getByRole("dialog")).toContainText("No matching messages");
-  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Close dialog" }).click();
 
   // The workspace used last opens next time.
   await button.click();
@@ -182,7 +206,7 @@ test("a second workspace keeps its own channels, and the workspace menu switches
   await expect(
     page.getByRole("dialog").getByRole("button", { name: /Studio palette/ }),
   ).toBeVisible();
-  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Close dialog" }).click();
 
   // Server administration lists every workspace.
   await button.click();
@@ -219,7 +243,8 @@ test("a second workspace keeps its own channels, and the workspace menu switches
     .getByRole("button", { name: "New accounts join this workspace" })
     .click();
   await expect(automatic(studio)).toHaveCount(0);
-  await page.keyboard.press("Escape");
+  await server.getByRole("button", { name: "Close dialog" }).click();
+  await expect(server).toBeHidden();
 
   // On a phone, the menu opens from the navigation drawer.
   await page.setViewportSize({ width: 390, height: 844 });
