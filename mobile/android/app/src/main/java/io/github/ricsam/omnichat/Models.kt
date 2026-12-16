@@ -101,7 +101,7 @@ data class Conversation(
         if (isSelf(me)) people[me]?.name ?: "Just you" else title(people, me)
 }
 
-// A workspace on a server that has them (after 0.5.0), as GET /api/workspaces lists it. One account
+// A workspace on a server that has them (0.7.0 and later), as GET /api/workspaces lists it. One account
 // belongs to several, like Slack's Enterprise Grid, with a role in each.
 @Serializable
 data class Workspace(

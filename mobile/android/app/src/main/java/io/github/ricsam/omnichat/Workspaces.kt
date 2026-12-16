@@ -6,7 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.edit
 
-// Workspaces (servers after 0.5.0): one account belongs to several, with a role in each, as in
+// Workspaces (servers from 0.7.0): one account belongs to several, with a role in each, as in
 // Slack. The app shows one workspace at a time; its rules mirror shared/permissions.ts and
 // shared/channels.ts. Servers before workspaces answer 404 to GET /api/workspaces: the app then
 // works as before, with every conversation in one list.
