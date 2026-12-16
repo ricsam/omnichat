@@ -58,7 +58,9 @@ Real delivery to phones, the Notification Service Extension and the rings need p
 
 The Android app targets API 36. Both builds pass 69 JVM tests and lint without errors (`ghcr.io/cirruslabs/android-sdk:35` with Platform 36 added and Temurin JDK 17). The Play build (FCM, official relay, uncompressed native libraries) produces an App Bundle signed with the upload key; bundletool shows `targetSdkVersion` 36 and `extractNativeLibs="false"`.
 
-The bundle's split APKs ran on an Android 16 emulator with Google Play services against staging, with huddles through a LiveKit Cloud project: sign-in, conversations, threads, predictive back between them and to the home screen, push opt-in, an encrypted direct message notification through the relay that opened its conversation, a ring answered from the lock screen while a browser started the huddle, the call screen, the ongoing call notification with the app in the background, and leaving. A physical phone is still untested.
+The bundle's split APKs ran on an Android 16 emulator with Google Play services against staging, with huddles through a LiveKit Cloud project: sign-in, conversations, threads, predictive back between them and to the home screen, push opt-in, an encrypted direct message notification through the relay that opened its conversation, a ring answered from the lock screen while a browser started the huddle, the call screen, the ongoing call notification with the app in the background, and leaving.
+
+With huddle video merged, the bundle was built again: 81 JVM tests in each of the debug and release builds, `lintRelease` without errors, and the camera permission with the camera features optional in its manifest. Its split APKs ran on the same emulator: sign-in, push opt-in, a three-person huddle showing the other two people's cameras, and a ring through the relay answered from the lock screen, with the call screen, the ongoing call notification in the background and leaving. A physical phone is still untested.
 
 ## Native huddle video
 

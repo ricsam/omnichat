@@ -43,7 +43,7 @@ jarsigner -verify -certs app-release.aab   # signed by CN=Omnichat Android uploa
 java -jar bundletool.jar dump manifest --bundle app-release.aab | grep -E 'versionCode|targetSdkVersion|extractNativeLibs'
 ```
 
-To try it on a device, `bundletool build-apks --connected-device` and `install-apks` install the same split APKs Google Play would deliver. Version 1.0.0 (1) was tested that way on an Android 16 emulator with Google Play services against staging: sign-in, conversations, threads, predictive back, push through the relay, a ring answered from the lock screen, a LiveKit Cloud huddle with its ongoing call notification, and leaving.
+To try it on a device, `bundletool build-apks --connected-device` and `install-apks` install the same split APKs Google Play would deliver. Version 1.0.0 (1) was tested that way on an Android 16 emulator with Google Play services against staging: sign-in, conversations, threads, predictive back, push through the relay, a ring answered from the lock screen, a LiveKit Cloud huddle with its ongoing call notification, a three-person huddle showing the others' cameras, and leaving.
 
 ## One-time setup in Play Console
 
@@ -83,7 +83,7 @@ Data goes to the server the user enters, and for notifications through Google an
 
 Security practices: data is encrypted in transit. Account creation: the app doesn't let users create accounts (administrators, or the organization's single sign-on when the operator allows it, create them on the server); deletion is up to the server's operator, and the phone's data goes with sign-out or uninstalling.
 
-The camera needs no declaration of its own: the app uses it only while it is visible, and the call service keeps its `phoneCall` and `microphone` types (no `camera` type). A release that adds huddle video needs the data safety answers above (live video) and the updated [privacy policy](privacy.md) published before it goes out.
+The camera needs no declaration of its own: the app uses it only while it is visible, and the call service keeps its `phoneCall` and `microphone` types (no `camera` type). Huddle video is in the first release, 1.0.0 (1): the data safety answers above include live video, and the published [privacy policy](privacy.md) covers the camera.
 
 ## Testing and release
 

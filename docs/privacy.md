@@ -1,6 +1,6 @@
 # Omnichat apps privacy policy
 
-_Last updated: 15 December 2026_
+_Last updated: 16 December 2026_
 
 This policy covers the Omnichat apps for Android and iOS ("the apps") and the Omnichat push relay at `push.omnichat.fyi` ("the relay"). Both are published by Richard Samuelsson ("we", "us"). Questions: [support@omnichat.fyi](mailto:support@omnichat.fyi).
 
