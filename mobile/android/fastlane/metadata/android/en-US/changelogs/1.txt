@@ -1,0 +1,1 @@
+First release on Google Play: channels, direct messages, threads and reactions, huddles with audio, incoming huddle calls and encrypted notifications.

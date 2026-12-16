@@ -15,6 +15,10 @@ struct OmnichatApp: App {
         .onChange(of: phase) { _, phase in
             // Launch registers push itself; returning to the foreground refreshes it when due.
             if phase == .active { Task { await delegate.account.foreground() } }
+            // A huddle's camera pauses in the background and comes back in the foreground.
+            if phase == .active || phase == .background {
+                Task { await delegate.calls.scene(active: phase == .active) }
+            }
         }
     }
 }

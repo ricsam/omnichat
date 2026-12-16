@@ -24,19 +24,48 @@ require(pushRelayKey.isEmpty() || Regex("[A-Za-z0-9_-]{1,16}:B[A-Za-z0-9_-]{86}"
 // Tests can write this app's sealed registrations for the relay's TypeScript tests.
 val writePushFixture = providers.gradleProperty("writePushFixture").orNull == "true"
 
+// The key that signs release builds (docs/google-play.md): for Google Play, the upload key, which
+// Google replaces with the app signing key it holds. Without these, release builds stay unsigned.
+val releaseKeystore = providers.gradleProperty("releaseKeystore").orNull.orEmpty()
+val releaseKeystorePassword = providers.gradleProperty("releaseKeystorePassword").orNull.orEmpty()
+val releaseKeyAlias = providers.gradleProperty("releaseKeyAlias").orNull ?: "upload"
+val releaseKeyPassword = providers.gradleProperty("releaseKeyPassword").orNull ?: releaseKeystorePassword
+require(releaseKeystore.isEmpty() == releaseKeystorePassword.isEmpty()) {
+    "Pass both releaseKeystore and releaseKeystorePassword, or neither"
+}
+// LiveKit's WebRTC libraries are stored compressed, which halves a universal APK. App Bundles pass
+// -PcompressNativeLibs=false: Google Play delivers only the device's ABI, and Android loads
+// uncompressed libraries straight from the APK instead of extracting a second copy.
+val compressNativeLibs = providers.gradleProperty("compressNativeLibs").orNull != "false"
+
 android {
     namespace = "io.github.ricsam.omnichat"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "io.github.ricsam.omnichat"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
+        // Raise versionCode for every build uploaded to Google Play, on any track.
         versionCode = 1
-        versionName = "0.1.0"
+        versionName = "1.0.0"
         // Both are validated above, so they need no escaping.
         buildConfigField("String", "PUSH_RELAY_URL", "\"$pushRelayUrl\"")
         buildConfigField("String", "PUSH_RELAY_KEY", "\"$pushRelayKey\"")
+    }
+
+    signingConfigs {
+        if (releaseKeystore.isNotEmpty()) create("release") {
+            storeFile = file(releaseKeystore)
+            storePassword = releaseKeystorePassword
+            keyAlias = releaseKeyAlias
+            keyPassword = releaseKeyPassword
+        }
+    }
+    buildTypes {
+        named("release") {
+            if (releaseKeystore.isNotEmpty()) signingConfig = signingConfigs.getByName("release")
+        }
     }
 
     sourceSets.named("main") {
@@ -51,8 +80,8 @@ android {
         lint { disable += "ForegroundServiceType" }
     }
     // The LiveKit SDK brings WebRTC for four ABIs. Compressed, a universal APK is about half the
-    // size and Android extracts only the device's ABI. With per-ABI App Bundles, turn this off.
-    packaging { jniLibs { useLegacyPackaging = true } }
+    // size and Android extracts only the device's ABI. App Bundles turn this off (above).
+    packaging { jniLibs { useLegacyPackaging = compressNativeLibs } }
     buildFeatures {
         compose = true
         buildConfig = true
