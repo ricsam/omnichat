@@ -324,9 +324,14 @@ export default function Admin({
                     action={action}
                     onOpen={() => onOpenWorkspace(workspace.id)}
                     onJoin={async () => {
+                      setError("");
+                      setNotice("");
                       setBusy(true);
                       try {
                         await onJoinWorkspace(workspace.id);
+                        setNotice(`You joined ${workspace.name}.`);
+                      } catch (e) {
+                        setError(errorMessage(e));
                       } finally {
                         setBusy(false);
                       }

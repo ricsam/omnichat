@@ -293,18 +293,27 @@ function Workspace({
   const directoryGeneration = useRef(0);
   const latestDirectory = useRef<Promise<void>>(Promise.resolve());
   const refreshTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // When the inbox and the whole directory were last fetched: live events
+  // refresh them at most every half second and every second, so a busy
+  // workspace doesn't flood the server (it limits requests per person).
+  const inboxFetched = useRef(0);
+  const directoryFetched = useRef(0);
   const refreshInbox = useCallback(() => {
     if (refreshTimer.current) return;
-    refreshTimer.current = setTimeout(() => {
-      refreshTimer.current = null;
-      const generation = directoryGeneration.current;
-      void api<{ conversations: Conversation[] }>("/conversations")
-        .then((data) => {
-          if (generation === directoryGeneration.current)
-            setConversations(data.conversations);
-        })
-        .catch(() => {});
-    }, 150);
+    refreshTimer.current = setTimeout(
+      () => {
+        refreshTimer.current = null;
+        inboxFetched.current = Date.now();
+        const generation = directoryGeneration.current;
+        void api<{ conversations: Conversation[] }>("/conversations")
+          .then((data) => {
+            if (generation === directoryGeneration.current)
+              setConversations(data.conversations);
+          })
+          .catch(() => {});
+      },
+      Math.max(150, inboxFetched.current + 500 - Date.now()),
+    );
   }, []);
   const timeline = useTimeline(
     selection,
@@ -340,7 +349,14 @@ function Workspace({
   // Conversations, people and workspaces change together. A load that a
   // newer one overtakes settles when that one does, so whoever awaits a
   // reload sees the directory it asked for.
+  const directoryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const loadDirectory = useCallback(() => {
+    // It covers whatever changes and messages were announced until now.
+    for (const timer of [directoryTimer, refreshTimer]) {
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = null;
+    }
+    directoryFetched.current = inboxFetched.current = Date.now();
     const generation = ++directoryGeneration.current;
     const request = (async () => {
       const [a, b, c] = await Promise.all([
@@ -359,10 +375,24 @@ function Workspace({
     latestDirectory.current = request;
     return request;
   }, []);
+  // Changes come in bursts, such as several people joining, and often right
+  // after a change of this person's own, which reloads anyway: one reload
+  // answers them all.
+  const changedDirectory = useCallback(() => {
+    if (directoryTimer.current) return;
+    directoryTimer.current = setTimeout(
+      () => {
+        directoryTimer.current = null;
+        void loadDirectory().catch(() => {});
+      },
+      Math.max(150, directoryFetched.current + 1000 - Date.now()),
+    );
+  }, [loadDirectory]);
   useEffect(() => {
     void loadDirectory().catch((e) => setError(errorMessage(e)));
     return () => {
-      if (refreshTimer.current) clearTimeout(refreshTimer.current);
+      for (const timer of [directoryTimer, refreshTimer])
+        if (timer.current) clearTimeout(timer.current);
     };
   }, [loadDirectory]);
   useEffect(() => {
@@ -381,8 +411,7 @@ function Workspace({
         const id = selectedRef.current;
         if (reconnect && id && joinedRef.current) void load(id);
         reconnect = true;
-      } else if (data.type === "conversations.changed")
-        void loadDirectory().catch(() => {});
+      } else if (data.type === "conversations.changed") changedDirectory();
       else if (data.type === "inbox.changed") refreshInbox();
       else if ("message" in data || "messageId" in data) {
         soundFor(data);
@@ -397,7 +426,15 @@ function Workspace({
       });
     };
     return () => events.close();
-  }, [loadDirectory, load, onLogout, receive, refreshInbox, handleActivity]);
+  }, [
+    loadDirectory,
+    changedDirectory,
+    load,
+    onLogout,
+    receive,
+    refreshInbox,
+    handleActivity,
+  ]);
   const openNav = useCallback(
     () => (mobile ? setMobileOpen(true) : setSidebar(true)),
     [mobile],
