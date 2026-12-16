@@ -329,6 +329,28 @@ final class Workspace: Identifiable {
         return team.role != nil && team.role != "guest" && team.channelCreation == "members"
     }
 
+    /// Whether I can post in `room`: top-level messages, and thread replies also sent there
+    /// (`channelAbilities(…).post` in shared/permissions.ts). Archived channels are read-only. Where
+    /// only managers post, I must be a channel manager, an owner or admin of its workspace, or a
+    /// server administrator.
+    func canPost(in room: Conversation) -> Bool {
+        guard !room.isArchived else { return false }
+        guard !room.isDM, room.posting == "managers" else { return true }
+        let role = teams?.first { $0.id == room.workspaceId }?.role
+        return serverAdmin || room.managerIds?.contains(me.id) == true || role == "owner" || role == "admin"
+    }
+
+    static let archivedNote = "This channel is archived. Its history is read-only."
+
+    /// What replaces the conversation's composer where I can't post, nil where I can.
+    func readOnlyNote(_ room: Conversation) -> String? {
+        if room.isArchived { return Self.archivedNote }
+        guard canPost(in: room) else {
+            return "Only channel managers, owners and admins can post in #\(room.name). You can still reply in threads."
+        }
+        return nil
+    }
+
     /// Shows another of my workspaces in the inbox, and remembers it for this server and account.
     func select(_ teamID: String) {
         guard teamID != team?.id, teams?.contains(where: { $0.id == teamID }) == true else { return }

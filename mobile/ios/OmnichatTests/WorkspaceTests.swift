@@ -174,6 +174,7 @@ final class WorkspaceTests: XCTestCase {
         XCTAssertEqual(space.inbox.map(\.id), [StubServer.room, StubServer.legacyRoom, StubServer.dm])
         XCTAssertTrue(space.canCreateChannel)
         XCTAssertEqual(Set(space.members.map(\.id)), [StubServer.id, StubServer.jamieID])
+        XCTAssertNil(space.readOnlyNote(try XCTUnwrap(space.room(StubServer.room))))
         // Requests without `workspaceId`, which these servers would reject.
         _ = try await space.startDM(with: [StubServer.jamieID])
         _ = try await space.createChannel("Team updates", private: false, members: [])
@@ -364,6 +365,40 @@ final class WorkspaceTests: XCTestCase {
         StubServer.workspaces { $0 = teams([]) }
         await space.sync(directory: true)
         XCTAssertFalse(space.canCreateChannel, "No workspace to create it in")
+    }
+
+    func testArchivedChannelsAreReadOnlyAndOnlyManagersPostWhereTheyMust() async throws {
+        serveWorkspaces()
+        let (_, space) = try await signedIn()
+        func note(_ id: String) -> String? { space.room(id).flatMap { space.readOnlyNote($0) } }
+        func posts(_ id: String) -> Bool { space.room(id).map { space.canPost(in: $0) } ?? false }
+        XCTAssertEqual(note(oldProject), "This channel is archived. Its history is read-only.")
+        XCTAssertFalse(posts(oldProject))
+        XCTAssertNil(note(general))
+        XCTAssertTrue(posts(general))
+        XCTAssertNil(note(jamieDM))
+        // Alex owns Acme, so posts where only managers post.
+        XCTAssertNil(note(announcements))
+        XCTAssertTrue(posts(announcements))
+        // A member of Globex replies in threads only.
+        XCTAssertEqual(note(news),
+                       "Only channel managers, owners and admins can post in #news. You can still reply in threads.")
+        XCTAssertFalse(posts(news))
+        // A channel manager posts there, and so does a server administrator.
+        StubServer.conversations { $0 = inbox([room(news, in: globex, name: "news", posting: "managers",
+                                                     managers: [StubServer.id])]) }
+        await space.sync()
+        XCTAssertTrue(posts(news))
+        StubServer.conversations { $0 = inbox([room(news, in: globex, name: "news", posting: "managers")]) }
+        StubServer.users { $0 = directory(alexRole: "admin") }
+        await space.sync(directory: true)
+        XCTAssertTrue(space.serverAdmin)
+        XCTAssertTrue(posts(news))
+        // Archived beats every role.
+        StubServer.conversations { $0 = inbox([room(news, in: globex, name: "news", archived: true,
+                                                     managers: [StubServer.id])]) }
+        await space.sync()
+        XCTAssertEqual(note(news), Workspace.archivedNote)
     }
 
     func testJoiningAWorkspaceShowsIt() async throws {

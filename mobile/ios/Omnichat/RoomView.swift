@@ -42,6 +42,7 @@ struct RoomView: View {
                     .navigationTitle(space.title(room))
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
+                        ToolbarItem(placement: .principal) { header(room) }
                         ToolbarItem(placement: .topBarTrailing) {
                             Menu("Conversation options", systemImage: "ellipsis.circle") {
                                 huddleAction
@@ -74,12 +75,24 @@ struct RoomView: View {
         .task(id: readTarget) { await markRead() }
     }
 
-    /// Start a huddle here, join the live one, or leave it.
+    /// The conversation's name, with a channel's topic under it.
+    private func header(_ room: Conversation) -> some View {
+        VStack(spacing: 0) {
+            Text(space.title(room)).font(.headline).lineLimit(1)
+            if !room.isDM, let topic = room.topic?.trimmed, !topic.isEmpty {
+                Text(topic).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    /// Start a huddle here, join the live one, or leave it. Archived channels have no new huddles.
     @ViewBuilder private var huddleAction: some View {
         if space.config.callsEnabled == true, let calls {
             if calls.isIn(route.id, of: space) {
                 Button("Leave huddle", systemImage: "phone.down", role: .destructive) { Task { await calls.leave() } }
-            } else {
+            } else if room?.isArchived != true {
                 let live = history.messages.contains { $0.huddleState?.live == true }
                 Button(live ? "Join huddle" : "Start huddle", systemImage: "headphones") {
                     Task { await calls.join(route.id, in: space) }
@@ -155,8 +168,15 @@ struct RoomView: View {
                     Button("Latest") { Task { await load(.latest) } }
                 }.padding(.horizontal)
             }
-            ComposerField(draft: Binding(get: { draft }, set: { draft = $0 }), placeholder: "Message",
-                          sending: sending) { Task { await send() } }
+            if let room, let note = space.readOnlyNote(room) {
+                Label(note, systemImage: room.isArchived ? "archivebox" : "lock")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal).padding(.vertical, 6)
+            } else {
+                ComposerField(draft: Binding(get: { draft }, set: { draft = $0 }), placeholder: "Message",
+                              sending: sending) { Task { await send() } }
+            }
         }
         .padding(.bottom, 8)
         .background(.bar)
@@ -226,7 +246,7 @@ struct RoomView: View {
     }
 
     private func send() async {
-        guard !sending, active, !draft.text.trimmed.isEmpty else { return }
+        guard !sending, active, let room, space.canPost(in: room), !draft.text.trimmed.isEmpty else { return }
         sending = true
         defer { sending = false }
         let outgoing = draft
