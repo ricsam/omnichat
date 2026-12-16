@@ -708,3 +708,60 @@ test("deleting a channel or a workspace asks for its name first", async ({
     menu.getByRole("button", { name: "Cleanup Crew", exact: true }),
   ).toHaveCount(0);
 });
+
+test("guests see only the channels they're added to and can't browse or create channels", async ({
+  page,
+  browser,
+}) => {
+  const gale = {
+    email: "gale@example.test",
+    password: "test-only-gale-password",
+    name: "Gale Moss",
+  };
+  await signIn(page);
+  const workspace = await createWorkspace(page, "Guest House");
+  const project = await createChannel(page, workspace.id, "client-project", {
+    private: true,
+  });
+  await createChannel(page, workspace.id, "lobby");
+  // An owner adds the guest, with an account, to one private channel.
+  await post(page, `/api/workspaces/${workspace.id}/members`, {
+    ...gale,
+    role: "guest",
+    channelIds: [project.id],
+  });
+
+  const guest = await signInElsewhere(browser, gale);
+  const link = (name: string) => guest.getByRole("link", { name, exact: true });
+  await expect(link("client-project")).toBeVisible();
+  for (const hidden of ["general", "lobby"])
+    await expect(link(hidden)).toHaveCount(0);
+  await expect(
+    guest.getByRole("button", { name: "Create channel", exact: true }),
+  ).toHaveCount(0);
+  await expect(
+    guest.getByRole("button", { name: "Browse channels" }),
+  ).toHaveCount(0);
+  const { button, menu } = menuOf(guest);
+  await button.click();
+  await expect(menu).toContainText("Your role: Guest");
+  await expect(
+    menu.getByRole("button", { name: "Browse channels" }),
+  ).toHaveCount(0);
+  await expect(
+    menu.getByRole("button", { name: "Workspace administration" }),
+  ).toHaveCount(0);
+  await guest.keyboard.press("Escape");
+  // A link to the channel browser or a public channel isn't available.
+  await guest.goto(`/w/${workspace.id}/browse`);
+  await expect(
+    guest.getByRole("heading", { name: "This view isn't available" }),
+  ).toBeVisible();
+  // People outside the guest's channels aren't in the directory.
+  const people = (await (await guest.request.get("/api/users")).json())
+    .users as { name: string }[];
+  expect(people.map((person) => person.name).sort()).toEqual(
+    [admin.name, gale.name].sort(),
+  );
+  await guest.context().close();
+});

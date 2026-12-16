@@ -1,7 +1,11 @@
 import { useEffect } from "react";
 import { matchRoutes, useLocation, useNavigate } from "react-router";
 import type { Conversation, Message, User, Workspace } from "../shared/types";
-import { canCreateChannel, canManageMembers } from "../shared/permissions";
+import {
+  canBrowseChannels,
+  canCreateChannel,
+  canManageMembers,
+} from "../shared/permissions";
 import { homeRoom, workspaceActor } from "./workspaces";
 
 // Views that belong to no workspace in particular.
@@ -183,6 +187,7 @@ export function useWorkspaceRoute({
       view === "dm" ||
       view === "browse") &&
       !current) ||
+    (view === "browse" && !canBrowseChannels(actor)) ||
     (view === "channel" && !(current && canCreateChannel(actor, current))) ||
     (view === "huddle" && !callsEnabled);
   const selection = unavailable ? undefined : room;

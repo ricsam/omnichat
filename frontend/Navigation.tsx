@@ -17,7 +17,7 @@ import {
   Archive,
   LayoutList,
 } from "lucide-react";
-import { canCreateChannel } from "../shared/permissions";
+import { canBrowseChannels, canCreateChannel } from "../shared/permissions";
 import type { Conversation, User, Workspace } from "../shared/types";
 import { Avatar, Brand, Dialog } from "./ui";
 import { readDraft, DRAFT_EVENT } from "./composer-draft";
@@ -160,8 +160,9 @@ export default function Navigation({
   const visible = conversations.filter((c) =>
     displayName(c, people, user.id).toLowerCase().includes(filter),
   );
-  const creates =
-    !!workspace && canCreateChannel(workspaceActor(user, workspace), workspace);
+  const actor = workspaceActor(user, workspace);
+  const creates = !!workspace && canCreateChannel(actor, workspace);
+  const browses = !!workspace && canBrowseChannels(actor);
   const content = (
     <nav className="nav" aria-label="Conversations">
       <div className="nav-brand">
@@ -234,10 +235,12 @@ export default function Navigation({
                   <Bookmark size={17} />
                   Saved messages
                 </button>
-                <button onClick={() => onDialog("browse")}>
-                  <LayoutList size={17} />
-                  Browse channels
-                </button>
+                {browses && (
+                  <button onClick={() => onDialog("browse")}>
+                    <LayoutList size={17} />
+                    Browse channels
+                  </button>
+                )}
               </div>
             )}
             {filter && !visible.length && (

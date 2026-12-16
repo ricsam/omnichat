@@ -10,6 +10,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import {
+  canBrowseChannels,
   canLeaveWorkspace,
   canManageMembers,
   roleLabel,
@@ -134,9 +135,11 @@ export default function WorkspaceMenu({
                 {workspace.memberCount === 1 ? "member" : "members"}
               </span>
             </div>
-            <button onClick={() => run(() => onAction("browse"))}>
-              <Hash size={16} /> Browse channels
-            </button>
+            {canBrowseChannels(actor) && (
+              <button onClick={() => run(() => onAction("browse"))}>
+                <Hash size={16} /> Browse channels
+              </button>
+            )}
             {canManageMembers(actor) && (
               <button onClick={() => run(() => onAction("adminMembers"))}>
                 <ShieldCheck size={16} /> Workspace administration

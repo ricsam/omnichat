@@ -110,6 +110,10 @@ export function canRemoveMember(actor: Actor, target: Target): boolean {
 export const canLeaveWorkspace = (actor: Actor) =>
   actor.role !== null && !(actor.role === "owner" && actor.primaryOwner);
 
+/** Guests can't browse a workspace's channels: they only see their own. */
+export const canBrowseChannels = (actor: Actor) =>
+  actor.serverAdmin || (actor.role !== null && actor.role !== "guest");
+
 export function canCreateChannel(
   actor: Actor,
   workspace: { channelCreation: PermissionLevel },

@@ -27,7 +27,11 @@ import type {
   User,
   Workspace,
 } from "../shared/types";
-import { canCreateChannel, isWorkspaceAdmin } from "../shared/permissions";
+import {
+  canBrowseChannels,
+  canCreateChannel,
+  isWorkspaceAdmin,
+} from "../shared/permissions";
 import { api, ApiError, errorMessage, json } from "./api";
 import { Brand, ErrorNotice, useMedia } from "./ui";
 import Login from "./Login";
@@ -577,6 +581,7 @@ function Workspace({
     ? conversations.filter((c) => c.workspaceId === workspace.id)
     : [];
   const creates = !!workspace && canCreateChannel(actor, workspace);
+  const browses = !!workspace && canBrowseChannels(actor);
   return (
     <div className="workspace">
       <Navigation
@@ -709,7 +714,9 @@ function Workspace({
                 <p>
                   {creates
                     ? "Create a channel for your team or start a direct message."
-                    : "Find a channel to join or start a direct message."}
+                    : browses
+                      ? "Find a channel to join or start a direct message."
+                      : "Start a direct message, or ask an admin to add you to a channel."}
                 </p>
                 <div className="button-row">
                   {creates && (
@@ -721,12 +728,14 @@ function Workspace({
                       Create a channel
                     </button>
                   )}
-                  <button
-                    className="secondary"
-                    onClick={() => route.open("browse")}
-                  >
-                    Browse channels
-                  </button>
+                  {browses && (
+                    <button
+                      className="secondary"
+                      onClick={() => route.open("browse")}
+                    >
+                      Browse channels
+                    </button>
+                  )}
                   <button
                     className="secondary"
                     onClick={() => route.open("dm")}
