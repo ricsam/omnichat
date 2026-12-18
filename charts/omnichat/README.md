@@ -2,7 +2,7 @@
 
 Run [Omnichat](https://github.com/ricsam/omnichat) on Kubernetes with one application pod, a ClusterIP Service and optional Ingress. SQLite and uploaded files share one persistent volume at `/data`. The Deployment uses `Recreate`: upgrades interrupt service briefly. Do not add a second writer or an autoscaler.
 
-**Version 0.7.0** uses the public Linux AMD64 image `ghcr.io/ricsam/omnichat-server:0.7.0`. No registry credentials are required. If you use another architecture, build from the matching source and override `image.repository` and `image.tag`.
+**Version 0.7.0** uses the public Linux AMD64 image `ghcr.io/ricsam/omnichat-server:0.7.0`. No registry credentials are required. If you use another architecture, build from the matching source and override `image.repository` and `image.tag`. Image digest: `sha256:cd30307ac91e09d7547b1313a0e26e5a7af604057b592b9c3109844a04a850c1`.
 
 Add the [Helm repository](https://ricsam.github.io/omnichat/) and fetch the versioned chart:
 
