@@ -26,8 +26,10 @@ data class FcmTarget(val packageName: String? = null)
 @Serializable
 data class LoginProvider(val id: String, val label: String)
 
+// The server's public configuration (GET /api/config). `name` is the server's name; a server with
+// workspaces names each of them in GET /api/workspaces.
 @Serializable
-data class Workspace(
+data class ServerConfig(
     val name: String,
     val push: Capabilities = Capabilities(),
     val providers: List<LoginProvider> = emptyList(),
@@ -43,7 +45,18 @@ data class Workspace(
 }
 
 @Serializable
-data class Person(val id: String, val name: String, val email: String)
+data class Person(
+    val id: String,
+    val name: String,
+    val email: String,
+    // "admin" for server administrators, who act as owners in every workspace.
+    val role: String? = null,
+    // Directory listings on servers with workspaces: the person's role in each workspace I share
+    // with them, by workspace ID.
+    val workspaces: Map<String, String> = emptyMap(),
+) {
+    val serverAdmin get() = role == "admin"
+}
 
 @Serializable
 data class Conversation(
@@ -58,6 +71,18 @@ data class Conversation(
     val mentionCount: Int = 0,
     val firstUnreadId: String? = null,
     val muted: Boolean = false,
+    // From servers with workspaces; older ones send none of these.
+    val workspaceId: String? = null,
+    val topic: String? = null,
+    // Channel managers, a subset of memberIds.
+    val managerIds: List<String> = emptyList(),
+    // Archived channels are read-only; their members keep the history.
+    val archived: Boolean = false,
+    val archivedAt: String? = null,
+    val defaultChannel: Boolean = false,
+    // "managers": only channel managers, owners and admins post; everyone can reply in threads.
+    val posting: String? = null,
+    val createdBy: String? = null,
 ) {
     val direct get() = kind == "dm"
 
@@ -75,6 +100,30 @@ data class Conversation(
     fun avatarName(people: Map<String, Person>, me: String): String =
         if (isSelf(me)) people[me]?.name ?: "Just you" else title(people, me)
 }
+
+// A workspace on a server that has them (0.7.0 and later), as GET /api/workspaces lists it. One account
+// belongs to several, like Slack's Enterprise Grid, with a role in each.
+@Serializable
+data class Workspace(
+    val id: String,
+    val name: String,
+    val description: String = "",
+    val primaryOwnerId: String? = null,
+    // "open": anyone with an account can join; "invite": owners and admins add people.
+    val joinMode: String? = null,
+    // Who creates channels: "members" (everyone but guests) or "admins" (owners and admins).
+    val channelCreation: String? = null,
+    val channelArchiving: String? = null,
+    val defaultForNewAccounts: Boolean = false,
+    val memberCount: Int = 0,
+    // My role: owner, admin, member or guest; null where I'm not a member.
+    val role: String? = null,
+    val createdAt: String? = null,
+)
+
+// Mine in the order I joined them, and those I may join.
+@Serializable
+data class WorkspaceList(val workspaces: List<Workspace> = emptyList(), val joinable: List<Workspace> = emptyList())
 
 @Serializable
 data class Quote(val id: String, val authorName: String, val excerpt: String)
@@ -209,7 +258,7 @@ data class Preferences(val dndUntil: String?) {
 }
 
 // One encrypted record: there is no freestanding cookie, last login or global push preference
-// to pair accidentally with the next workspace. Don't print any of it to Android logs.
+// to pair accidentally with the next server or account. Don't print any of it to Android logs.
 @Serializable
 data class Session(
     val server: String,

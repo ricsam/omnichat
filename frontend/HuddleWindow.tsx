@@ -20,6 +20,8 @@ import { conversationUrl } from "./routing";
 import { Brand, ErrorNotice } from "./ui";
 import { useActivity } from "./useActivity";
 import { usePreference } from "./usePreference";
+import { isWorkspaceAdmin } from "../shared/permissions";
+import { workspaceActor, workspaceRole } from "./workspaces";
 
 // The workspace window shows errors about saves, presence and settings.
 const ignore = () => {};
@@ -69,10 +71,10 @@ export default function HuddleWindow({
   const generation = useRef(0);
   const load = useCallback(async () => {
     const current = ++generation.current;
-    const [{ conversations }, { users }] = await Promise.all([
-      api<{ conversations: Conversation[] }>("/conversations"),
-      api<{ users: User[] }>("/users"),
-    ]);
+    const { conversations, users } = await api<{
+      conversations: Conversation[];
+      users: User[];
+    }>("/directory");
     if (current === generation.current) setDirectory({ conversations, users });
   }, []);
   useEffect(() => {
@@ -200,6 +202,12 @@ export default function HuddleWindow({
         savedIds,
         onSave: toggleSave,
         onPin: togglePin,
+        moderator: isWorkspaceAdmin(
+          workspaceActor(user, {
+            role: workspaceRole(user, conversation.workspaceId) ?? null,
+            primaryOwnerId: null,
+          }),
+        ),
       }}
       autoJoin={!!handoff}
       handoff={handoff ?? undefined}

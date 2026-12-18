@@ -340,6 +340,8 @@ export function registerOidc(
             ? claims.name.trim().slice(0, 100)
             : email.data.split("@")[0]!;
         const created = store.createUser(email.data.toLowerCase(), name, null);
+        // New accounts join the workspaces marked for them, as members.
+        store.joinDefaultWorkspaces(created.id);
         store.db
           .query(
             "INSERT INTO identities(provider_id,issuer,subject,user_id) VALUES(?,?,?,?)",

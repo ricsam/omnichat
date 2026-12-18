@@ -60,6 +60,114 @@
 button.workspace-name:hover svg {
   color: var(--oc-link);
 }
+.workspace-name .mention-count,
+.workspace-menu .mention-count {
+  flex: none;
+  border-radius: 10px;
+  padding: 2px 6px;
+  font-size: 11.5px;
+  line-height: 16px;
+  background: var(--oc-error-soft);
+  color: var(--oc-error);
+}
+.workspace-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--oc-action);
+}
+.workspace-menu {
+  width: min(296px, calc(100vw - 24px));
+  max-height: min(560px, calc(100dvh - 24px));
+  overflow: auto;
+  padding: 6px;
+  border: var(--border);
+  border-radius: 14px;
+  background: var(--oc-surface);
+  color: var(--oc-text);
+  box-shadow: var(--oc-shadow);
+  overscroll-behavior: contain;
+}
+/* The native popover handles Escape, outside clicks and keyboard order. */
+@supports (position-area: bottom span-right) {
+  .workspace-menu {
+    position-area: bottom span-right;
+    position-try-fallbacks: flip-block;
+    inset: auto;
+    margin: 2px 0;
+  }
+}
+.workspace-menu button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 38px;
+  padding: 0 10px;
+  border-radius: 9px;
+  font-size: 14px;
+  font-weight: 550;
+  text-align: left;
+}
+.workspace-menu button:not(:disabled):hover {
+  background: var(--oc-soft);
+}
+.workspace-menu button svg {
+  color: var(--oc-secondary);
+}
+.workspace-menu button.danger,
+.workspace-menu button.danger svg {
+  color: var(--oc-error);
+}
+.workspace-menu button[aria-current] {
+  color: var(--oc-link);
+  font-weight: 680;
+}
+.workspace-menu button[aria-current] svg {
+  color: var(--oc-link);
+}
+.workspace-menu button > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.workspace-summary {
+  display: grid;
+  gap: 1px;
+  padding: 8px 10px 10px;
+  margin-bottom: 4px;
+  border-bottom: var(--border);
+  overflow-wrap: anywhere;
+}
+.workspace-summary strong {
+  font-size: 15px;
+  margin-bottom: 2px;
+}
+.workspace-summary span {
+  color: var(--oc-secondary);
+  font-size: 13px;
+}
+.workspace-switcher,
+.workspace-menu-admin {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: var(--border);
+}
+.workspace-switcher:first-child {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
+}
+.workspace-switcher h4 {
+  padding: 6px 10px 4px;
+  color: var(--oc-secondary);
+  font-size: 12px;
+  font-weight: 650;
+  letter-spacing: 0.01em;
+}
 .find {
   background: var(--oc-surface);
   border: var(--border);
@@ -524,7 +632,6 @@ button.workspace-name:hover svg {
 }
 .member small.role {
   margin-left: auto;
-  text-transform: capitalize;
 }
 .details .member-list {
   max-height: 300px;
@@ -655,6 +762,9 @@ button.workspace-name:hover svg {
   }
   .nav-group button:first-child {
     height: 44px;
+  }
+  .workspace-menu button {
+    min-height: var(--oc-touch);
   }
   .profile {
     padding: 6px 0;

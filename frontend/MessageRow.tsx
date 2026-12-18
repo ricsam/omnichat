@@ -31,6 +31,8 @@ export default function MessageRow({
   openHuddle,
   saved,
   note,
+  readOnly = false,
+  moderator = false,
   onSave,
   onPin,
   onThread,
@@ -47,6 +49,10 @@ export default function MessageRow({
   saved: boolean;
   // A short remark above the content, such as where else a reply was sent.
   note?: string;
+  // In an archived channel: no reactions, edits, deletions or pins.
+  readOnly?: boolean;
+  // Workspace owners and admins delete other people's messages too.
+  moderator?: boolean;
   onSave: () => void;
   onPin: () => void;
   onThread?: () => void;
@@ -151,11 +157,13 @@ export default function MessageRow({
                   setExpanded(false);
               }}
             >
-              <EmojiButton
-                reaction
-                disabled={busy}
-                onPick={(emoji) => void toggleReaction(emoji)}
-              />
+              {!readOnly && (
+                <EmojiButton
+                  reaction
+                  disabled={busy}
+                  onPick={(emoji) => void toggleReaction(emoji)}
+                />
+              )}
               {onThread && (
                 <button
                   className="icon-button"
@@ -184,16 +192,22 @@ export default function MessageRow({
                 >
                   <Bookmark size={16} />
                 </button>
-                <button
-                  className="icon-button"
-                  aria-label={message.pinned ? "Unpin message" : "Pin message"}
-                  title={message.pinned ? "Unpin message" : "Pin for everyone"}
-                  aria-pressed={message.pinned}
-                  onClick={onPin}
-                >
-                  <Pin size={16} />
-                </button>
-                {own && !message.huddle && (
+                {!readOnly && (
+                  <button
+                    className="icon-button"
+                    aria-label={
+                      message.pinned ? "Unpin message" : "Pin message"
+                    }
+                    title={
+                      message.pinned ? "Unpin message" : "Pin for everyone"
+                    }
+                    aria-pressed={message.pinned}
+                    onClick={onPin}
+                  >
+                    <Pin size={16} />
+                  </button>
+                )}
+                {own && !message.huddle && !readOnly && (
                   <button
                     className="icon-button"
                     aria-label="Edit message"
@@ -205,7 +219,7 @@ export default function MessageRow({
                     <Pencil size={15} />
                   </button>
                 )}
-                {(own || user.role === "admin") && (
+                {(own || moderator) && !readOnly && (
                   <button
                     className="icon-button danger"
                     aria-label="Delete message"
@@ -338,7 +352,7 @@ export default function MessageRow({
                 <button
                   key={emoji}
                   aria-pressed={mine}
-                  disabled={busy}
+                  disabled={busy || readOnly}
                   title={names}
                   aria-label={`${emoji} ${userIds.length}: ${names}`}
                   onClick={() => void toggleReaction(emoji)}

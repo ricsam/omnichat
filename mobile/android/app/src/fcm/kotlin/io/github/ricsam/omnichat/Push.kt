@@ -19,7 +19,7 @@ import kotlinx.coroutines.tasks.await
 object Push {
     val available = true
 
-    // Don't hand a new workspace/account a token associated with a previous registration.
+    // Don't hand a new server/account a token associated with a previous registration.
     // Auto-init stays disabled. On a new opt-in we require successful invalidation first.
     suspend fun fresh(): String {
         delete()

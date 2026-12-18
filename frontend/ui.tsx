@@ -144,6 +144,65 @@ export function ErrorNotice({ message }: { message: string }) {
     </div>
   ) : null;
 }
+
+// Deleting something with its history asks for its name, as Slack does.
+export function TypedConfirmation({
+  title,
+  description,
+  expected,
+  label,
+  action,
+  busy,
+  error,
+  onConfirm,
+  onCancel,
+}: {
+  title: string;
+  description: string;
+  // What the person types to confirm, such as the name.
+  expected: string;
+  label: string;
+  action: string;
+  busy: boolean;
+  error?: string;
+  onConfirm: () => void;
+  onCancel: () => void;
+}) {
+  const [text, setText] = useState("");
+  const matches = text.trim() === expected;
+  return (
+    <form
+      className="typed-confirmation"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (matches && !busy) onConfirm();
+      }}
+    >
+      <h3>{title}</h3>
+      <p className="muted">{description}</p>
+      <ErrorNotice message={error ?? ""} />
+      <label>
+        {label}
+        <input
+          autoFocus
+          autoComplete="off"
+          spellCheck={false}
+          placeholder={expected}
+          value={text}
+          onChange={(event) => setText(event.target.value)}
+        />
+      </label>
+      <div className="form-actions">
+        <button type="button" className="secondary" onClick={onCancel}>
+          Cancel
+        </button>
+        <button className="primary destructive" disabled={busy || !matches}>
+          {action}
+        </button>
+      </div>
+    </form>
+  );
+}
 export function useMedia(query: string) {
   const [matches, setMatches] = useState(() => matchMedia(query).matches);
   useEffect(() => {

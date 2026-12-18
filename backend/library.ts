@@ -60,10 +60,13 @@ function searchExpression(query: string | undefined) {
   return terms.map((word) => `"${word}"*`).join(" AND ");
 }
 
-// Recheck membership for both the private list and the IDs used by the UI.
+// Recheck membership for both the private list and the IDs used by the UI. A
+// membership only counts while the person is in the conversation's workspace.
 const savedMessages = `FROM message_saves s
   JOIN messages m ON m.seq=s.message_seq
   JOIN members ON members.conversation_id=m.conversation_id AND members.user_id=s.user_id
+  JOIN conversations c ON c.id=m.conversation_id
+  JOIN workspace_members w ON w.workspace_id=c.workspace_id AND w.user_id=s.user_id
   WHERE s.user_id=?`;
 
 export function registerLibrary(
@@ -76,6 +79,9 @@ export function registerLibrary(
     const userId = c.get("user").id;
     if (conversationId !== undefined && !store.isMember(conversationId, userId))
       return fail(404, "Conversation not found");
+    const workspaceId = c.req.query("workspaceId") ?? null;
+    if (workspaceId !== null && !store.workspaceMember(workspaceId, userId))
+      return fail(404, "Workspace not found");
     const raw = c.req.query("limit") ?? "25";
     const limit = Number(raw);
     if (!/^\d+$/.test(raw) || limit < 1 || limit > 100)
@@ -93,7 +99,7 @@ export function registerLibrary(
         return fail(400, "Invalid message cursor");
       before = message.seq;
     }
-    return { userId, before, limit };
+    return { userId, before, limit, workspaceId };
   }
   function results(rows: MessageRow[], limit: number) {
     return {
@@ -106,30 +112,56 @@ export function registerLibrary(
     rateLimit(c, limiter, `search:${c.get("user").id}`, 120, 60_000);
     const match = searchExpression(c.req.query("q"));
     const scope = c.req.query("conversationId");
-    const { userId, before, limit } = page(c, scope);
+    const { userId, before, limit, workspaceId } = page(c, scope);
     const rows = store.db
       .query<
         MessageRow,
-        [string, string, number, string | null, string | null, number]
+        [
+          string,
+          string,
+          number,
+          string | null,
+          string | null,
+          string | null,
+          string | null,
+          number,
+        ]
       >(
         `SELECT m.* FROM message_search
          JOIN messages m ON m.seq=message_search.rowid
          JOIN members ON members.conversation_id=m.conversation_id AND members.user_id=?
+         JOIN conversations c ON c.id=m.conversation_id
+         JOIN workspace_members w ON w.workspace_id=c.workspace_id AND w.user_id=members.user_id
          WHERE message_search MATCH ? AND message_search.rowid<?
            AND (? IS NULL OR m.conversation_id=?)
+           AND (? IS NULL OR c.workspace_id=?)
          ORDER BY message_search.rowid DESC LIMIT ?`,
       )
-      .all(userId, match, before, scope ?? null, scope ?? null, limit + 1);
+      .all(
+        userId,
+        match,
+        before,
+        scope ?? null,
+        scope ?? null,
+        workspaceId,
+        workspaceId,
+        limit + 1,
+      );
     return c.json(results(rows, limit));
   });
 
   app.get("/api/saved", (c) => {
-    const { userId, before, limit } = page(c);
+    const { userId, before, limit, workspaceId } = page(c);
     const rows = store.db
-      .query<MessageRow, [string, number, number]>(
-        `SELECT m.* ${savedMessages} AND s.message_seq<? ORDER BY s.message_seq DESC LIMIT ?`,
+      .query<
+        MessageRow,
+        [string, number, string | null, string | null, number]
+      >(
+        `SELECT m.* ${savedMessages} AND s.message_seq<?
+           AND (? IS NULL OR c.workspace_id=?)
+         ORDER BY s.message_seq DESC LIMIT ?`,
       )
-      .all(userId, before, limit + 1);
+      .all(userId, before, workspaceId, workspaceId, limit + 1);
     return c.json(results(rows, limit));
   });
   app.get("/api/saved/ids", (c) => {
@@ -176,6 +208,9 @@ export function registerLibrary(
   });
   app.on(["PUT", "DELETE"], "/api/messages/:id/pin", (c) => {
     const message = target(c, c.req.param("id"));
+    // Pins are shared: an archived channel's stay as they are.
+    if (store.getConversation(message.conversation_id)?.archived_at)
+      return fail(403, "This channel is archived");
     const { changes } = store.db
       .query(
         c.req.method === "PUT"

@@ -131,8 +131,9 @@ suspend fun announce(api: Api, room: String, pause: suspend (Long) -> Unit = { d
     throw checkNotNull(failure)
 }
 
-// The text for a failed POST /call, worded like the web client.
-fun callError(error: Throwable) = when {
+// The text for a failed POST /call, worded like the web client. The server explains its own
+// refusals, such as "This channel is archived".
+fun callError(error: Throwable) = serverReason(error) ?: when {
     error is HttpFailure && error.status == 503 -> "Calls are not configured on this server yet."
     error is HttpFailure && error.status == 404 -> "This conversation is no longer available."
     error is HttpFailure || error is IllegalArgumentException || error is IllegalStateException -> "Unable to join this huddle."

@@ -48,6 +48,11 @@ struct User: Decodable, Identifiable, Hashable, Sendable {
     let name: String
     let email: String
     let portrait: Int?
+    /// `"admin"` for the server's administrators, who manage every workspace like its primary owner.
+    var role: String? = nil
+    /// Directory listings from servers with workspaces: the person's role in each workspace the
+    /// signed-in person shares with them, by workspace ID.
+    var workspaces: [String: String]? = nil
 }
 
 struct Conversation: Decodable, Identifiable, Sendable {
@@ -62,10 +67,44 @@ struct Conversation: Decodable, Identifiable, Sendable {
     let mentionCount: Int?
     let firstUnreadId: String?
     let muted: Bool?
+    /// Servers with workspaces (0.7.0) add the rest; older ones leave them out.
+    var workspaceId: String? = nil
+    var topic: String? = nil
+    /// Channel managers, a subset of `memberIds`.
+    var managerIds: [String]? = nil
+    /// Archived channels are read-only; their members keep the history.
+    var archived: Bool? = nil
+    var archivedAt: String? = nil
+    var defaultChannel: Bool? = nil
+    /// `"everyone"`, or `"managers"`: only channel managers, owners and admins post, and everyone can
+    /// still reply in threads.
+    var posting: String? = nil
+    var createdBy: String? = nil
 
     var isDM: Bool { kind == "dm" }
     var unread: Bool { (unreadCount ?? 0) > 0 }
     var symbol: String { `private` ? "lock.fill" : "number" }
+    var isArchived: Bool { archived == true }
+}
+
+/// A workspace on a server with workspaces (`GET /api/workspaces`, 0.7.0). Called a team here, as in
+/// Slack's API, because `Workspace` is this app's signed-in state.
+struct Team: Decodable, Identifiable, Equatable, Sendable {
+    let id: String
+    let name: String
+    var description: String? = nil
+    var primaryOwnerId: String? = nil
+    /// Who can create channels: `"members"` (everyone but guests) or `"admins"` (owners and admins).
+    var channelCreation: String? = nil
+    var memberCount: Int? = nil
+    /// The signed-in person's role: `"owner"`, `"admin"`, `"member"` or `"guest"`; null in `joinable`.
+    var role: String? = nil
+
+    /// "Primary owner", "Owner", "Admin", "Member" or "Guest", like `roleLabel` in shared/permissions.ts.
+    func roleLabel(for userID: String) -> String? {
+        if role == "owner", primaryOwnerId == userID { return "Primary owner" }
+        return role.flatMap { ["owner": "Owner", "admin": "Admin", "member": "Member", "guest": "Guest"][$0] }
+    }
 }
 
 /// A huddle notice's state, from server 0.3.0. Older huddle notices only have `huddle`.
@@ -136,6 +175,9 @@ struct ThreadPage: Decodable, Sendable {
 struct CurrentUser: Decodable { let user: User }
 struct Directory: Decodable { let users: [User] }
 struct Inbox: Decodable { let conversations: [Conversation] }
+/// `GET /api/workspaces`: mine in the order I joined them, and those I may join.
+struct TeamList: Decodable { let workspaces: [Team]; var joinable: [Team]? = nil }
+struct TeamResult: Decodable { let workspace: Team }
 struct RoomResult: Decodable { let conversation: Conversation }
 struct Sent: Decodable { let message: Message }
 struct Reactions: Decodable { let reactions: [Message.Reaction] }

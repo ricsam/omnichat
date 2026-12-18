@@ -71,7 +71,11 @@ test("portraits are opt-in, self-only and reflected in the directory and message
       const directory = await (
         await request(f.runtime, path, { cookie: admin })
       ).json();
-      expect(directory.users).toContainEqual(result);
+      // Directory entries also list the person's workspace roles.
+      expect(directory.users).toContainEqual({
+        ...result,
+        workspaces: { [f.workspace.id]: "member" },
+      });
     }
     const history = await (
       await request(f.runtime, messages, { cookie })

@@ -8,6 +8,8 @@ import type {
   Reaction,
   OidcProvider,
   User,
+  Workspace,
+  WorkspaceRole,
 } from "../shared/types";
 import type { Config } from "./config";
 import { replyPreview } from "../shared/replies";
@@ -16,6 +18,11 @@ import { isPinned, librarySchema } from "./library";
 import { threadInfo, threadSchema, threadVisibilitySchema } from "./threads";
 import { pushRelaySchema, pushRingSchema, pushSchema } from "./push";
 import { huddleSchema, huddleState } from "./huddles";
+import {
+  createWorkspace,
+  migrateToWorkspaces,
+  workspaceSchema,
+} from "./workspaces";
 
 export interface UserRow {
   id: string;
@@ -47,6 +54,29 @@ export interface ConversationRow {
   private: number;
   dm_key: string | null;
   created_at: string;
+  workspace_id: string;
+  topic: string;
+  created_by: string | null;
+  archived_at: string | null;
+  default_channel: number;
+  posting: "everyone" | "managers";
+}
+export interface WorkspaceRow {
+  id: string;
+  name: string;
+  description: string;
+  primary_owner_id: string | null;
+  join_mode: "invite" | "open";
+  channel_creation: "members" | "admins";
+  channel_archiving: "members" | "admins";
+  default_for_new_accounts: number;
+  created_at: string;
+}
+export interface WorkspaceMemberRow {
+  workspace_id: string;
+  user_id: string;
+  role: WorkspaceRole;
+  joined_at: string;
 }
 export interface MessageRow {
   id: string;
@@ -236,6 +266,21 @@ export class Store {
         this.db.exec(pushRelaySchema);
         this.db.exec("PRAGMA user_version=7");
       }
+      if (version < 8) {
+        // Tests rewind user_version to replay older migrations. Columns with
+        // foreign keys can't be dropped again, so create workspaces once.
+        if (
+          !this.db
+            .query(
+              "SELECT 1 FROM sqlite_master WHERE type='table' AND name='workspaces'",
+            )
+            .get()
+        ) {
+          this.db.exec(workspaceSchema);
+          migrateToWorkspaces(this.db, config.name);
+        }
+        this.db.exec("PRAGMA user_version=8");
+      }
     })();
   }
   close() {
@@ -289,10 +334,17 @@ export class Store {
       )
       .get(conversationId);
   }
+  // A membership only counts while the person also belongs to the
+  // conversation's workspace: leaving or being removed from a workspace ends
+  // access to its DMs too, which they get back if they return.
   isMember(conversationId: string, userId: string): boolean {
     return Boolean(
       this.db
-        .query("SELECT 1 FROM members WHERE conversation_id=? AND user_id=?")
+        .query(
+          `SELECT 1 FROM members m JOIN conversations c ON c.id=m.conversation_id
+           JOIN workspace_members w ON w.workspace_id=c.workspace_id AND w.user_id=m.user_id
+           WHERE m.conversation_id=? AND m.user_id=?`,
+        )
         .get(conversationId, userId),
     );
   }
@@ -304,27 +356,230 @@ export class Store {
       .all(conversationId)
       .map((m) => m.user_id);
   }
+  isManager(conversationId: string, userId: string): boolean {
+    return Boolean(
+      this.db
+        .query(
+          "SELECT 1 FROM members WHERE conversation_id=? AND user_id=? AND role='manager'",
+        )
+        .get(conversationId, userId),
+    );
+  }
   conversation(row: ConversationRow, userId: string): Conversation {
-    const memberIds = this.memberIds(row.id);
+    const members = this.db
+      .query<{ user_id: string; role: string }, [string]>(
+        "SELECT user_id, role FROM members WHERE conversation_id=? ORDER BY user_id",
+      )
+      .all(row.id);
+    const memberIds = members.map((m) => m.user_id);
     return {
       id: row.id,
       kind: row.kind,
+      workspaceId: row.workspace_id,
       name: row.name,
+      topic: row.topic,
       description: row.description,
       private: Boolean(row.private),
       memberIds,
+      managerIds: members
+        .filter((m) => m.role === "manager")
+        .map((m) => m.user_id),
       joined: memberIds.includes(userId),
       ...inboxFor(this, row.id, userId),
+      archived: row.archived_at !== null,
+      archivedAt: row.archived_at,
+      defaultChannel: Boolean(row.default_channel),
+      posting: row.posting,
+      createdBy: row.created_by,
       createdAt: row.created_at,
     };
   }
-  conversations(userId: string): Conversation[] {
+  // Public channels in the person's workspaces (except where they're a
+  // guest), and the conversations they're in.
+  conversations(userId: string, workspaceId?: string): Conversation[] {
     return this.db
-      .query<ConversationRow, [string]>(
-        `SELECT c.* FROM conversations c WHERE (c.kind='channel' AND c.private=0) OR EXISTS(SELECT 1 FROM members m WHERE m.conversation_id=c.id AND m.user_id=?) ORDER BY c.created_at,c.id`,
+      .query<ConversationRow, [string, string | null, string | null]>(
+        `SELECT c.* FROM conversations c
+         JOIN workspace_members w ON w.workspace_id=c.workspace_id AND w.user_id=?
+         WHERE (? IS NULL OR c.workspace_id=?)
+           AND ((c.kind='channel' AND c.private=0 AND w.role<>'guest')
+             OR EXISTS(SELECT 1 FROM members m WHERE m.conversation_id=c.id AND m.user_id=w.user_id))
+         ORDER BY c.created_at,c.id`,
+      )
+      .all(userId, workspaceId ?? null, workspaceId ?? null)
+      .map((c) => this.conversation(c, userId));
+  }
+  getWorkspace(workspaceId: string): WorkspaceRow | null {
+    return this.db
+      .query<WorkspaceRow, [string]>("SELECT * FROM workspaces WHERE id=?")
+      .get(workspaceId);
+  }
+  workspaceMember(
+    workspaceId: string,
+    userId: string,
+  ): WorkspaceMemberRow | null {
+    return this.db
+      .query<WorkspaceMemberRow, [string, string]>(
+        "SELECT * FROM workspace_members WHERE workspace_id=? AND user_id=?",
+      )
+      .get(workspaceId, userId);
+  }
+  // In the order the person joined them: the first is where clients that
+  // don't name a workspace create channels.
+  workspaceMemberships(userId: string): WorkspaceMemberRow[] {
+    return this.db
+      .query<WorkspaceMemberRow, [string]>(
+        "SELECT * FROM workspace_members WHERE user_id=? ORDER BY joined_at, workspace_id",
+      )
+      .all(userId);
+  }
+  workspaceMemberIds(workspaceId: string): string[] {
+    return this.db
+      .query<{ user_id: string }, [string]>(
+        "SELECT user_id FROM workspace_members WHERE workspace_id=?",
+      )
+      .all(workspaceId)
+      .map((m) => m.user_id);
+  }
+  /** Everyone who shares a workspace with the person, themselves included. */
+  coworkerIds(userId: string): string[] {
+    return this.db
+      .query<{ user_id: string }, [string]>(
+        `SELECT DISTINCT b.user_id FROM workspace_members a
+         JOIN workspace_members b ON b.workspace_id=a.workspace_id WHERE a.user_id=?`,
       )
       .all(userId)
-      .map((c) => this.conversation(c, userId));
+      .map((m) => m.user_id);
+  }
+  /**
+   * Whether someone appears to the viewer: they share a workspace, and where
+   * the viewer is a guest, also a conversation.
+   */
+  canSeePerson(viewerId: string, userId: string): boolean {
+    return (
+      viewerId === userId ||
+      Boolean(
+        this.db
+          .query(
+            `SELECT 1 FROM workspace_members v JOIN workspace_members p
+               ON p.workspace_id=v.workspace_id AND p.user_id=?
+             WHERE v.user_id=? AND (v.role<>'guest' OR EXISTS(
+               SELECT 1 FROM members a JOIN members b ON b.conversation_id=a.conversation_id
+               JOIN conversations c ON c.id=a.conversation_id AND c.workspace_id=v.workspace_id
+               WHERE a.user_id=v.user_id AND b.user_id=p.user_id))`,
+          )
+          .get(userId, viewerId),
+      )
+    );
+  }
+  workspace(row: WorkspaceRow, viewerId: string): Workspace {
+    return {
+      id: row.id,
+      name: row.name,
+      description: row.description,
+      primaryOwnerId: row.primary_owner_id,
+      joinMode: row.join_mode,
+      channelCreation: row.channel_creation,
+      channelArchiving: row.channel_archiving,
+      defaultForNewAccounts: Boolean(row.default_for_new_accounts),
+      memberCount: this.db
+        .query<{ n: number }, [string]>(
+          `SELECT COUNT(*) AS n FROM workspace_members w JOIN users u ON u.id=w.user_id
+           WHERE w.workspace_id=? AND u.disabled=0`,
+        )
+        .get(row.id)!.n,
+      role: this.workspaceMember(row.id, viewerId)?.role ?? null,
+      createdAt: row.created_at,
+    };
+  }
+  /**
+   * Adds someone to a workspace: members join its default channels, guests
+   * only the channels they're given. Call inside the write transaction.
+   */
+  addWorkspaceMember(
+    workspaceId: string,
+    userId: string,
+    role: WorkspaceRole,
+    channelIds: string[] = [],
+  ) {
+    this.db
+      .query(
+        "INSERT INTO workspace_members(workspace_id,user_id,role,joined_at) VALUES(?,?,?,?)",
+      )
+      .run(workspaceId, userId, role, nowIso());
+    if (role !== "guest")
+      this.db
+        .query(
+          `INSERT OR IGNORE INTO members(conversation_id,user_id)
+           SELECT id, ? FROM conversations WHERE workspace_id=? AND kind='channel'
+             AND private=0 AND default_channel=1 AND archived_at IS NULL`,
+        )
+        .run(userId, workspaceId);
+    for (const conversationId of channelIds)
+      this.db
+        .query(
+          "INSERT OR IGNORE INTO members(conversation_id,user_id) VALUES(?,?)",
+        )
+        .run(conversationId, userId);
+  }
+  /**
+   * Ends someone's workspace membership and takes them out of its channels.
+   * They keep their place in its DMs, which stay closed to them until they
+   * return. Call inside the write transaction.
+   */
+  removeWorkspaceMember(workspaceId: string, userId: string) {
+    this.db
+      .query(
+        `DELETE FROM members WHERE user_id=? AND conversation_id IN
+           (SELECT id FROM conversations WHERE workspace_id=? AND kind='channel')`,
+      )
+      .run(userId, workspaceId);
+    this.db
+      .query("DELETE FROM workspace_members WHERE workspace_id=? AND user_id=?")
+      .run(workspaceId, userId);
+  }
+  /** Workspaces new accounts join, with their default channels. */
+  joinDefaultWorkspaces(userId: string) {
+    for (const { id } of this.db
+      .query<{ id: string }, []>(
+        "SELECT id FROM workspaces WHERE default_for_new_accounts=1 ORDER BY created_at, id",
+      )
+      .all())
+      if (!this.workspaceMember(id, userId))
+        this.addWorkspaceMember(id, userId, "member");
+  }
+  /**
+   * Deletes a conversation's rows. Call inside a transaction, then remove
+   * the returned uploads' files once it commits.
+   */
+  deleteConversationRows(conversationId: string) {
+    const attachments = this.db
+      .query<{ id: string; preview_width: number | null }, [string]>(
+        "SELECT id, preview_width FROM attachments WHERE conversation_id=?",
+      )
+      .all(conversationId);
+    this.db
+      .query("DELETE FROM attachments WHERE conversation_id=?")
+      .run(conversationId);
+    // Thread roots are referenced without a cascade: drop the thread links
+    // before the messages they point at.
+    this.db
+      .query(
+        "DELETE FROM message_replies WHERE message_id IN (SELECT id FROM messages WHERE conversation_id=?)",
+      )
+      .run(conversationId);
+    this.db
+      .query("DELETE FROM messages WHERE conversation_id=?")
+      .run(conversationId);
+    this.db
+      .query("DELETE FROM huddles WHERE conversation_id=?")
+      .run(conversationId);
+    this.db.query("DELETE FROM conversations WHERE id=?").run(conversationId);
+    return attachments;
+  }
+  removeUploads(attachments: { id: string; preview_width: number | null }[]) {
+    for (const attachment of attachments)
+      this.removeFiles(attachment.id, attachment.preview_width !== null);
   }
   getMessage(messageId: string): MessageRow | null {
     return this.db
@@ -469,10 +724,18 @@ export async function createStore(config: Config): Promise<Store> {
         memoryCost: 19456,
         timeCost: 2,
       });
-      // Re-check synchronously inside the transaction after hashing.
+      // Re-check synchronously inside the transaction after hashing. The
+      // administrator becomes the primary owner of the first workspace,
+      // which every new account joins until someone changes that.
       store.db.transaction(() => {
-        if (!store.users().length)
-          store.createUser(email.trim(), name, hash, "admin");
+        if (store.users().length) return;
+        const admin = store.createUser(email.trim(), name, hash, "admin");
+        createWorkspace(store, {
+          name: config.name,
+          ownerId: admin.id,
+          defaultForNewAccounts: true,
+          general: false,
+        });
       })();
     }
     store.prune();

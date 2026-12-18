@@ -43,6 +43,12 @@ interface ThreadProps {
   onSave: (message: Message) => Promise<void>;
   onPin: (message: Message) => Promise<void>;
   onTyping?: (typing: boolean) => void;
+  // An archived channel's threads are read-only.
+  readOnly?: boolean;
+  // Workspace owners and admins delete other people's replies too.
+  moderator?: boolean;
+  // Where only channel managers post, others reply in the thread only.
+  canAlsoSend?: boolean;
 }
 
 interface Page {
@@ -152,6 +158,9 @@ export function ThreadBody({
   onSave,
   onPin,
   onTyping,
+  readOnly = false,
+  moderator = false,
+  canAlsoSend = true,
   variant = "thread",
   autoFocus = false,
 }: ThreadBodyProps) {
@@ -287,7 +296,7 @@ export function ThreadBody({
         attachmentIds,
         giphyId,
         replyToId: rootId,
-        threadOnly: !alsoSend,
+        threadOnly: !(alsoSend && canAlsoSend),
       }),
     );
     receive({ type: "message.created", message: result.message });
@@ -310,6 +319,8 @@ export function ThreadBody({
             item.replyTo?.id === rootId ? { ...item, replyTo: undefined } : item
           }
           note={item.threadRootId && !item.threadOnly ? sentNote : undefined}
+          readOnly={readOnly}
+          moderator={moderator}
           user={user}
           people={people}
           giphyEnabled={config.giphyEnabled}
@@ -401,7 +412,12 @@ export function ThreadBody({
         )}
         {history?.live.map(row)}
       </div>
-      {history && (
+      {history && readOnly && (
+        <p className="thread-composer-note">
+          This channel is archived. Its history is read-only.
+        </p>
+      )}
+      {history && !readOnly && (
         <div className="composer-wrap thread-composer">
           {actionError && (
             <div className="thread-error">
@@ -424,7 +440,7 @@ export function ThreadBody({
             members={[...people.values()]}
             // Typing shows in the conversation, so announce it only for a
             // reply that will appear there too.
-            onTyping={alsoSend ? onTyping : undefined}
+            onTyping={alsoSend && canAlsoSend ? onTyping : undefined}
             onSend={send}
             autoFocus={autoFocus}
           />
@@ -432,7 +448,9 @@ export function ThreadBody({
             <label className="checkbox-label thread-also-send">
               <input
                 type="checkbox"
-                checked={alsoSend}
+                checked={alsoSend && canAlsoSend}
+                disabled={!canAlsoSend}
+                aria-describedby={canAlsoSend ? undefined : `${rootId}-only`}
                 onChange={(event) => {
                   setAlsoSend(event.target.checked);
                   if (!event.target.checked) onTyping?.(false);
@@ -442,6 +460,11 @@ export function ThreadBody({
                 ? `Also send to #${room.name}`
                 : "Also send as direct message"}
             </label>
+          )}
+          {!huddle && !canAlsoSend && (
+            <span id={`${rootId}-only`} className="sr-only">
+              Only channel managers, owners and admins can post in #{room.name}.
+            </span>
           )}
         </div>
       )}

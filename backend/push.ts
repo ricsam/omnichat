@@ -336,6 +336,8 @@ async function deliver(
               `
     SELECT 1 FROM push_devices p JOIN sessions s ON s.token_hash=p.session_hash
       JOIN users u ON u.id=s.user_id JOIN members m ON m.user_id=u.id
+      JOIN conversations c ON c.id=m.conversation_id
+      JOIN workspace_members w ON w.workspace_id=c.workspace_id AND w.user_id=u.id
       LEFT JOIN do_not_disturb d ON d.user_id=u.id
     WHERE p.session_hash=? AND p.encrypted=? AND u.id=? AND u.disabled=0
       AND m.conversation_id=? AND m.muted=0 AND s.expires_at>?

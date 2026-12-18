@@ -400,6 +400,16 @@ final class CallTests: XCTestCase {
         XCTAssertNil(calls.current)
     }
 
+    func testArchivedChannelsHaveNoNewHuddles() async throws {
+        StubServer.conversations {
+            $0 = #"{"conversations":[{"id":"\#(StubServer.room)","kind":"channel","workspaceId":"5d0e7c3a-1f2b-4c6d-8e9f-0a1b2c3d4e5f","name":"general","description":"","private":false,"memberIds":["\#(StubServer.id)"],"joined":true,"archived":true}]}"#
+        }
+        let space = try await signIn(consent: false)
+        await calls.join(StubServer.room, in: space)
+        XCTAssertTrue(system.requests.isEmpty)
+        XCTAssertNil(calls.current)
+    }
+
     func testMediaServerAddresses() {
         for valid in ["wss://livekit.example.org", "wss://livekit.example.org:7880", "wss://example.org/livekit"] {
             XCTAssertNotNil(HuddleProtocol.mediaURL(valid), valid)

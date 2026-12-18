@@ -90,6 +90,8 @@ export interface HuddleChatProps {
   onSave: (message: Message) => Promise<void>;
   onPin: (message: Message) => Promise<void>;
   onTyping?: (typing: boolean) => void;
+  // Workspace owners and admins delete other people's messages too.
+  moderator?: boolean;
 }
 interface HuddleProps {
   conversationId: string;

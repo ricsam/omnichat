@@ -43,12 +43,18 @@ export async function fixture(overrides: Partial<Config> = {}) {
     for (const path of owned.paths)
       rmSync(path, { recursive: true, force: true });
   };
+  const admin = runtime.store.getUserByEmail("admin@example.com")!;
   return {
     runtime,
     config,
     dir,
     cleanup,
-    admin: runtime.store.getUserByEmail("admin@example.com")!,
+    admin,
+    // The first workspace, which the bootstrap administrator owns and every
+    // account the fixtures create joins.
+    workspace: runtime.store.getWorkspace(
+      runtime.store.workspaceMemberships(admin.id)[0]!.workspace_id,
+    )!,
   };
 }
 export async function request(
@@ -114,21 +120,30 @@ export async function user(
     name: string;
   };
 }
+// Channel names are unique in a workspace.
+let channels = 0;
 export async function channel(
   runtime: Runtime,
   cookie: string,
-  options: { private?: boolean; memberIds?: string[] } = {},
+  options: {
+    private?: boolean;
+    memberIds?: string[];
+    name?: string;
+    workspaceId?: string;
+  } = {},
 ) {
   const response = await request(runtime, "/api/conversations", {
     method: "POST",
     cookie,
-    body: { name: "Test channel", ...options },
+    body: { name: `test-channel-${++channels}`, ...options },
   });
   if (response.status !== 201)
     throw new Error(`Fixture channel failed: ${await response.text()}`);
   return (await response.json()).conversation as {
     id: string;
+    workspaceId: string;
     memberIds: string[];
+    managerIds: string[];
     private: boolean;
   };
 }

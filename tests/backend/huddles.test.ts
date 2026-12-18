@@ -510,7 +510,7 @@ test("direct message huddles ring phones until each member joins or declines, or
       await request(runtime, "/api/conversations", {
         method: "POST",
         cookie: cookies.admin,
-        body: { name: "Calls", memberIds: [alice.id, bob.id] },
+        body: { name: "calls", memberIds: [alice.id, bob.id] },
       })
     ).json();
     await start(room.conversation.id);

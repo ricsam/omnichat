@@ -16,7 +16,12 @@ struct AccountView: View {
                         Text(space.me.email).font(.subheadline).foregroundStyle(.secondary)
                     }
                 }
-                LabeledContent("Workspace", value: space.config.name)
+                if let team = space.team {
+                    LabeledContent("Workspace", value: team.name)
+                    if let role = team.roleLabel(for: space.me.id) { LabeledContent("Your role", value: role) }
+                } else if space.teams == nil {
+                    LabeledContent("Workspace", value: space.config.name)
+                }
                 Label(space.api.session.origin, systemImage: "server.rack").font(.footnote.monospaced()).textSelection(.enabled)
             }
             Section("Notifications") {

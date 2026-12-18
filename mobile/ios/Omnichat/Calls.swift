@@ -122,7 +122,7 @@ final class CallCoordinator {
     /// Join or Start: a call through CallKit, leaving any other huddle on this phone.
     func join(_ roomID: String, in space: Workspace) async {
         guard account.workspace === space, space.config.callsEnabled == true,
-              let room = space.room(roomID), room.joined, !isIn(roomID, of: space) else { return }
+              let room = space.room(roomID), room.joined, !room.isArchived, !isIn(roomID, of: space) else { return }
         // Joining the huddle that is ringing here answers it.
         if let ringing = calls.values.first(where: { $0.phase == .ringing && $0.roomID == roomID && $0.space === space }) {
             do { try await system.request([.answer(ringing.id)]) } catch { _ = performAnswer(ringing.id) }
