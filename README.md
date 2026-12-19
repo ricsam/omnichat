@@ -63,7 +63,7 @@ The apps show one workspace at a time, with a switcher for people in several, an
 
 ## Run locally
 
-Install [Bun](https://bun.sh/) 1.4.2 or later (the container pins 1.4.2).
+Install [Bun](https://bun.sh/) 1.4.2 or later (the container pins 1.4.5).
 
 ```sh
 bun install --frozen-lockfile
