@@ -2,7 +2,7 @@
 
 ## Runtime and local containers
 
-Requires Docker Compose v2; image builds use Bun 1.4.2, `bun.lock` and `bun run build` (Vite → `dist/`). Bun runs `backend/index.ts`, serving both SPA and API on port 3000. There is no separate frontend server. The image runs as UID/GID 1000, and only `/data` and `/tmp` need writes. `/data` contains SQLite and uploads; never discard it on upgrade.
+Requires Docker Compose v2; image builds use Bun 1.4.5, `bun.lock` and `bun run build` (Vite → `dist/`). Bun runs `backend/index.ts`, serving both SPA and API on port 3000. There is no separate frontend server. The image runs as UID/GID 1000, and only `/data` and `/tmp` need writes. `/data` contains SQLite and uploads; never discard it on upgrade.
 
 ```sh
 cp .env.example .env
